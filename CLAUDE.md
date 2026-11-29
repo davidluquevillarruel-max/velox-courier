@@ -12,8 +12,11 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 29 de noviembre de 2026.
 
-- **Cambiar contraseña + cierre de sesiones + freno de intentos (29/11, commit en local, SIN push).
-  CON MIGRACIÓN: `velox_agregar_sesiones_password.sql` (aplicada en local el 29/11, dio OK).
+- **Cambiar contraseña + cierre de sesiones + freno de intentos (29/11, `e413eb3` + ajuste del
+  freno por IP `7253fa3`, SUBIDO a `origin/main` el 29/11, FALTA EL DEPLOY; D-032).
+  CON MIGRACIÓN: `velox_agregar_sesiones_password.sql` (aplicada en local el 29/11, dio OK; en esta
+  PC: `D:\courier-velox\velox_agregar_sesiones_password.sql`, gitignored: hay que copiarla al
+  servidor).
   En producción va ANTES del `git pull`: sin las columnas, `requireAuth` falla en TODOS los
   pedidos (lee `usuarios.token_version`) y nadie puede usar el sistema. Toca el servidor: `pm2
   restart velox`.** `server/password.js` (nuevo), `server/scripts/reset-admin.js` (nuevo),
@@ -243,9 +246,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     180" (antes 100 / 430 / 330), cada orden con su saldo, "Día liquidado el 05 Oct 2026" en 02 y
     03/10, período con "2 días liquidados"; los mismos números para los dos roles, sin errores.
 - **PENDIENTE — ROTAR CONTRASEÑAS** (quedaron en el historial de git, que se pudo bajar del sitio
-  hasta este deploy): la de la base (`velox_user`, y `sa` si es la misma) en el servidor y su `.env`;
-  la del admin si sigue siendo la del script de creación; las de tiendas y motos con la contraseña de
-  fórmula (Tiendas / Usuarios → "Resetear contraseñas"). Detalle en el Cambio 11, abajo.
+  hasta este deploy): **la de la base de la app (`velox_app`) ya se cambió en producción el 25/11** (confirmado por el usuario el 29/11). Quedan: la de `sa`, la del admin si sigue siendo la del script de creación, y las de tiendas y motos que sigan con la contraseña de fórmula (Tiendas / Usuarios → "Resetear contraseñas"). Detalle en el Cambio 11, abajo.
 - **Scripts con contraseñas, fuera del repo** (25/11): `velox_crear_usuario_admin.sql` y
   `velox_crear_usuarios_motorizados.sql` se sacaron con `git rm --cached` (siguen en esta PC) y
   `.gitignore` ignora `velox_crear_usuario*.sql`. Ninguno corre al arrancar el servidor. Los demás
@@ -280,10 +281,8 @@ Velox Courier — internal management system for a courier/delivery company in L
     (`velox_crear_usuario_admin.sql`, `velox_crear_usuarios_motorizados.sql`) tienen la contraseña
     del admin y la fórmula en texto y sus hashes; `CLAUDE.md` / `DECISIONES.md` la nombran. **No**
     aparecen en ninguna versión: `JWT_SECRET`, claves de R2 ni otras contraseñas.
-  - **PENDIENTE — rotar (lo hace el usuario):** la contraseña de la base (`velox_user`, y la de
-    `sa` si es la misma) y ponerla en el `.env` del servidor; la del admin si sigue siendo la del
-    `.sql`; las de tiendas y motos que sigan con la fórmula (Tiendas / Usuarios → "Resetear
-    contraseñas"). Revisar si el repositorio de GitHub es público. `JWT_SECRET` y las claves de R2
+  - **PENDIENTE — rotar (lo hace el usuario):** **la de la base de la app (`velox_app`) ya se cambió en producción el 25/11** (confirmado por el usuario el 29/11). Quedan: la de `sa`, la del admin si sigue siendo la del script de creación, y las de tiendas y motos que sigan con la contraseña de fórmula (Tiendas / Usuarios → "Resetear contraseñas"). Revisar si el repositorio de
+    GitHub es público. `JWT_SECRET` y las claves de R2
     no hace falta rotarlas: no están en el historial y `server/.env` nunca se sirvió (daba 404).
 
 - **Cambio 10 — ni la tienda ni el moto reciben con qué calcular el margen (25 de noviembre de 2026,
@@ -1551,10 +1550,9 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 **Pendiente:**
 - **ROTAR CONTRASEÑAS** (quedaron en el historial de git, que se pudo bajar del sitio hasta el
-  deploy de D-028; lo hace el usuario): la de la base (`velox_user`) y la de `sa` en el servidor, y
-  la nueva en el `.env` del servidor; la del admin si sigue siendo la del script de creación; las
-  de tiendas y motos que sigan con la contraseña de fórmula (Tiendas / Usuarios → "Resetear
-  contraseñas"). Revisar si el repositorio de GitHub es público.
+  deploy de D-028; lo hace el usuario): **la de la base de la app (`velox_app`) ya se cambió en producción el 25/11** (confirmado por el usuario el 29/11). Quedan: la de `sa`, la del admin si sigue siendo la del script de creación, y las de tiendas y motos que sigan con la contraseña de fórmula (Tiendas / Usuarios → "Resetear contraseñas"). Si el admin no la recuerda, después del
+  deploy de D-032 sirve `node scripts/reset-admin.js` por SSH. Revisar si el repositorio de GitHub
+  es público.
 - **Reiniciar el servidor de producción por "System restart required"** (aviso de Ubuntu al entrar
   por SSH: actualizaciones del sistema que piden reiniciar). Hacerlo en un horario sin uso y
   revisar antes que PM2 vuelva solo (`pm2 startup` + `pm2 save`) y que SQL Server arranque como
@@ -1592,8 +1590,8 @@ Velox Courier — internal management system for a courier/delivery company in L
   - Rotar las **89 contraseñas de fórmula** de los usuarios de tienda (nombre + un sufijo común): ya
     se puede con Tiendas → "Resetear contraseñas" (en masa, buscador vacío → Todas) y entregar el
     CSV. Conviene hacerlo cuando se decida a qué tiendas se les da acceso.
-  - **`server/db.js` ya no tiene la contraseña de respaldo** (Cambio 11). Falta rotarla en el
-    servidor, porque quedó en el historial de git y se pudo bajar del sitio. Rotar también la de `sa`.
+  - **`server/db.js` ya no tiene la contraseña de respaldo** (Cambio 11). La de la base de la app
+    (`velox_app`) ya se rotó en producción el 25/11; falta la de `sa`.
 - **Probar `node scripts/reset-admin.js` en el servidor por SSH** (terminal real, sin eco) después
   del deploy de "Cambiar contraseña".
 - **Vista del motorizado (en producción, ver arriba):** probarla a fondo en el celular real

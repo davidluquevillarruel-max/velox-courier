@@ -254,9 +254,10 @@ Tiendas y en Usuarios (solo admin, por fila o en masa) pone a cada usuario una c
 aleatoria de 12 caracteres y la muestra una sola vez con Copiar / CSV. Para la Fase 4 alcanza con
 elegir las tiendas que van a usar el sistema y resetearlas. Falta todavía:
 - ~~Sacar el secreto de `server/db.js`~~ **HECHO** (D-028, 25/11/2026): sin valor por defecto; si
-  falta `DB_PASSWORD`, el servidor no arranca. **Falta rotar** esa contraseña en el servidor: está
-  en el historial de git y se pudo bajar del sitio (D-028).
-- Opcional: que el reseteo corte las sesiones abiertas (hoy siguen hasta 12 h); necesita migración.
+  falta `DB_PASSWORD`, el servidor no arranca. ~~Rotar esa contraseña~~ **HECHO**: la de `velox_app`
+  se cambió en producción el 25/11 (confirmado por el usuario). Falta la de `sa`.
+- ~~Que el reseteo corte las sesiones abiertas~~ **HECHO** en D-032 (`token_version`, subido el
+  29/11, falta el deploy).
 - "Forzar cambio en el primer login" no está hecho (también necesitaría una columna nueva).
 
 ---
@@ -1029,6 +1030,41 @@ gestores, y la exportación con otra lista más.
   al final de `css/responsive.css` los deja en 2 columnas, con etiqueta y monto apilados. En PC y
   tablet, sin cambios.
 
+## D-032 · Cambiar contraseña cierra las otras sesiones; freno de intentos; recuperación por SSH
+
+**Estado:** subido el 29/11/2026 (`e413eb3`, `7253fa3`), falta el deploy. **Con migración**
+(`velox_agregar_sesiones_password.sql`, con `sa` y ANTES del `git pull`: el control de sesión de
+cada pedido lee la columna nueva; sin ella nadie puede usar el sistema).
+
+**Problema.** No había cómo cambiar la propia contraseña desde el menú (el admin, ninguna forma), y
+cambiarla o resetearla no cerraba las sesiones abiertas: el JWT valía 12 h igual. El freno de login
+era solo por IP (10 en 15 min). Si el admin se olvidaba la contraseña, no había salida.
+
+**Decisión.**
+- **`usuarios.token_version`** (y `password_cambiado_en`, hora de Lima): el JWT lleva la versión y
+  `requireAuth`, que ya relee el usuario en cada pedido, la compara. Cambiar o resetear la contraseña
+  la sube: todas las sesiones de ese usuario, en cualquier equipo, quedan afuera (401
+  `sesionCerrada` → el login explica por qué). La sesión desde la que se cambió recibe una cookie
+  nueva y sigue. Un token de antes (sin versión) vale 0: el deploy no echa a nadie.
+- **Cambiar mi contraseña**, todos los roles, desde el 🔑 del menú (`POST /auth/mi-password`):
+  siempre pide la actual. **El admin resetea la de otro** sin la actual, y eso también cierra las
+  sesiones de ese usuario.
+- **Una sola regla, en el servidor** (`server/password.js`): 10+ caracteres, letra y número, nada que
+  contenga "velox2026" (sin importar mayúsculas), distinta de la actual. Reemplaza a la de 8 con
+  mayúscula / minúscula / número / símbolo. Vale al cambiar, resetear, crear un usuario y en el
+  script. El hash (PBKDF2) no cambió: solo se movió de archivo.
+- **Freno de intentos**, 10 minutos de espera: **5 fallos seguidos por correo** (un login bueno los
+  borra) y **20 fallos en 10 minutos por IP** (más alto porque la oficina comparte el wifi; un login
+  bueno no lo borra, para que una cuenta propia no sirva para "limpiarlo"). La IP es la última de
+  `X-Forwarded-For` (la que pone Nginx). En memoria: se reinicia con el proceso. Aceptado: alguien
+  puede bloquear el correo de otro 10 minutos.
+- **Recuperación sin nada en la web ni clave maestra:** `node server/scripts/reset-admin.js
+  correo@...`, por SSH: pide la nueva sin mostrarla, aplica la regla y cierra todas las sesiones de
+  ese usuario.
+
+**Queda:** probar el script en el servidor con una terminal real; "forzar cambio en el primer
+login" (D-007) sigue sin hacer.
+
 ## D-028 · El servidor publica solo el frontend; contraseñas fuera del código
 
 **Estado:** subido el 25/11/2026, falta el deploy (`17d9c1b` y el commit que saca los scripts con
@@ -1080,8 +1116,8 @@ downtime). El dominio se traspasa aparte en Namecheap.
 - [ ] **2FA en Namecheap:** activar (la cuenta controla el dominio).
 - [ ] **Cambiar contraseña del admin** desde el propio sistema (ahora que el flujo es seguro).
 - [ ] **Monitoreo:** alertas de DigitalOcean por RAM > 85 % y disco > 80 %.
-- [ ] **Rotar contraseñas (D-028):** la de la base (`velox_user`) y la de `sa` (y el `.env` del
-      servidor), la del admin si sigue siendo la del script de creación, y las de tiendas y motos
+- [ ] **Rotar contraseñas (D-028):** la de `velox_app` ya se cambió en producción el 25/11. Quedan
+      la de `sa`, la del admin si sigue siendo la del script de creación, y las de tiendas y motos
       con la contraseña de fórmula ("Resetear contraseñas").
 - [ ] **Reiniciar el Droplet** por el aviso "System restart required" de Ubuntu, en un horario sin
       uso, revisando antes que PM2 y SQL Server vuelvan solos.
@@ -1154,10 +1190,10 @@ downtime). El dominio se traspasa aparte en Namecheap.
       pero empezarían a salir 409 reales en todos los guardados. **Decidido no arreglarlo por ahora**
       (14/11) para no arriesgar lo que anda, sobre todo la cola de fotos. Las observaciones ya
       tienen su propia protección (D-022). Visto en local (SQL Server 2025); en producción, sin mirar.
-- [ ] **PENDIENTE — rotar contraseñas (D-007, D-028):** la de la base (`velox_user`, y `sa` si es
-      la misma) en el servidor y en su `.env`; la del admin si sigue siendo la del script de
-      creación; y las de tiendas y motos que sigan con la contraseña de fórmula (Tiendas / Usuarios
-      → "Resetear contraseñas"). Todas quedaron en el historial de git, que se pudo bajar del sitio
+- [ ] **PENDIENTE — rotar contraseñas (D-007, D-028):** la de la base de la app (`velox_app`) ya
+      se cambió en producción el 25/11. Quedan: la de `sa`; la del admin si sigue siendo la del
+      script de creación; y las de tiendas y motos que sigan con la contraseña de fórmula (Tiendas /
+      Usuarios → "Resetear contraseñas"). Todas quedaron en el historial de git, que se pudo bajar del sitio
       hasta el deploy de D-028. `JWT_SECRET` y R2 no hace falta.
-- [ ] **Opcional:** cortar las sesiones abiertas al resetear una contraseña (necesita
-      migración). Ver D-007.
+- [x] **Cortar las sesiones abiertas al resetear una contraseña:** hecho en D-032 (subido el
+      29/11, falta el deploy con su migración).

@@ -46,11 +46,17 @@ Velox Courier — internal management system for a courier/delivery company in L
     vieja (8+ con mayúscula, minúscula, número y símbolo). Las aleatorias de "Resetear contraseñas"
     (12 caracteres) ya la cumplen. `hashPassword` / `verifyPassword` se movieron sin cambios de
     `routes/auth.js` a `server/password.js` (mismo PBKDF2).
-  - **Freno de intentos** (reemplaza al de 10 por IP en 15 min): 5 fallos **seguidos** para el mismo
-    correo **o** desde la misma IP → 429 "Probá de nuevo en N minutos" por **10 minutos**, aunque
-    después pongan la buena. Un login bueno borra la racha de ese correo y esa IP; una racha sin
-    fallos por 10 min se olvida. La contraseña actual mal puesta en "Cambiar contraseña" también
-    cuenta (por correo). En memoria (se reinicia con `pm2 restart`). La IP es la **última** de
+  - **Freno de intentos** (reemplaza al de 10 por IP en 15 min). Al llegar al tope → 429 "Probá de
+    nuevo en N minutos" por **10 minutos**, aunque después pongan la buena:
+    - **Por correo: 5 fallos seguidos.** Un login bueno de ese correo borra la racha; una racha sin
+      fallos por 10 min se olvida. La contraseña actual mal puesta en "Cambiar contraseña" también
+      cuenta.
+    - **Por IP: 20 fallos en 10 minutos** (ventana desde el primero; ajuste del 29/11: en la
+      oficina varios usuarios comparten el wifi y uno que se equivoca 5 veces no tiene que
+      bloquear a todos). Un login bueno **no** borra la cuenta de la IP: si no, alguien con su
+      propia cuenta podría ir limpiándola entre intentos contra otras.
+    En memoria (se reinicia con `pm2 restart`); `MAX_FALLOS_CORREO` / `MAX_FALLOS_IP` en
+    `routes/auth.js`. La IP es la **última** de
     `X-Forwarded-For` (la que agrega Nginx; las anteriores las inventa el cliente). Aceptado por
     el usuario: alguien puede bloquear un correo ajeno 10 minutos a propósito.
   - **Recuperación por SSH, sin clave maestra ni nada en la web:** `cd server && node
@@ -61,8 +67,11 @@ Velox Courier — internal management system for a courier/delivery company in L
     tocado): 113 de 113 en la API (por rol: dos sesiones, 7 rechazos con su mensaje sin cerrar
     nada, cambio válido, la otra sesión y la cookie vieja → 401 `sesionCerrada` también en otras
     rutas, la vieja no entra y la nueva sí; reseteo del admin que echa al moto y no al admin;
-    permisos; crear usuario con la regla; freno por correo desde 5 IPs, por IP con 5 correos,
-    racha que se borra, y "actual" mal 5 veces → 429 sin cerrar la sesión). Script: 13 de 13 con
+    permisos; crear usuario con la regla; freno por correo desde 5 IPs, racha que se borra, y
+    "actual" mal 5 veces → 429 sin cerrar la sesión). Con el ajuste de la IP, 118 de 118: en el
+    mismo wifi, el que se equivocó 5 veces queda bloqueado y otro usuario entra; con 19 fallos de
+    la IP entra, con el 20 la IP queda bloqueada (desde otra IP entra); 15 fallos + un login
+    bueno + 5 fallos = bloqueada. Script: 13 de 13 con
     la entrada por tubería (rechazos sin cambiar nada, válido → sesión afuera, la contraseña no
     aparece en la salida). A 375 px como moto: 🔑, la ventana con la fecha, el aviso de
     "velox2026", guardar → "Se cerraron tus sesiones en los demás equipos", la otra sesión afuera

@@ -10,7 +10,66 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 25 de noviembre de 2026.
+Última actualización: 29 de noviembre de 2026.
+
+- **Cambiar contraseña + cierre de sesiones + freno de intentos (29/11, commit en local, SIN push).
+  CON MIGRACIÓN: `velox_agregar_sesiones_password.sql` (aplicada en local el 29/11, dio OK).
+  En producción va ANTES del `git pull`: sin las columnas, `requireAuth` falla en TODOS los
+  pedidos (lee `usuarios.token_version`) y nadie puede usar el sistema. Toca el servidor: `pm2
+  restart velox`.** `server/password.js` (nuevo), `server/scripts/reset-admin.js` (nuevo),
+  `server/middleware/auth.js`, `server/routes/auth.js`, `js/usuarios.js`, `js/utils.js`,
+  `js/login.js`, `js/validators.js`, `index.html`, `pages/usuarios.html`, `css/layout.css`.
+  - **Migración:** `usuarios.token_version INT NOT NULL DEFAULT 0` y
+    `usuarios.password_cambiado_en DATETIME2(0) NULL` (hora de Lima). No toca datos.
+  - **Cierre de sesiones:** el JWT lleva `tv` (= `token_version` al emitirlo; `emitirCookieSesion`)
+    y `requireAuth` lo compara en cada pedido (ya releía el usuario, no suma consultas): distinto
+    → 401 `{ sesionCerrada: true }`, y `js/utils.js` manda a `login.html?motivo=password` ("Tu
+    contraseña se cambió y se cerró esta sesión…"). Un token sin `tv` (de antes del deploy) vale
+    0: nadie queda afuera al desplegar. `guardarPasswordNueva` (en `routes/auth.js`) guarda el
+    hash, sube `token_version` y pone la fecha; lo usan los tres caminos.
+  - **Cambiar MI contraseña** (todos los roles, admin incluido): botón 🔑 al lado de "Cerrar
+    sesión" en el pie del menú (`abrirMiPassword`) → ventana con actual, nueva, repetir y
+    "Contraseña cambiada por última vez: dd/mm/aaaa hh:mm" (de `GET /auth/me`) → **`POST
+    /auth/mi-password`** `{passwordActual, password, passwordRepetida}`. Siempre pide la actual;
+    cierra las demás sesiones y a esta le da cookie nueva (sigue abierta). Errores con 400 (un 401
+    manda al login). El pie del menú ahora parte en dos renglones (`flex-wrap`): usuario con 🔑 y
+    salir arriba, "Hoy: …" abajo.
+  - **El admin resetea la de otro** (`PATCH /auth/usuarios/:id/password`, el "Resetear contraseña"
+    de Tiendas / Usuarios): sin la actual, y **cierra todas las sesiones de ese usuario** (se fue
+    el pendiente opcional de "cortar las sesiones al resetear"). La propia por esa ruta (cualquier
+    rol) pide la actual. `GET /auth/usuarios` trae `password_cambiado_en` y la página Usuarios lo
+    muestra debajo del último acceso.
+  - **Regla única** (`errorPasswordNueva` en `server/password.js`; la misma en
+    `validarPasswordFuerte` de `js/validators.js`): 10 a 128 caracteres, al menos una letra y un
+    número, **nada que contenga "velox2026"** (sin importar mayúsculas), y distinta de la actual.
+    Vale al cambiar la propia, al resetear, al crear un usuario y en el script. Se fue la regla
+    vieja (8+ con mayúscula, minúscula, número y símbolo). Las aleatorias de "Resetear contraseñas"
+    (12 caracteres) ya la cumplen. `hashPassword` / `verifyPassword` se movieron sin cambios de
+    `routes/auth.js` a `server/password.js` (mismo PBKDF2).
+  - **Freno de intentos** (reemplaza al de 10 por IP en 15 min): 5 fallos **seguidos** para el mismo
+    correo **o** desde la misma IP → 429 "Probá de nuevo en N minutos" por **10 minutos**, aunque
+    después pongan la buena. Un login bueno borra la racha de ese correo y esa IP; una racha sin
+    fallos por 10 min se olvida. La contraseña actual mal puesta en "Cambiar contraseña" también
+    cuenta (por correo). En memoria (se reinicia con `pm2 restart`). La IP es la **última** de
+    `X-Forwarded-For` (la que agrega Nginx; las anteriores las inventa el cliente). Aceptado por
+    el usuario: alguien puede bloquear un correo ajeno 10 minutos a propósito.
+  - **Recuperación por SSH, sin clave maestra ni nada en la web:** `cd server && node
+    scripts/reset-admin.js correo@velox.pe` pide la nueva dos veces **sin mostrarla** (terminal en
+    modo crudo), aplica la misma regla, guarda con el mismo hash y cierra todas las sesiones de ese
+    usuario. Sirve para cualquier usuario; no reactiva a uno desactivado (lo avisa).
+  - **Probado el 29/11** (3001; usuarios de prueba de los 5 roles, borrados; ningún usuario real
+    tocado): 113 de 113 en la API (por rol: dos sesiones, 7 rechazos con su mensaje sin cerrar
+    nada, cambio válido, la otra sesión y la cookie vieja → 401 `sesionCerrada` también en otras
+    rutas, la vieja no entra y la nueva sí; reseteo del admin que echa al moto y no al admin;
+    permisos; crear usuario con la regla; freno por correo desde 5 IPs, por IP con 5 correos,
+    racha que se borra, y "actual" mal 5 veces → 429 sin cerrar la sesión). Script: 13 de 13 con
+    la entrada por tubería (rechazos sin cambiar nada, válido → sesión afuera, la contraseña no
+    aparece en la salida). A 375 px como moto: 🔑, la ventana con la fecha, el aviso de
+    "velox2026", guardar → "Se cerraron tus sesiones en los demás equipos", la otra sesión afuera
+    y la del navegador sigue; al revés, el navegador echado al login con el aviso; el freno en el
+    formulario de login. En PC como admin: Usuarios con la fecha. Siguen pasando 43, 38, 25, 40,
+    8, 32 y 36. **Falta probar el script en una terminal real por SSH** (el modo sin eco solo
+    corre con terminal; acá se probó por tubería).
 
 - **LOTE DEL 19 AL 25/11: SUBIDO a `origin/main` el 25/11, FALTA EL DEPLOY.** Último commit en
   producción: `bc30158`. **Sin migración.** Deploy: revisar que el `.env` del servidor tenga
@@ -1526,10 +1585,8 @@ Velox Courier — internal management system for a courier/delivery company in L
     CSV. Conviene hacerlo cuando se decida a qué tiendas se les da acceso.
   - **`server/db.js` ya no tiene la contraseña de respaldo** (Cambio 11). Falta rotarla en el
     servidor, porque quedó en el historial de git y se pudo bajar del sitio. Rotar también la de `sa`.
-- **Opcional — cortar las sesiones abiertas al resetear una contraseña.** Hoy el reseteo no
-  cierra las sesiones ya abiertas (el JWT dura 12 h y no depende de la contraseña). Necesita
-  **migración** (ej. columna `usuarios.sesion_version` que `requireAuth` compara con el token y
-  que el reseteo incrementa).
+- **Probar `node scripts/reset-admin.js` en el servidor por SSH** (terminal real, sin eco) después
+  del deploy de "Cambiar contraseña".
 - **Vista del motorizado (en producción, ver arriba):** probarla a fondo en el celular real
   (cámara, "Subir imagen" desde la galería, corte de señal). Etapa 2, opcional: encolar el
   "resolver" para que funcione sin señal.
@@ -1599,7 +1656,11 @@ Roles: `admin`, `operador`, `visor`, `tienda`, `motorizado`. `GESTORES = ['admin
 
 ## Migraciones pendientes de aplicar en producción
 
-Ninguna por ahora.
+- **`velox_agregar_sesiones_password.sql`** (29/11/2026; columnas `usuarios.token_version INT NOT
+  NULL DEFAULT 0` y `usuarios.password_cambiado_en DATETIME2(0) NULL`; "Cambiar contraseña").
+  Aplicada en local el 29/11 (OK, y una segunda corrida no hace nada). **En producción, con `sa` y
+  ANTES del `git pull` que traiga ese commit:** si el código nuevo arranca sin las columnas,
+  `requireAuth` falla en todos los pedidos.
 
 `velox_agregar_aviso_observacion.sql` (`chk_notif_tipo` + `observacion` y columnas
 `notificaciones.autor` / `detalle`, D-023) se aplicó en local y en producción el 18 de noviembre de

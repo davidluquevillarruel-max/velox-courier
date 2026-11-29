@@ -69,6 +69,14 @@ window.hacerLogin = async function() {
 
 /* Permitir enviar con Enter */
 document.addEventListener('DOMContentLoaded', function() {
+  /* Llegó acá porque la contraseña cambió en otro equipo (js/utils.js) */
+  if (/[?&]motivo=password\b/.test(window.location.search)) {
+    var aviso = document.getElementById('login-error');
+    if (aviso) {
+      aviso.textContent = 'Tu contraseña se cambió y se cerró esta sesión. Entrá con la contraseña nueva.';
+      aviso.style.display = 'block';
+    }
+  }
   var pass = document.getElementById('login-password');
   if (pass) {
     pass.addEventListener('keydown', function(e) {

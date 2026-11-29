@@ -97,7 +97,9 @@ async function _renderTablaUsuarios() {
       '<td style="font-size:12px">' + u.email + '</td>' +
       '<td>' + (_ROLES_LABEL[u.rol] || u.rol) + '</td>' +
       '<td>' + vinculo + '</td>' +
-      '<td style="font-size:12px;color:var(--color-text-secondary)">' + (u.ultimo_acceso || 'Nunca') + '</td>' +
+      '<td style="font-size:12px;color:var(--color-text-secondary)">' + (u.ultimo_acceso || 'Nunca') +
+        '<div style="font-size:11px;color:var(--color-text-tertiary);margin-top:2px" title="Contraseña cambiada por última vez">' +
+          '<i class="ti ti-key"></i> ' + _fechaPasswordUsr(u.password_cambiado_en) + '</div></td>' +
       '<td>' + estadoBadge + '</td>' +
       '<td>' + acciones + '</td>' +
     '</tr>';
@@ -250,67 +252,117 @@ function _obtenerSesionUsuarios() {
 
 window.cerrarPwdModal = function() { var o=document.getElementById('pwd-modal-overlay'); if(o) o.remove(); };
 
-/* El admin resetea cualquier contraseña sin la actual; los demás solo
-   cambian la suya y el servidor les pide la actual */
-window.abrirCambiarPassword = function(userId) {
-  var sesion = _obtenerSesionUsuarios();
-  var pideActual = !(sesion && sesion.rol === 'admin');
-  var overlay = document.getElementById('pwd-modal-overlay');
-  if (!overlay) {
-    overlay = document.createElement('div');
-    overlay.id = 'pwd-modal-overlay';
-    overlay.style.cssText = 'display:flex;position:fixed;inset:0;background:rgba(0,0,0,0.35);z-index:1000;align-items:center;justify-content:center';
-    overlay.innerHTML =
-      '<div style="background:var(--color-bg-primary);border-radius:var(--radius-lg);padding:24px;width:380px;max-width:95vw;box-shadow:0 8px 32px rgba(0,0,0,0.18)">' +
-        '<div style="font-size:15px;font-weight:500;margin-bottom:16px"><i class="ti ti-key"></i> Cambiar contraseña</div>' +
-        '<div style="display:flex;flex-direction:column;gap:12px">' +
-          '<div id="wrap-pwd-actual"><label style="font-size:12px;color:var(--color-text-secondary);display:block;margin-bottom:4px">Contraseña actual</label>' +
-            '<input id="f-actual-pwd" type="password" class="search-box" style="width:100%" autocomplete="current-password" /></div>' +
-          '<div><label style="font-size:12px;color:var(--color-text-secondary);display:block;margin-bottom:4px">Nueva contraseña</label>' +
-            '<input id="f-nueva-pwd" type="password" class="search-box" style="width:100%" placeholder="Mínimo 8 caracteres" autocomplete="new-password" />' +
-            '<div style="font-size:11px;color:var(--color-text-tertiary);margin-top:4px">Con mayúscula, minúscula, número y un símbolo (ej: !)</div></div>' +
-          '<div><label style="font-size:12px;color:var(--color-text-secondary);display:block;margin-bottom:4px">Confirmar contraseña</label>' +
-            '<input id="f-confirm-pwd" type="password" class="search-box" style="width:100%" placeholder="Repetir contraseña" /></div>' +
-          '<div id="pwd-error" style="display:none;color:#A32D2D;font-size:12px;padding:8px 12px;background:#FCEBEB;border-radius:var(--radius-md)"></div>' +
-        '</div>' +
-        '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">' +
-          '<button class="btn btn-sm" onclick="cerrarPwdModal()">Cancelar</button>' +
-          '<button class="btn btn-primary btn-sm" id="btn-guardar-pwd"><i class="ti ti-check"></i> Guardar</button>' +
-        '</div>' +
-      '</div>';
-    document.body.appendChild(overlay);
-  } else {
-    overlay.style.display = 'flex';
-    document.getElementById('f-actual-pwd').value = '';
-    document.getElementById('f-nueva-pwd').value = '';
-    document.getElementById('f-confirm-pwd').value = '';
-    document.getElementById('pwd-error').style.display = 'none';
+/* 'YYYY-MM-DD HH:mm' (hora de Lima, del servidor) → 'dd/mm/aaaa hh:mm' */
+function _fechaPasswordUsr(txt) {
+  if (!txt) return 'sin registro';
+  var m = String(txt).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  return m ? m[3] + '/' + m[2] + '/' + m[1] + ' ' + m[4] + ':' + m[5] : String(txt);
+}
+
+function _escUsr(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/* Ventana de contraseña. propia = cambiar la MÍA (pide la actual, POST
+   /auth/mi-password); si no, el admin pone la de otro usuario (sin la
+   actual, PATCH /auth/usuarios/:id/password). En los dos casos el
+   servidor cierra las otras sesiones de ese usuario (CLAUDE.md, "Cambiar contraseña"). */
+function _abrirVentanaPassword(opciones) {
+  cerrarPwdModal();
+  var propia = !!opciones.propia;
+  var campo = function(id, etiqueta, auto, ayuda) {
+    return '<div><label for="' + id + '" style="font-size:12px;color:var(--color-text-secondary);display:block;margin-bottom:4px">' + etiqueta + '</label>' +
+      '<input id="' + id + '" type="password" class="search-box" style="width:100%" autocomplete="' + auto + '" />' +
+      (ayuda ? '<div style="font-size:11px;color:var(--color-text-tertiary);margin-top:4px">' + ayuda + '</div>' : '') + '</div>';
+  };
+  var overlay = document.createElement('div');
+  overlay.id = 'pwd-modal-overlay';
+  overlay.style.cssText = 'display:flex;position:fixed;inset:0;background:rgba(0,0,0,0.35);z-index:1000;align-items:center;justify-content:center;padding:16px';
+  overlay.innerHTML =
+    '<div role="dialog" aria-modal="true" aria-labelledby="pwd-modal-titulo" style="background:var(--color-bg-primary);border-radius:var(--radius-lg);padding:24px;width:400px;max-width:100%;box-shadow:0 8px 32px rgba(0,0,0,0.18)">' +
+      '<div id="pwd-modal-titulo" style="font-size:15px;font-weight:500;margin-bottom:4px"><i class="ti ti-key"></i> ' +
+        (propia ? 'Cambiar mi contraseña' : 'Cambiar contraseña de ' + _escUsr(opciones.nombre || 'usuario')) + '</div>' +
+      '<div id="pwd-ultimo-cambio" style="font-size:12px;color:var(--color-text-secondary);margin-bottom:16px">' +
+        'Contraseña cambiada por última vez: ' + _escUsr(_fechaPasswordUsr(opciones.ultimoCambio)) + '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:12px">' +
+        (propia ? campo('f-actual-pwd', 'Contraseña actual', 'current-password') : '') +
+        campo('f-nueva-pwd', 'Nueva contraseña', 'new-password', 'Mínimo 10 caracteres, con al menos una letra y un número.') +
+        campo('f-confirm-pwd', 'Repetir la nueva contraseña', 'new-password') +
+        '<div style="font-size:11px;color:var(--color-text-secondary)"><i class="ti ti-info-circle"></i> ' +
+          (propia ? 'Se van a cerrar tus sesiones en los demás equipos. Esta sigue abierta.'
+                  : 'Se van a cerrar todas las sesiones abiertas de este usuario.') + '</div>' +
+        '<div id="pwd-error" role="alert" style="display:none;color:#A32D2D;font-size:12px;padding:8px 12px;background:#FCEBEB;border-radius:var(--radius-md)"></div>' +
+      '</div>' +
+      '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">' +
+        '<button class="btn btn-sm" onclick="cerrarPwdModal()">Cancelar</button>' +
+        '<button class="btn btn-primary btn-sm" id="btn-guardar-pwd"><i class="ti ti-check"></i> Guardar</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(overlay);
+  var primero = document.getElementById(propia ? 'f-actual-pwd' : 'f-nueva-pwd');
+  if (primero) primero.focus();
+
+  /* La fecha del último cambio, de la base (la lista puede estar vieja) */
+  if (propia) {
+    fetch(API + '/auth/me').then(function(r) { return r.ok ? r.json() : null; }).then(function(d) {
+      var el = document.getElementById('pwd-ultimo-cambio');
+      if (el && d && d.usuario) el.textContent = 'Contraseña cambiada por última vez: ' + _fechaPasswordUsr(d.usuario.password_cambiado_en);
+    }).catch(function() {});
   }
 
-  document.getElementById('wrap-pwd-actual').style.display = pideActual ? '' : 'none';
-
-  document.getElementById('btn-guardar-pwd').onclick = async function() {
-    var actual  = document.getElementById('f-actual-pwd').value;
-    var nueva   = document.getElementById('f-nueva-pwd').value;
+  var btn = document.getElementById('btn-guardar-pwd');
+  btn.onclick = async function() {
+    var actual   = propia ? document.getElementById('f-actual-pwd').value : '';
+    var nueva    = document.getElementById('f-nueva-pwd').value;
     var confirma = document.getElementById('f-confirm-pwd').value;
-    var errEl   = document.getElementById('pwd-error');
-    if (pideActual && !actual) { errEl.textContent='Ingresa tu contraseña actual'; errEl.style.display='block'; return; }
+    var errEl    = document.getElementById('pwd-error');
+    errEl.style.display = 'none';
+    if (propia && !actual) { errEl.textContent = 'Ingresá tu contraseña actual.'; errEl.style.display = 'block'; return; }
     if (!ejecutarValidaciones([validarPasswordFuerte(nueva, { obligatorio: true })], errEl)) return;
-    if (nueva !== confirma) { errEl.textContent='Las contraseñas no coinciden'; errEl.style.display='block'; return; }
+    if (nueva !== confirma) { errEl.textContent = 'La contraseña nueva y la repetida no coinciden.'; errEl.style.display = 'block'; return; }
+    if (propia && nueva === actual) { errEl.textContent = 'La contraseña nueva tiene que ser distinta de la actual.'; errEl.style.display = 'block'; return; }
+
+    btn.disabled = true;
     try {
-      var r = await fetch(API + '/auth/usuarios/' + userId + '/password', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(pideActual ? { password: nueva, passwordActual: actual } : { password: nueva }),
-      });
-      var data = await r.json();
-      if (data.ok) {
-        document.getElementById('pwd-modal-overlay').remove();
-        if (typeof showNotif === 'function') showNotif('Contraseña actualizada correctamente');
+      var r = propia
+        ? await fetch(API + '/auth/mi-password', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ passwordActual: actual, password: nueva, passwordRepetida: confirma }),
+          })
+        : await fetch(API + '/auth/usuarios/' + opciones.userId + '/password', {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: nueva }),
+          });
+      var data = await r.json().catch(function() { return {}; });
+      if (r.ok && data.ok) {
+        cerrarPwdModal();
+        if (typeof showNotif === 'function') {
+          showNotif(propia ? 'Contraseña cambiada. Se cerraron tus sesiones en los demás equipos.'
+                           : 'Contraseña cambiada. Se cerraron las sesiones de ese usuario.');
+        }
+        if (document.getElementById('tbody-usuarios')) _renderTablaUsuarios();
       } else {
-        errEl.textContent = data.error || 'Error al actualizar';
+        errEl.textContent = data.error || 'No se pudo cambiar la contraseña.';
         errEl.style.display = 'block';
       }
-    } catch(e) { errEl.textContent='Error de conexión'; errEl.style.display='block'; }
+    } catch (e) {
+      errEl.textContent = 'Error de conexión.';
+      errEl.style.display = 'block';
+    }
+    btn.disabled = false;
   };
+}
+
+/* Botón 🔑 del pie del menú (index.html): cualquier rol, la propia */
+window.abrirMiPassword = function() {
+  _abrirVentanaPassword({ propia: true });
+};
+
+/* Desde la página Usuarios: la propia → la ventana de arriba; la de
+   otro (solo admin) → sin pedir la actual */
+window.abrirCambiarPassword = function(userId) {
+  var sesion = _obtenerSesionUsuarios();
+  if (!sesion || sesion.id == userId) { abrirMiPassword(); return; }
+  var u = _USUARIOS_CACHE.find(function(x) { return x.id == userId; }) || {};
+  _abrirVentanaPassword({ propia: false, userId: userId, nombre: u.nombre, ultimoCambio: u.password_cambiado_en });
 };

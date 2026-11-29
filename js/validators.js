@@ -131,7 +131,7 @@ function ejecutarValidaciones(validaciones, errEl) {
   return true;
 }
 
-/* ── Contraseña fuerte: mínimo 8 caracteres, mayúscula, minúscula, número y símbolo ── */
+/* ── Contraseña nueva: mínimo 10 caracteres, una letra y un número (CLAUDE.md, "Cambiar contraseña") ── */
 function validarPasswordFuerte(valor, opciones) {
   opciones = opciones || {};
   if (!valor) {
@@ -139,20 +139,23 @@ function validarPasswordFuerte(valor, opciones) {
       ? { ok: false, msg: 'La contraseña es obligatoria.' }
       : { ok: true };
   }
-  if (valor.length < 8) {
-    return { ok: false, msg: 'La contraseña debe tener al menos 8 caracteres.' };
+  /* La misma regla que el servidor (server/password.js, errorPasswordNueva),
+     que es el que manda: 10+ caracteres, una letra, un número y nunca
+     "velox2026" (CLAUDE.md, "Cambiar contraseña") */
+  if (valor.length < 10) {
+    return { ok: false, msg: 'La contraseña debe tener al menos 10 caracteres.' };
   }
-  if (!/[A-Z]/.test(valor)) {
-    return { ok: false, msg: 'La contraseña debe incluir al menos una letra mayúscula.' };
+  if (valor.length > 128) {
+    return { ok: false, msg: 'La contraseña puede tener hasta 128 caracteres.' };
   }
-  if (!/[a-z]/.test(valor)) {
-    return { ok: false, msg: 'La contraseña debe incluir al menos una letra minúscula.' };
+  if (!/[A-Za-zÀ-ÿ]/.test(valor)) {
+    return { ok: false, msg: 'La contraseña debe tener al menos una letra.' };
   }
   if (!/[0-9]/.test(valor)) {
-    return { ok: false, msg: 'La contraseña debe incluir al menos un número.' };
+    return { ok: false, msg: 'La contraseña debe tener al menos un número.' };
   }
-  if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(valor)) {
-    return { ok: false, msg: 'La contraseña debe incluir al menos un carácter especial (ej: !).' };
+  if (/velox2026/i.test(valor)) {
+    return { ok: false, msg: 'La contraseña no puede contener "velox2026" (en mayúsculas ni minúsculas): es una contraseña conocida. Elegí otra.' };
   }
   return { ok: true };
 }

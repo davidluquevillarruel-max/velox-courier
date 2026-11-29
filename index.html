@@ -117,7 +117,7 @@
     </nav>
 
     <div class="sidebar-footer">
-      <div id="usuario-sesion" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+      <div id="usuario-sesion" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex:1 1 100%;min-width:0">
         <div style="display:flex;align-items:center;gap:8px;overflow:hidden">
           <div style="width:28px;height:28px;border-radius:50%;background:var(--color-blue);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0" id="usuario-avatar">—</div>
           <div style="overflow:hidden">
@@ -125,9 +125,15 @@
             <div style="font-size:10px;color:var(--color-text-tertiary);text-transform:capitalize" id="usuario-rol">—</div>
           </div>
         </div>
-        <button onclick="cerrarSesion()" title="Cerrar sesión" style="background:none;border:none;cursor:pointer;color:var(--color-text-secondary);font-size:16px;flex-shrink:0">
-          <i class="ti ti-logout" aria-hidden="true"></i>
-        </button>
+        <div style="display:flex;align-items:center;gap:2px;flex-shrink:0">
+          <!-- Cambiar MI contraseña, todos los roles (js/usuarios.js, abrirMiPassword; CLAUDE.md, "Cambiar contraseña") -->
+          <button onclick="abrirMiPassword()" title="Cambiar contraseña" aria-label="Cambiar contraseña" style="background:none;border:none;cursor:pointer;color:var(--color-text-secondary);font-size:16px;padding:6px">
+            <i class="ti ti-key" aria-hidden="true"></i>
+          </button>
+          <button onclick="cerrarSesion()" title="Cerrar sesión" aria-label="Cerrar sesión" style="background:none;border:none;cursor:pointer;color:var(--color-text-secondary);font-size:16px;padding:6px">
+            <i class="ti ti-logout" aria-hidden="true"></i>
+          </button>
+        </div>
       </div>
       Hoy: <span id="fecha-hoy"></span>
     </div>

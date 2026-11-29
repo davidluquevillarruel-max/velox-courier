@@ -33,7 +33,11 @@
         var enLogin = window.location.pathname.indexOf('login.html') !== -1;
         if (!enLogin) {
           localStorage.removeItem('velox_usuario');
-          window.location.href = 'login.html';
+          /* Si la sesión se cerró porque la contraseña cambió en otro
+             equipo (CLAUDE.md, "Cambiar contraseña"), el login lo explica (?motivo=password) */
+          res.clone().json().catch(function() { return {}; }).then(function(b) {
+            window.location.href = 'login.html' + (b && b.sesionCerrada ? '?motivo=password' : '');
+          });
         }
       }
       return res;

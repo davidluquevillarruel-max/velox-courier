@@ -1,10 +1,9 @@
 /* ============================================================
    routes/auth.js — Autenticación con usuarios + roles
-   Usa crypto (PBKDF2) nativo de Node, sin dependencias extra.
+   Contraseñas con PBKDF2 nativo de Node (server/password.js).
    Sesión por JWT en cookie httpOnly (ver middleware/auth.js).
    ============================================================ */
 const express = require('express');
-const crypto  = require('crypto');
 const router  = express.Router();
 const { getPool, sql } = require('../db');
 const {
@@ -13,83 +12,122 @@ const {
   emitirCookieSesion,
   limpiarCookieSesion,
 } = require('../middleware/auth');
-
-/* Verificar contraseña contra hash almacenado "salt:hash" */
-function verifyPassword(password, stored) {
-  if (!stored || stored.indexOf(':') === -1) return false;
-  const [salt, hash] = stored.split(':');
-  const hashVerify = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
-  return hash === hashVerify;
-}
-
-/* Generar hash nuevo "salt:hash" para guardar en la BD */
-function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
-  return salt + ':' + hash;
-}
-
-/* Validación de contraseña fuerte (debe coincidir con validators.js del frontend) */
-function passwordEsFuerte(password) {
-  if (!password || password.length < 8) return false;
-  if (!/[A-Z]/.test(password)) return false;
-  if (!/[a-z]/.test(password)) return false;
-  if (!/[0-9]/.test(password)) return false;
-  if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) return false;
-  return true;
-}
+/* Hash, verificación y la regla de contraseña nueva: un solo lugar,
+   compartido con scripts/reset-admin.js */
+const { verifyPassword, hashPassword, errorPasswordNueva } = require('../password');
+const { ahoraLima } = require('../avisos');
 
 /* ════════════════════════════════════════════
-   FRENO A FUERZA BRUTA
-   Máx. 10 intentos fallidos por IP cada 15 min.
-   En memoria: se reinicia con el proceso, suficiente
-   para este caso de uso.
+   FRENO A FUERZA BRUTA (CLAUDE.md, "Cambiar contraseña")
+   5 fallos SEGUIDOS para el mismo correo, o desde la misma IP → 10
+   minutos sin poder probar (aunque después pongan la contraseña
+   correcta). Un login bueno borra la racha de ese correo y esa IP; una
+   racha sin fallos por 10 minutos se olvida sola. Cuenta también la
+   contraseña actual mal puesta en "Cambiar contraseña" (por correo).
+   En memoria: se reinicia con el proceso, alcanza para una espera de
+   minutos. Ojo: alguien puede bloquear el correo de otro 10 minutos a
+   propósito (aceptado por el usuario).
 ════════════════════════════════════════════ */
-const intentos = new Map();
-const MAX_INTENTOS = 10;
-const VENTANA_MS   = 15 * 60 * 1000;
+const MAX_FALLOS     = 5;
+const ESPERA_MS      = 10 * 60 * 1000;
+const MAX_REGISTROS  = 20000;              /* tope de memoria */
+const fallos = new Map();                  /* clave → { n, ultimo, hasta } */
 
+/* La IP del cliente. Detrás de Nginx llega en X-Forwarded-For; se toma
+   la ÚLTIMA, la que agregó Nginx: las anteriores las puede inventar el
+   que hace el pedido (y así esquivar el freno por IP). */
 function ipDe(req) {
-  return (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || 'desconocida';
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return xff.length ? xff[xff.length - 1] : (req.ip || 'desconocida');
 }
-function bloqueado(ip) {
-  const reg = intentos.get(ip);
-  if (!reg) return false;
-  if (Date.now() - reg.desde > VENTANA_MS) { intentos.delete(ip); return false; }
-  return reg.n >= MAX_INTENTOS;
+const claveIp     = (ip) => 'ip:' + ip;
+const claveCorreo = (correo) => 'correo:' + String(correo || '').trim().toLowerCase();
+
+/* Milisegundos que faltan para poder probar de nuevo (0 = puede) */
+function esperaRestante(clave) {
+  const r = fallos.get(clave);
+  if (!r) return 0;
+  const ahora = Date.now();
+  if (r.hasta) {
+    if (r.hasta > ahora) return r.hasta - ahora;
+    fallos.delete(clave);                  /* ya esperó: arranca de cero */
+  } else if (ahora - r.ultimo > ESPERA_MS) {
+    fallos.delete(clave);                  /* racha vieja */
+  }
+  return 0;
 }
-function sumarFallo(ip) {
-  const reg = intentos.get(ip);
-  if (!reg || Date.now() - reg.desde > VENTANA_MS) intentos.set(ip, { n: 1, desde: Date.now() });
-  else reg.n++;
+
+function sumarFallo(clave) {
+  const ahora = Date.now();
+  let r = fallos.get(clave);
+  if (!r || r.hasta || ahora - r.ultimo > ESPERA_MS) r = { n: 0 };
+  r.n++;
+  r.ultimo = ahora;
+  if (r.n >= MAX_FALLOS) r.hasta = ahora + ESPERA_MS;
+  fallos.set(clave, r);
+  if (fallos.size > MAX_REGISTROS) {       /* limpia lo vencido */
+    for (const [k, v] of fallos) {
+      if ((v.hasta && v.hasta <= ahora) || (!v.hasta && ahora - v.ultimo > ESPERA_MS)) fallos.delete(k);
+    }
+  }
+}
+
+function mensajeEspera(ms) {
+  const min = Math.max(1, Math.ceil(ms / 60000));
+  return `Demasiados intentos fallidos. Probá de nuevo en ${min} minuto${min === 1 ? '' : 's'}.`;
+}
+
+/* Guarda la contraseña nueva y cierra TODAS las sesiones de ese usuario
+   (sube token_version). Devuelve la versión nueva y la fecha del cambio
+   (hora de Lima, 'YYYY-MM-DD HH:mm'). */
+async function guardarPasswordNueva(pool, idUsuario, password) {
+  await pool.request()
+    .input('id',    sql.Int,        idUsuario)
+    .input('hash',  sql.NVarChar,   hashPassword(password))
+    .input('ahora', sql.VarChar(19), ahoraLima())
+    .query(`UPDATE usuarios
+            SET password_hash = @hash,
+                token_version = token_version + 1,
+                password_cambiado_en = CONVERT(datetime2(0), @ahora, 120)
+            WHERE id = @id`);
+  const r = await pool.request()
+    .input('id', sql.Int, idUsuario)
+    .query(`SELECT token_version, CONVERT(varchar(16), password_cambiado_en, 120) AS password_cambiado_en
+            FROM usuarios WHERE id = @id`);
+  return r.recordset[0];
 }
 
 /* ── POST /api/auth/login ─────────────────── */
 router.post('/login', async (req, res) => {
   try {
-    const ip = ipDe(req);
-    if (bloqueado(ip)) {
-      return res.status(429).json({ ok: false, error: 'Demasiados intentos fallidos. Espera 15 minutos.' });
-    }
-
     const { email, password } = req.body;
     if (!email || !password) {
       return res.status(400).json({ ok: false, error: 'Email y contraseña requeridos' });
+    }
+    const kIp = claveIp(ipDe(req));
+    const kCorreo = claveCorreo(email);
+    const espera = Math.max(esperaRestante(kIp), esperaRestante(kCorreo));
+    if (espera) {
+      return res.status(429).json({ ok: false, error: mensajeEspera(espera) });
     }
 
     const pool = await getPool();
     const result = await pool.request()
       .input('email', sql.NVarChar, email.trim().toLowerCase())
-      .query(`SELECT id, nombre, email, password_hash, rol, activo, id_motorizado, id_tienda
+      .query(`SELECT id, nombre, email, password_hash, rol, activo, id_motorizado, id_tienda, token_version
               FROM usuarios WHERE LOWER(email) = @email`);
 
     const user = result.recordset[0];
     if (!user || !user.activo || !verifyPassword(password, user.password_hash)) {
-      sumarFallo(ip);
+      /* Cuenta igual si el correo no existe: así no se distingue uno
+         que existe de uno que no */
+      sumarFallo(kIp);
+      sumarFallo(kCorreo);
       return res.status(401).json({ ok: false, error: 'Usuario o contraseña incorrectos' });
     }
 
-    intentos.delete(ip);
+    fallos.delete(kIp);
+    fallos.delete(kCorreo);
 
     /* Actualizar último acceso */
     await pool.request()
@@ -119,8 +157,62 @@ router.post('/logout', (req, res) => {
 });
 
 /* ── GET /api/auth/me — Quién soy (según la cookie) ── */
-router.get('/me', requireAuth, (req, res) => {
-  res.json({ ok: true, usuario: req.usuario });
+router.get('/me', requireAuth, async (req, res) => {
+  try {
+    const pool = await getPool();
+    const r = await pool.request()
+      .input('id', sql.Int, req.usuario.id)
+      .query('SELECT CONVERT(varchar(16), password_cambiado_en, 120) AS password_cambiado_en FROM usuarios WHERE id = @id');
+    const { token_version, ...usuario } = req.usuario;
+    res.json({ ok: true, usuario: { ...usuario, password_cambiado_en: r.recordset[0] ? r.recordset[0].password_cambiado_en : null } });
+  } catch (err) {
+    console.error('GET /auth/me:', err.message);
+    res.status(500).json({ ok: false, error: 'Error al leer la sesión' });
+  }
+});
+
+/* ── POST /api/auth/mi-password — Cambiar MI contraseña (todos los roles) ──
+   Body: { passwordActual, password, passwordRepetida }. Siempre pide la
+   actual (también al admin). Cierra todas las OTRAS sesiones de este
+   usuario y a esta le da una cookie nueva, así sigue abierta (CLAUDE.md, "Cambiar contraseña").
+   Los errores van con 400, no 401: el navegador trata un 401 como
+   sesión caída y manda al login (js/utils.js). */
+router.post('/mi-password', requireAuth, async (req, res) => {
+  try {
+    const { passwordActual, password, passwordRepetida } = req.body || {};
+    const kCorreo = claveCorreo(req.usuario.email);
+    const espera = esperaRestante(kCorreo);
+    if (espera) return res.status(429).json({ ok: false, error: mensajeEspera(espera) });
+
+    if (!passwordActual) return res.status(400).json({ ok: false, error: 'Ingresá tu contraseña actual.' });
+    const pool = await getPool();
+    const r = await pool.request()
+      .input('id', sql.Int, req.usuario.id)
+      .query('SELECT password_hash FROM usuarios WHERE id = @id');
+    const guardada = r.recordset[0] && r.recordset[0].password_hash;
+    if (!verifyPassword(String(passwordActual), guardada)) {
+      sumarFallo(kCorreo);
+      return res.status(400).json({ ok: false, error: 'La contraseña actual no es correcta.' });
+    }
+    fallos.delete(kCorreo);
+
+    const error = errorPasswordNueva(password);
+    if (error) return res.status(400).json({ ok: false, error });
+    if (password !== passwordRepetida) {
+      return res.status(400).json({ ok: false, error: 'La contraseña nueva y la repetida no coinciden.' });
+    }
+    if (verifyPassword(password, guardada)) {
+      return res.status(400).json({ ok: false, error: 'La contraseña nueva tiene que ser distinta de la actual.' });
+    }
+
+    const nuevo = await guardarPasswordNueva(pool, req.usuario.id, password);
+    /* Esta sesión sigue: cookie nueva con la versión nueva */
+    emitirCookieSesion(res, { id: req.usuario.id, token_version: nuevo.token_version });
+    res.json({ ok: true, password_cambiado_en: nuevo.password_cambiado_en });
+  } catch (err) {
+    console.error('POST /auth/mi-password:', err.message);
+    res.status(500).json({ ok: false, error: 'Error al cambiar la contraseña' });
+  }
 });
 
 /* ── GET /api/auth/usuarios — Listar usuarios ──
@@ -141,6 +233,7 @@ router.get('/usuarios', requireAuth, async (req, res) => {
     const result = await request.query(`
       SELECT u.id, u.nombre, u.email, u.rol, u.activo,
              CONVERT(varchar,u.ultimo_acceso,20) AS ultimo_acceso,
+             CONVERT(varchar(16), u.password_cambiado_en, 120) AS password_cambiado_en,
              u.id_motorizado, m.nombre AS motorizado_nombre,
              u.id_tienda, t.nombre AS tienda_nombre
       FROM usuarios u
@@ -209,9 +302,8 @@ router.post('/usuarios', requireAuth, requireRol('admin'), async (req, res) => {
     if (!/^[^\s@]+@velox\.pe$/i.test(email)) {
       return res.status(400).json({ error: 'El correo debe tener el formato nombre@velox.pe' });
     }
-    if (!passwordEsFuerte(password)) {
-      return res.status(400).json({ error: 'La contraseña no cumple los requisitos de seguridad (8+ caracteres, mayúscula, minúscula, número y símbolo)' });
-    }
+    const errorPwd = errorPasswordNueva(password);
+    if (errorPwd) return res.status(400).json({ error: errorPwd });
     if (rol === 'motorizado' && !id_motorizado) {
       return res.status(400).json({ error: 'Debes vincular este usuario a un motorizado' });
     }
@@ -334,46 +426,60 @@ router.delete('/usuarios/:id/permanente', requireAuth, requireRol('admin'), asyn
   }
 });
 
-/* ── PATCH /api/auth/usuarios/:id/password — Cambiar contraseña ──
-   · Admin: puede cambiar la de cualquiera (para resetear).
-   · Cualquier otro: SOLO la suya, y debe enviar la contraseña actual. */
+/* ── PATCH /api/auth/usuarios/:id/password ──
+   · Admin, la de OTRO usuario: la resetea sin pedir la actual ("Resetear
+     contraseña" de Tiendas / Usuarios, "Cambiar contraseña" de Usuarios).
+   · La PROPIA (cualquier rol, admin incluido): pide la actual, como
+     POST /mi-password (pantallas viejas sin recargar).
+   En los dos casos: la regla nueva, distinta de la que tenía, y se
+   cierran TODAS las sesiones de ese usuario (CLAUDE.md, "Cambiar contraseña"); si es la propia,
+   esta sesión recibe una cookie nueva y sigue abierta. */
 router.patch('/usuarios/:id/password', requireAuth, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
-    const { password, passwordActual } = req.body;
+    if (!id) return res.status(400).json({ error: 'Usuario no válido' });
+    const { password, passwordActual } = req.body || {};
     const esAdmin  = req.usuario.rol === 'admin';
     const esElMio  = id === req.usuario.id;
 
     if (!esAdmin && !esElMio) {
       return res.status(403).json({ error: 'Solo puedes cambiar tu propia contraseña' });
     }
-    if (!passwordEsFuerte(password)) {
-      return res.status(400).json({ error: 'La contraseña debe tener 8+ caracteres, mayúscula, minúscula, número y símbolo' });
+    const kCorreo = claveCorreo(req.usuario.email);
+    if (esElMio) {
+      const espera = esperaRestante(kCorreo);
+      if (espera) return res.status(429).json({ error: mensajeEspera(espera) });
     }
 
     const pool = await getPool();
+    const r = await pool.request()
+      .input('id', sql.Int, id)
+      .query('SELECT password_hash FROM usuarios WHERE id = @id');
+    if (!r.recordset[0]) return res.status(404).json({ error: 'Usuario no encontrado' });
+    const guardada = r.recordset[0].password_hash;
 
-    /* Si no es admin, verificar la contraseña actual */
-    if (!esAdmin) {
+    /* La propia: verificar la actual. 400 y no 401: el navegador trata
+       cualquier 401 como sesión caída y manda al login (js/utils.js) */
+    if (esElMio) {
       if (!passwordActual) {
         return res.status(400).json({ error: 'Debes ingresar tu contraseña actual' });
       }
-      const r = await pool.request()
-        .input('id', sql.Int, id)
-        .query('SELECT password_hash FROM usuarios WHERE id = @id');
-      /* 400 y no 401: el navegador trata cualquier 401 como sesión
-         caída y manda al login (ver js/utils.js) */
-      if (!r.recordset[0] || !verifyPassword(passwordActual, r.recordset[0].password_hash)) {
+      if (!verifyPassword(String(passwordActual), guardada)) {
+        sumarFallo(kCorreo);
         return res.status(400).json({ error: 'La contraseña actual no es correcta' });
       }
+      fallos.delete(kCorreo);
     }
 
-    await pool.request()
-      .input('id',   sql.Int,      id)
-      .input('hash', sql.NVarChar, hashPassword(password))
-      .query('UPDATE usuarios SET password_hash = @hash WHERE id = @id');
+    const errorPwd = errorPasswordNueva(password);
+    if (errorPwd) return res.status(400).json({ error: errorPwd });
+    if (verifyPassword(password, guardada)) {
+      return res.status(400).json({ error: 'La contraseña nueva tiene que ser distinta de la actual.' });
+    }
 
-    res.json({ ok: true });
+    const nuevo = await guardarPasswordNueva(pool, id, password);
+    if (esElMio) emitirCookieSesion(res, { id, token_version: nuevo.token_version });
+    res.json({ ok: true, password_cambiado_en: nuevo.password_cambiado_en });
   } catch (err) {
     console.error('PATCH /auth/usuarios/:id/password:', err.message);
     res.status(500).json({ error: 'Error al cambiar la contraseña' });

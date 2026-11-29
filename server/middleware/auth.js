@@ -2,7 +2,10 @@
    server/middleware/auth.js
    Autenticación por JWT en cookie httpOnly + autorización por rol.
 
-   - El token solo guarda el id del usuario.
+   - El token guarda el id del usuario y la versión de sus sesiones
+     (tv = usuarios.token_version al emitirlo). Cambiar o resetear la
+     contraseña sube esa versión en la BD: todo token viejo queda
+     afuera en su próximo pedido, en cualquier equipo (CLAUDE.md, "Cambiar contraseña").
    - Los datos (rol, id_tienda, id_motorizado, activo) se leen de la
      BD en CADA petición: así, desactivar un usuario lo deja fuera
      al instante, sin esperar a que expire el token.
@@ -23,9 +26,10 @@ function getSecret() {
   return s;
 }
 
-/* ── Crea el token y lo deja en una cookie httpOnly ── */
+/* ── Crea el token y lo deja en una cookie httpOnly ──
+   usuario.token_version: la versión actual de la BD (0 si no viene) */
 function emitirCookieSesion(res, usuario) {
-  const token = jwt.sign({ uid: usuario.id }, getSecret(), { expiresIn: DURACION });
+  const token = jwt.sign({ uid: usuario.id, tv: usuario.token_version || 0 }, getSecret(), { expiresIn: DURACION });
 
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,                                  // el JS del navegador NO puede leerla
@@ -60,13 +64,19 @@ async function requireAuth(req, res, next) {
     const pool = await getPool();
     const r = await pool.request()
       .input('id', sql.Int, payload.uid)
-      .query(`SELECT id, nombre, email, rol, activo, id_motorizado, id_tienda
+      .query(`SELECT id, nombre, email, rol, activo, id_motorizado, id_tienda, token_version
               FROM usuarios WHERE id = @id`);
 
     const u = r.recordset[0];
     if (!u || !u.activo) {
       limpiarCookieSesion(res);
       return res.status(401).json({ error: 'Usuario inactivo o inexistente' });
+    }
+    /* La contraseña cambió (o la reseteó el admin) después de abrir esta
+       sesión. Un token de antes de la migración no trae "tv": vale 0. */
+    if ((payload.tv || 0) !== (u.token_version || 0)) {
+      limpiarCookieSesion(res);
+      return res.status(401).json({ error: 'Tu contraseña cambió: volvé a iniciar sesión.', sesionCerrada: true });
     }
 
     req.usuario = {
@@ -76,6 +86,7 @@ async function requireAuth(req, res, next) {
       rol:           u.rol,
       id_motorizado: u.id_motorizado,
       id_tienda:     u.id_tienda,
+      token_version: u.token_version || 0,
     };
     next();
   } catch (err) {

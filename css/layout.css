@@ -110,6 +110,7 @@ nav.nav {
   color: var(--color-text-tertiary);
   display: flex;
   align-items: center;
+  flex-wrap: wrap;   /* el usuario (con 🔑 y salir) arriba, "Hoy: …" abajo */
   gap: 6px;
 }
 

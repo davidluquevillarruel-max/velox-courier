@@ -29,8 +29,14 @@ function _repCobroMoto(p) {
   return [null, '', c.tenue];          /* ausente, reprogramado, etc.: "—" */
 }
 
+/* Desde el 30/11 lleva la columna "Tu pago" (lo que Velox le paga al
+   moto por esa orden: pago_moto = base + adicional, del motor). Con eso
+   la imagen pasó a 1200 px (como la de la tienda) y filas de 84. */
+var _REP_ANCHO_MOTO = 1200;
+var _REP_ALTO_FILA_MOTO = 84;
+
 function dibujarReporteMoto(datos, generadoEn) {
-  var c = _REP_COLOR, M = _REP_MARGEN, W = _REP_ANCHO, ancho = W - 2 * M;
+  var c = _REP_COLOR, M = _REP_MARGEN, W = _REP_ANCHO_MOTO, ancho = W - 2 * M;
   var pedidos = datos.pedidos || [];
   var r = datos.resumen || {};
   var tot = datos.totales || {};
@@ -39,7 +45,7 @@ function dibujarReporteMoto(datos, generadoEn) {
   var extras = [['Reprogramados', r.reprogramados], ['No entregados', r.no_entregados],
                 ['Cancelados', r.cancelados], ['En proceso', r.en_proceso]].filter(function(x) { return x[1] > 0; });
   if (extras.length) altoResumen += 36;
-  var altoLista = 70 + Math.max(pedidos.length, 1) * _REP_ALTO_FILA + 16;
+  var altoLista = 70 + Math.max(pedidos.length, 1) * _REP_ALTO_FILA_MOTO + 16;
   var altoTotales = 420, altoPie = 80;
   var H = altoHeader + altoLiq + altoResumen + altoLista + altoTotales + altoPie + 3 * 24;
 
@@ -93,49 +99,67 @@ function dibujarReporteMoto(datos, generadoEn) {
   }
   y += 40;
 
-  /* Lista: cliente, distrito, estado, cobró */
+  /* Lista: cliente (con código · distrito · tienda debajo), estado, cobró
+     y tu pago. Medido (30/11) con "S/ 1000.00" en Cobró, "− S/ 1000.00"
+     en Tu pago, la etiqueta más larga ("No entregado") y "S/ 1000.00 de
+     descuento" debajo del pago: quedan ≥ 35 px entre columnas. */
   _repRect(ctx, M, y, ancho, altoLista, 18, c.tarjeta);
-  var col = { cliente: M + 24, distrito: M + 330, estado: M + 570, cobro: M + ancho - 24 };
+  var col = { cliente: M + 24, estado: M + 520, cobro: M + 880, pago: M + ancho - 24 };
+  var anchoCliente = col.estado - col.cliente - 24;
   _repTexto(ctx, 'CLIENTE', col.cliente, y + 44, 18, c.tenue, 700);
-  _repTexto(ctx, 'DISTRITO', col.distrito, y + 44, 18, c.tenue, 700);
   _repTexto(ctx, 'ESTADO', col.estado, y + 44, 18, c.tenue, 700);
   _repTexto(ctx, 'COBRÓ', col.cobro, y + 44, 18, c.tenue, 700, 'right');
+  _repTexto(ctx, 'TU PAGO', col.pago, y + 44, 18, c.tenue, 700, 'right');
   var fy = y + 70;
 
   if (!pedidos.length) {
     _repTexto(ctx, 'No hay pedidos para este día.', M + ancho / 2, fy + 46, 24, c.tenue, 500, 'center');
   }
   pedidos.forEach(function(p, i) {
-    var top = fy + i * _REP_ALTO_FILA;
+    var top = fy + i * _REP_ALTO_FILA_MOTO;
     ctx.fillStyle = c.linea;
     ctx.fillRect(M + 20, top, ancho - 40, 2);
-    var base = top + 46;
+    var arriba = top + 42, abajo = top + 70;   /* las dos líneas de cada celda */
 
     ctx.font = '600 24px ' + _REP_FUENTE;
-    _repTexto(ctx, _repRecortar(ctx, p.dest_nombre || '—', col.distrito - col.cliente - 20), col.cliente, base - 6, 24, c.texto, 600);
+    _repTexto(ctx, _repRecortar(ctx, p.dest_nombre || '—', anchoCliente), col.cliente, arriba, 24, c.texto, 600);
     ctx.font = '400 17px ' + _REP_FUENTE;
-    _repTexto(ctx, _repRecortar(ctx, '#' + (p.codigo || '') + (p.tienda ? ' · ' + p.tienda : ''), col.distrito - col.cliente - 20),
-      col.cliente, base + 20, 17, c.tenue, 400);
-    ctx.font = '400 22px ' + _REP_FUENTE;
-    _repTexto(ctx, _repRecortar(ctx, p.distrito || '—', col.estado - col.distrito - 20), col.distrito, base, 22, c.texto, 400);
+    /* El distrito antes que la tienda: si no entra, se recorta el nombre
+       de la tienda (puede ser largo) y no el distrito */
+    var sub = '#' + (p.codigo || '') + '  ·  ' + (p.distrito || '—') + (p.tienda ? '  ·  ' + p.tienda : '');
+    _repTexto(ctx, _repRecortar(ctx, sub, anchoCliente), col.cliente, abajo, 17, c.tenue, 400);
 
     var e = _REP_ESTADOS[p.estado] || [p.estado, c.gris, c.grisFondo];
-    ctx.font = '700 18px ' + _REP_FUENTE;
-    var anchoBadge = ctx.measureText(e[0]).width + 28;
-    _repRect(ctx, col.estado, base - 26, anchoBadge, 36, 18, e[2]);
-    _repTexto(ctx, e[0], col.estado + 14, base - 2, 18, e[1], 700);
+    ctx.font = '700 17px ' + _REP_FUENTE;
+    var anchoBadge = ctx.measureText(e[0]).width + 26;
+    _repRect(ctx, col.estado, top + 26, anchoBadge, 32, 16, e[2]);
+    _repTexto(ctx, e[0], col.estado + 13, top + 48, 17, e[1], 700);
 
     /* Cobró: monto + tag (Efectivo / Yape), o "—" con su nota */
     var cb = _repCobroMoto(p);
     if (cb[0] != null) {
-      _repTexto(ctx, _repSoles(cb[0]), col.cobro, base - 6, 23, c.texto, 700, 'right');
-      ctx.font = '700 15px ' + _REP_FUENTE;
-      var anchoTag = ctx.measureText(cb[1]).width + 20;
-      _repRect(ctx, col.cobro - anchoTag, base + 6, anchoTag, 24, 12, cb[2] + '1f');
-      _repTexto(ctx, cb[1], col.cobro - anchoTag / 2, base + 23, 15, cb[2], 700, 'center');
+      _repTexto(ctx, _repSoles(cb[0]), col.cobro, arriba, 22, c.texto, 700, 'right');
+      ctx.font = '700 14px ' + _REP_FUENTE;
+      var anchoTag = ctx.measureText(cb[1]).width + 18;
+      _repRect(ctx, col.cobro - anchoTag, abajo - 17, anchoTag, 23, 11, cb[2] + '1f');
+      _repTexto(ctx, cb[1], col.cobro - anchoTag / 2, abajo, 14, cb[2], 700, 'center');
     } else {
-      _repTexto(ctx, '—', col.cobro, cb[1] ? base - 6 : base, 23, c.tenue, 700, 'right');
-      if (cb[1]) _repTexto(ctx, cb[1], col.cobro, base + 20, 16, c.tenue, 500, 'right');
+      _repTexto(ctx, '—', col.cobro, arriba, 22, c.tenue, 700, 'right');
+      if (cb[1]) _repTexto(ctx, cb[1], col.cobro, abajo, 15, c.tenue, 500, 'right');
+    }
+
+    /* Tu pago: base + adicional (pago_moto, del motor); el adicional
+       debajo, como en el reporte de la tienda; "—" si no le genera pago */
+    var adic = parseFloat(p.pago_adicional) || 0;
+    if (!p.cobrable) {
+      _repTexto(ctx, '—', col.pago, arriba, 22, c.tenue, 700, 'right');
+    } else {
+      _repTexto(ctx, (p.pago_moto < -0.004 ? '− ' : '') + _repSoles(p.pago_moto), col.pago, arriba, 22, c.verde, 700, 'right');
+      if (adic > 0.004) {
+        _repTexto(ctx, '+' + _repSoles(adic) + ' adicional', col.pago, abajo, 15, c.ambar, 600, 'right');
+      } else if (adic < -0.004) {
+        _repTexto(ctx, _repSoles(adic) + ' de descuento', col.pago, abajo, 15, c.tenue, 600, 'right');
+      }
     }
   });
   y += altoLista + 24;
@@ -156,8 +180,9 @@ function dibujarReporteMoto(datos, generadoEn) {
   var xv = M + 20 + mitad + 20;
   _repRect(ctx, xv, yb, mitad, 150, 16, c.verdeFondo);
   _repTexto(ctx, 'VELOX TE PAGA', xv + 24, yb + 42, 20, c.verde, 700);
-  /* "Tu pago", no "tu delivery": el delivery es lo que paga la tienda */
-  _repTexto(ctx, 'Tu pago del día', xv + 24, yb + 70, 17, c.verde, 400);
+  /* "Tu pago", no "tu delivery": el delivery es lo que paga la tienda.
+     Es la suma de la columna "Tu pago" de arriba. */
+  _repTexto(ctx, 'Tu pago del día (suma de "Tu pago")', xv + 24, yb + 70, 17, c.verde, 400);
   _repTexto(ctx, _repSoles(tot.pago_moto), xv + 24, yb + 126, 48, c.verde, 800);
 
   /* Neto: lo que entrega después de su pago */

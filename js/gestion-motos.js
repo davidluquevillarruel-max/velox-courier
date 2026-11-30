@@ -147,12 +147,50 @@ function _gmRepintarMarcas(idMoto, fecha) {
   if (tbody) tbody.dataset.firma = ''; /* el refresco no la borra */
 }
 
-function _gmMensajeWA(nombre, fecha, t, url) {
+/* Estado de cada orden en el mensaje (como el de tiendas, js/clientes.js) */
+var _GM_ESTADOS_WA = {
+  'entregado':    ['✅', 'Entregado'],
+  'ausente':      ['⚠️', 'Ausente'],
+  'devolucion':   ['↩️', 'Devolución'],
+  'reprogramado': ['🔄', 'Reprogramado'],
+  'no-entregado': ['❌', 'No entregado'],
+  'cancelado':    ['🚫', 'Cancelado'],
+  'en-proceso':   ['🚚', 'En camino'],
+};
+
+/* Una línea por orden: lo mismo que las columnas de la imagen
+   (js/reporte-moto.js): cobró (efectivo / Yape, o por qué no) y tu pago
+   (con su adicional o descuento; "—" si no le genera pago). Nada del
+   delivery de la tienda. */
+function _gmLineaOrdenWA(p) {
+  var e = _GM_ESTADOS_WA[p.estado] || ['📋', p.estado];
+  var linea = e[0] + ' #' + p.codigo + ' · ' + (p.dest_nombre || '—') + ' · ' + (p.distrito || '—') + ' · ' + e[1];
+  var ef = parseFloat(p.efectivo) || 0, ya = parseFloat(p.yape) || 0;
+  if (ef > 0) linea += ' · cobraste ' + _gmSoles(ef) + ' (efectivo)';
+  else if (ya > 0) linea += ' · cobraste ' + _gmSoles(ya) + ' (Yape)';
+  else if (parseFloat(p.directo_velox) > 0) linea += ' · cobró: pago a Velox';
+  else if (p.estado === 'entregado' && p.metodo_pago === 'contraentrega') linea += ' · cobró: ' + (p.medio_pago === 'pago-tienda' ? 'pago tienda' : 'medio por definir');
+  else if (p.estado === 'entregado' && p.metodo_pago === 'sin-cobro') linea += ' · sin cobro';
+  if (p.cobrable) {
+    var adic = parseFloat(p.pago_adicional) || 0;
+    linea += ' · tu pago ' + _gmSoles(p.pago_moto) +
+      (adic > 0.004 ? ' (+' + _gmSoles(adic) + ' adicional)' : adic < -0.004 ? ' (' + _gmSoles(Math.abs(adic)) + ' de descuento)' : '');
+  } else {
+    linea += ' · tu pago —';
+  }
+  return linea;
+}
+
+function _gmMensajeWA(nombre, fecha, t, url, pedidos) {
   var neto = parseFloat(t.neto) || 0;
   var msg = 'Hola ' + nombre + ' 👋\n';
   msg += '*Velox Courier* · tu reporte del ' + _fechaDisplayM(fecha) + ':\n';
   msg += url + '\n';
   msg += '-----------------------\n';
+  if (pedidos && pedidos.length) {
+    pedidos.forEach(function(p) { msg += _gmLineaOrdenWA(p) + '\n'; });
+    msg += '-----------------------\n';
+  }
   msg += '💵 Efectivo: *' + _gmSoles(t.efectivo) + '*\n';
   msg += '📱 Yape: *' + _gmSoles(t.yape) + '*\n';
   msg += '📦 Entregás a Velox: *' + _gmSoles(t.a_entregar) + '*\n';
@@ -205,7 +243,7 @@ window.enviarReporteMotoWA = async function(idMoto, fecha, btn) {
       _repAvisarGenerado('moto', idMoto, fecha, hecho.url, hecho.generadoEn);
     }
 
-    var waUrl = 'https://api.whatsapp.com/send?phone=' + tel + '&text=' + encodeURIComponent(_gmMensajeWA(m.nombre, fecha, datos.totales || {}, url));
+    var waUrl = 'https://api.whatsapp.com/send?phone=' + tel + '&text=' + encodeURIComponent(_gmMensajeWA(m.nombre, fecha, datos.totales || {}, url, datos.pedidos));
     if (ventana && !ventana.closed) ventana.location.href = waUrl;
     else window.open(waUrl, '_blank');
 

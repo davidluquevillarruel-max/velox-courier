@@ -12,6 +12,33 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 30 de noviembre de 2026.
 
+- **Reporte en imagen del motorizado con la columna "Tu pago" (30/11, commit en local, SIN push; sin
+  migración). Toca el servidor: hay que reiniciarlo.** `server/routes/caja.js`, `js/reporte-moto.js`,
+  `js/reporte-tienda.js` (solo constantes), `js/gestion-motos.js`.
+  - **Servidor** (`armarDiaMoto`, el de `GET /caja/motorizados/:id/reporte`): cada pedido trae además
+    `cobrable` y `pago_adicional` (la parte adicional de su pago, `pago_moto_adicional`, solo si le
+    genera pago; `ordenesMotosPeriodo` ahora la lee). `pago_moto` ya venía (= `pago_moto_total` = base
+    + adicional, del motor). **Nada del delivery de la tienda** en el JSON (probado con el admin y con
+    el moto; `recortar-por-rol.js` sin cambios).
+  - **Imagen** (`dibujarReporteMoto`): **1200 px** (`_REP_ANCHO_MOTO`) y filas de 84
+    (`_REP_ALTO_FILA_MOTO`); se borraron `_REP_ANCHO` y `_REP_ALTO_FILA` de `reporte-tienda.js` (ya no
+    los usaba nadie). Columnas: Cliente (nombre y, debajo, `#código · distrito · tienda`: el distrito
+    antes que la tienda, así si no entra se recorta la tienda), Estado, Cobró (igual que antes) y **Tu
+    pago** (en verde; debajo "+S/ 2.00 adicional" o "S/ 2.00 de descuento", como en el de la tienda;
+    "—" si la orden no le genera pago). El recuadro "VELOX TE PAGA" dice "Tu pago del día (suma de
+    'Tu pago')". Medido con S/ 1000 en Cobró y en Tu pago, "No entregado" y "S/ 1000.00 de
+    descuento": ≥ 35 px entre columnas.
+  - **WhatsApp del moto** (`_gmMensajeWA` + `_gmLineaOrdenWA`): ahora lleva una línea por orden, igual
+    que la imagen (estado, "cobraste S/ x (efectivo / Yape)" o por qué no, y "tu pago S/ x (+adicional
+    / descuento)" o "tu pago —"), antes de los totales de siempre.
+  - **Probado el 30/11** (3001; usuarios de prueba borrados): 50 de 50 en la API en 9 días de 7 motos
+    (32 adicionales, 3 descuentos, 8 sin pago): las sin pago en 0, la suma de "Tu pago" = "Velox te
+    paga", cada fila = base + adicional de la orden, = Caja → Motorizados orden por orden y en total,
+    el JSON sin delivery ni margen (admin y moto), el moto ve lo mismo que el admin, otro moto y la
+    tienda 403. Siguen 36, 40, 32 y 47. A 375 px en el visor y en recortes a tamaño real: la imagen
+    de un día real (moto 24, 20/10: 20 órdenes, S/ 121) y el caso extremo, nada pisado; el texto del
+    WhatsApp con los mismos montos por orden. **No se subió ninguna imagen.**
+
 - **Reporte en imagen de la tienda con "Delivery" y "Cobrado" por fila (30/11, commit en local, SIN
   push; sin migración). Toca el servidor: hay que reiniciarlo.** `server/routes/caja.js`,
   `js/reporte-tienda.js`, `js/clientes.js`.

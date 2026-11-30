@@ -16,7 +16,8 @@
    imagen tiene que salir igual con el tema claro o el oscuro.
    ============================================================ */
 
-var _REP_ANCHO = 1080;      /* ancho de la imagen del moto, en px (la de la tienda: _REP_ANCHO_TIENDA) */
+/* El ancho de cada imagen va con su dibujo: _REP_ANCHO_TIENDA (acá) y
+   _REP_ANCHO_MOTO (js/reporte-moto.js), los dos de 1200 px desde el 30/11 */
 var _REP_MARGEN = 48;
 var _REP_FUENTE = '"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif';
 
@@ -130,10 +131,10 @@ function _repTonoSaldo(saldo) {
 
 /* ── dibujo ─────────────────────────────────────────────── */
 
-var _REP_ALTO_FILA = 76;          /* el del moto (js/reporte-moto.js) */
 /* El de la tienda es más ancho (1200, no 1080) y con filas más altas
    porque lleva Delivery y Cobrado antes del Saldo (30/11): así se ve de
-   dónde sale el saldo de cada orden. El del moto no cambia. */
+   dónde sale el saldo de cada orden. El del moto tiene los suyos
+   (_REP_ANCHO_MOTO, _REP_ALTO_FILA_MOTO en js/reporte-moto.js). */
 var _REP_ANCHO_TIENDA = 1200;
 var _REP_ALTO_FILA_TIENDA = 84;
 

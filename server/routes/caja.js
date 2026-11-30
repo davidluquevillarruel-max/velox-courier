@@ -443,6 +443,12 @@ function armarDiaMoto(ordenes, pagado) {
       estado: o.estado, metodo_pago: o.metodo_pago, medio_pago: o.medio_pago,
       efectivo: aSoles(c.en_mano_efectivo), yape: aSoles(c.en_mano_yape),
       directo_velox: aSoles(c.directo_velox), pago_moto: aSoles(c.pago_moto),
+      /* "Tu pago" del reporte: pago_moto (= pago_moto_total = base +
+         adicional, del motor) y, para mostrarla, la parte adicional; solo
+         en las que le generan pago (cobrable: si no, "—"). Nada del
+         delivery de la tienda (D-027). */
+      cobrable: c.cobrable,
+      pago_adicional: (c.cobrable && o.id_motorizado) ? aSoles(aCentimos(o.pago_moto_adicional)) : 0,
     };
   });
   const liquidado = pagado ? {
@@ -480,7 +486,7 @@ async function ordenesMotosPeriodo(pool, { desde, hasta, idMoto } = {}) {
   }
   const r = await request.query(`
     SELECT o.id, o.codigo, o.estado, o.metodo_pago, o.medio_pago, o.pago_velox, o.pago_velox_metodo,
-           o.delivery_total, o.pago_moto_total, o.monto_cobrado, o.id_motorizado,
+           o.delivery_total, o.pago_moto_total, o.pago_moto_adicional, o.monto_cobrado, o.id_motorizado,
            o.dest_nombre, d.nombre AS distrito, t.nombre AS tienda,
            CONVERT(varchar, o.fecha_reparto, 23) AS dia
     FROM ordenes o

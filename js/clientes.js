@@ -843,15 +843,27 @@ function _cliMensajeWA(nombre, fecha, datos, url) {
   (datos.pedidos || []).forEach(function(p) {
     var e = _CLI_ESTADOS_WA[p.estado] || ['📋', p.estado];
     var linea = e[0] + ' #' + p.codigo + ' · ' + (p.dest_nombre || '—') + ' · ' + (p.distrito || '—') + ' · ' + e[1];
-    /* Su monto: lo que cuenta en la Caja (los no cobrables, nada) */
+    /* Lo mismo que las columnas de la imagen (js/reporte-tienda.js):
+       delivery − cobrado = saldo, todo del motor de la Caja. Los no
+       cobrables, sin montos. */
     if (p.cobrable) {
-      linea += ' · delivery ' + _cliSolesWA(p.delivery) + (p.prepago ? ' (prepagado)' : '');
+      var adic = parseFloat(p.adicional) || 0;
+      linea += ' · delivery ' + (p.prepago ? 'pagado (' + _cliSolesWA(p.delivery) + ' prepago)'
+        : _cliSolesWA(p.delivery) + (adic > 0.004 ? ' (+' + _cliSolesWA(adic) + ' adicional)'
+          : adic < -0.004 ? ' (' + _cliSolesWA(Math.abs(adic)) + ' de descuento)' : ''));
       if (parseFloat(p.retenido) > 0) linea += ' · cobrado ' + _cliSolesWA(p.retenido);
+      else if (p.estado === 'entregado' && p.metodo_pago === 'contraentrega' && p.medio_pago === 'pago-tienda') linea += ' · cobrado — (lo tiene la tienda)';
+      else linea += ' · cobrado —';
+      var s = parseFloat(p.saldo) || 0;
+      linea += ' · saldo ' + (s < 0 ? '−' : '') + _cliSolesWA(Math.abs(s));
     }
     msg += linea + '\n';
   });
   msg += '-----------------------\n';
-  msg += '🚚 Delivery del día: *' + _cliSolesWA(t.delivery) + '*\n';
+  /* delivery_por_cobrar = la suma de la columna (sin los prepagados);
+     un servidor viejo no lo trae → todo el delivery */
+  msg += '🚚 Delivery cobrable: *' + _cliSolesWA(t.delivery_por_cobrar != null ? t.delivery_por_cobrar : t.delivery) + '*\n';
+  if (parseFloat(t.delivery_prepagado) > 0) msg += '✅ Delivery ya pagado por adelantado: ' + _cliSolesWA(t.delivery_prepagado) + ' (no entra en el saldo)\n';
   msg += '💵 Cobrado al cliente (lo tiene Velox): *' + _cliSolesWA(t.retenido) + '*\n';
   msg += (saldo > 0 ? '🟢 Saldo: nos debés *' + _cliSolesWA(saldo) + '*'
         : saldo < 0 ? '🟠 Saldo: te devolvemos *' + _cliSolesWA(Math.abs(saldo)) + '*'

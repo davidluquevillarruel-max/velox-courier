@@ -16,7 +16,7 @@
    imagen tiene que salir igual con el tema claro o el oscuro.
    ============================================================ */
 
-var _REP_ANCHO = 1080;      /* ancho de la imagen, en px */
+var _REP_ANCHO = 1080;      /* ancho de la imagen del moto, en px (la de la tienda: _REP_ANCHO_TIENDA) */
 var _REP_MARGEN = 48;
 var _REP_FUENTE = '"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif';
 
@@ -130,21 +130,41 @@ function _repTonoSaldo(saldo) {
 
 /* ── dibujo ─────────────────────────────────────────────── */
 
-var _REP_ALTO_FILA = 76;
+var _REP_ALTO_FILA = 76;          /* el del moto (js/reporte-moto.js) */
+/* El de la tienda es más ancho (1200, no 1080) y con filas más altas
+   porque lleva Delivery y Cobrado antes del Saldo (30/11): así se ve de
+   dónde sale el saldo de cada orden. El del moto no cambia. */
+var _REP_ANCHO_TIENDA = 1200;
+var _REP_ALTO_FILA_TIENDA = 84;
+
+/* "lo tiene la tienda", "sin cobro"… debajo del Cobrado */
+function _repNotaCobrado(p) {
+  if (parseFloat(p.retenido) > 0) return [_REP_MEDIOS[p.medio_pago] || '', null];
+  if (!p.cobrable || p.estado !== 'entregado' || p.metodo_pago !== 'contraentrega') return ['', null];
+  if (p.medio_pago === 'pago-tienda') return ['lo tiene la tienda', null];
+  if (p.medio_por_definir) return ['medio por definir', _REP_COLOR.ambar];
+  return ['', null];
+}
 
 /* Dibuja el reporte en un canvas nuevo y lo devuelve. datos = la
    respuesta de GET /caja/tiendas/:id/reporte. */
 function dibujarReporteTienda(datos, generadoEn) {
-  var c = _REP_COLOR, M = _REP_MARGEN, W = _REP_ANCHO, ancho = W - 2 * M;
+  var c = _REP_COLOR, M = _REP_MARGEN, W = _REP_ANCHO_TIENDA, ancho = W - 2 * M;
   var pedidos = datos.pedidos || [];
   var r = datos.resumen || {};
+  var tot = datos.totales || {};
+  /* Delivery que entra en el saldo (sin los prepagados) y el ya pagado
+     en oficina: los dos vienen del servidor (motor de la Caja). Un
+     servidor sin esos campos (viejo) → todo el delivery. */
+  var deliveryPorCobrar = tot.delivery_por_cobrar != null ? tot.delivery_por_cobrar : tot.delivery;
+  var deliveryPrepagado = parseFloat(tot.delivery_prepagado) || 0;
 
   var altoHeader = 210, altoLiq = datos.liquidado ? 84 : 0, altoResumen = 190;
   var extras = [['Reprogramados', r.reprogramados], ['No entregados', r.no_entregados],
                 ['Cancelados', r.cancelados], ['En proceso', r.en_proceso]].filter(function(x) { return x[1] > 0; });
   if (extras.length) altoResumen += 36;
-  var altoLista = 70 + Math.max(pedidos.length, 1) * _REP_ALTO_FILA + 16;
-  var altoTotales = 300, altoPie = 80;
+  var altoLista = 70 + Math.max(pedidos.length, 1) * _REP_ALTO_FILA_TIENDA + 16;
+  var altoTotales = 340 + (deliveryPrepagado > 0 ? 44 : 0), altoPie = 80;
   var H = altoHeader + altoLiq + altoResumen + altoLista + altoTotales + altoPie + 3 * 24;
 
   var canvas = document.createElement('canvas');
@@ -196,15 +216,19 @@ function dibujarReporteTienda(datos, generadoEn) {
   }
   y += 40;
 
-  /* Lista de pedidos */
+  /* Lista de pedidos: Delivery − Cobrado = Saldo en cada fila (los tres
+     del motor de la Caja; acá no se calcula nada). El estado va con el
+     método debajo, en chico, para dejar lugar a los montos. */
   _repRect(ctx, M, y, ancho, altoLista, 18, c.tarjeta);
-  /* El estado termina antes de x ≈ 810 y el saldo más largo ("− S/ 1000.00")
-     empieza después de 820: no se pisan */
-  var col = { cliente: M + 24, distrito: M + 280, metodo: M + 450, estado: M + 640, saldo: M + ancho - 24 };
+  /* Medido (30/11) con "S/ 1000.00" en Delivery y Cobrado y "− S/ 1000.00"
+     en Saldo: quedan ≥ 26 px entre columnas, también con "S/ 1000.00 de
+     descuento" y "lo tiene la tienda" debajo */
+  var col = { cliente: M + 24, estado: M + 396, delivery: M + 765, cobrado: M + 905, saldo: M + ancho - 24 };
+  var anchoCliente = col.estado - col.cliente - 24, anchoEstado = col.delivery - 150 - col.estado;
   _repTexto(ctx, 'CLIENTE', col.cliente, y + 44, 18, c.tenue, 700);
-  _repTexto(ctx, 'DISTRITO', col.distrito, y + 44, 18, c.tenue, 700);
-  _repTexto(ctx, 'MÉTODO', col.metodo, y + 44, 18, c.tenue, 700);
   _repTexto(ctx, 'ESTADO', col.estado, y + 44, 18, c.tenue, 700);
+  _repTexto(ctx, 'DELIVERY', col.delivery, y + 44, 18, c.tenue, 700, 'right');
+  _repTexto(ctx, 'COBRADO', col.cobrado, y + 44, 18, c.tenue, 700, 'right');
   _repTexto(ctx, 'SALDO', col.saldo, y + 44, 18, c.tenue, 700, 'right');
   var fy = y + 70;
 
@@ -212,50 +236,82 @@ function dibujarReporteTienda(datos, generadoEn) {
     _repTexto(ctx, 'No hay pedidos para este día.', M + ancho / 2, fy + 46, 24, c.tenue, 500, 'center');
   }
   pedidos.forEach(function(p, i) {
-    var top = fy + i * _REP_ALTO_FILA;
+    var top = fy + i * _REP_ALTO_FILA_TIENDA;
     ctx.fillStyle = c.linea;
     ctx.fillRect(M + 20, top, ancho - 40, 2);
-    var base = top + 46;
+    var arriba = top + 42, abajo = top + 70;   /* las dos líneas de cada celda */
 
+    /* Cliente: nombre y, debajo, código · distrito */
     ctx.font = '600 24px ' + _REP_FUENTE;
-    _repTexto(ctx, _repRecortar(ctx, p.dest_nombre || '—', col.distrito - col.cliente - 20), col.cliente, base - 6, 24, c.texto, 600);
-    _repTexto(ctx, '#' + (p.codigo || ''), col.cliente, base + 20, 17, c.tenue, 400);
-    ctx.font = '400 22px ' + _REP_FUENTE;
-    _repTexto(ctx, _repRecortar(ctx, p.distrito || '—', col.metodo - col.distrito - 20), col.distrito, base, 22, c.texto, 400);
-    var met = _repMetodo(p), anchoMet = col.estado - col.metodo - 16;
-    ctx.font = '400 20px ' + _REP_FUENTE;
-    _repTexto(ctx, _repRecortar(ctx, met[0], anchoMet), col.metodo, met[1] ? base - 6 : base, 20, c.texto, 400);
-    if (met[1]) {
-      ctx.font = '400 16px ' + _REP_FUENTE;
-      _repTexto(ctx, _repRecortar(ctx, met[1], anchoMet), col.metodo, base + 20, 16, c.tenue, 400);
+    _repTexto(ctx, _repRecortar(ctx, p.dest_nombre || '—', anchoCliente), col.cliente, arriba, 24, c.texto, 600);
+    ctx.font = '400 17px ' + _REP_FUENTE;
+    _repTexto(ctx, _repRecortar(ctx, '#' + (p.codigo || '') + '  ·  ' + (p.distrito || '—'), anchoCliente), col.cliente, abajo, 17, c.tenue, 400);
+
+    /* Estado (etiqueta) y método debajo */
+    var e = _REP_ESTADOS[p.estado] || [p.estado, c.gris, c.grisFondo];
+    ctx.font = '700 17px ' + _REP_FUENTE;
+    var anchoBadge = ctx.measureText(e[0]).width + 26;
+    _repRect(ctx, col.estado, top + 16, anchoBadge, 32, 16, e[2]);
+    _repTexto(ctx, e[0], col.estado + 13, top + 38, 17, e[1], 700);
+    ctx.font = '400 16px ' + _REP_FUENTE;
+    _repTexto(ctx, _repRecortar(ctx, _repMetodo(p)[0], anchoEstado), col.estado, abajo, 16, c.tenue, 400);
+
+    /* Delivery: el monto (con el adicional debajo) o "Pagado" si es prepago */
+    var adic = parseFloat(p.adicional) || 0;
+    if (!p.cobrable) {
+      _repTexto(ctx, '—', col.delivery, arriba, 22, c.tenue, 600, 'right');
+    } else if (p.prepago) {
+      _repTexto(ctx, 'Pagado', col.delivery, arriba, 22, c.verde, 700, 'right');
+      _repTexto(ctx, _repSoles(p.delivery) + ' prepago', col.delivery, abajo, 15, c.tenue, 500, 'right');
+    } else {
+      _repTexto(ctx, _repSoles(p.delivery), col.delivery, arriba, 22, c.texto, 700, 'right');
+      /* Adicional > 0: "+S/ 2.00 adicional"; < 0 (rebaja pactada): "S/ 3.00 de descuento" */
+      if (adic > 0.004) {
+        _repTexto(ctx, '+' + _repSoles(adic) + ' adicional', col.delivery, abajo, 15, c.ambar, 600, 'right');
+      } else if (adic < -0.004) {
+        _repTexto(ctx, _repSoles(adic) + ' de descuento', col.delivery, abajo, 15, c.tenue, 600, 'right');
+      }
     }
 
-    var e = _REP_ESTADOS[p.estado] || [p.estado, c.gris, c.grisFondo];
-    ctx.font = '700 18px ' + _REP_FUENTE;
-    var anchoBadge = ctx.measureText(e[0]).width + 28;
-    _repRect(ctx, col.estado, base - 26, anchoBadge, 36, 18, e[2]);
-    _repTexto(ctx, e[0], col.estado + 14, base - 2, 18, e[1], 700);
+    /* Cobrado: lo que tiene Velox (con el medio debajo) o "—" con su nota */
+    var nota = _repNotaCobrado(p);
+    if (parseFloat(p.retenido) > 0) {
+      _repTexto(ctx, _repSoles(p.retenido), col.cobrado, arriba, 22, c.texto, 700, 'right');
+    } else {
+      _repTexto(ctx, '—', col.cobrado, arriba, 22, c.tenue, 600, 'right');
+    }
+    if (nota[0]) _repTexto(ctx, nota[0], col.cobrado, abajo, 15, nota[1] || c.tenue, 500, 'right');
 
+    /* Saldo = Delivery − Cobrado */
     var t = _repTonoSaldo(p.saldo);
-    _repTexto(ctx, (p.saldo < -0.004 ? '− ' : '') + _repSoles(p.saldo), col.saldo, base - 6, 23, t[0], 700, 'right');
-    if (t[2]) _repTexto(ctx, t[2], col.saldo, base + 20, 16, t[0], 500, 'right');
+    _repTexto(ctx, (p.saldo < -0.004 ? '− ' : '') + _repSoles(p.saldo), col.saldo, arriba, 23, t[0], 700, 'right');
+    if (t[2]) _repTexto(ctx, t[2], col.saldo, abajo, 16, t[0], 500, 'right');
   });
   y += altoLista + 24;
 
-  /* Totales */
-  var tot = datos.totales || {};
+  /* Totales: son las sumas de las columnas de arriba. Delivery cobrable
+     − Cobrado = Saldo del día. El delivery ya pagado en oficina se
+     muestra aparte: no entra en el saldo. */
   _repRect(ctx, M, y, ancho, altoTotales - 24, 18, c.tarjeta);
-  _repTexto(ctx, 'Delivery cobrable', M + 28, y + 52, 24, c.tenue, 500);
-  _repTexto(ctx, _repSoles(tot.delivery), M + ancho - 28, y + 52, 26, c.texto, 700, 'right');
-  _repTexto(ctx, 'Cobrado al cliente (lo tiene Velox)', M + 28, y + 96, 24, c.tenue, 500);
-  _repTexto(ctx, _repSoles(tot.retenido), M + ancho - 28, y + 96, 26, c.texto, 700, 'right');
+  var ty = y + 52;
+  _repTexto(ctx, 'Delivery cobrable', M + 28, ty, 24, c.tenue, 500);
+  _repTexto(ctx, _repSoles(deliveryPorCobrar), M + ancho - 28, ty, 26, c.texto, 700, 'right');
+  if (deliveryPrepagado > 0) {
+    ty += 44;
+    _repTexto(ctx, 'Delivery ya pagado por adelantado (no entra en el saldo)', M + 28, ty, 21, c.tenue, 500);
+    _repTexto(ctx, _repSoles(deliveryPrepagado), M + ancho - 28, ty, 22, c.tenue, 600, 'right');
+  }
+  ty += 44;
+  _repTexto(ctx, '− Cobrado al cliente (lo tiene Velox)', M + 28, ty, 24, c.tenue, 500);
+  _repTexto(ctx, '− ' + _repSoles(tot.retenido), M + ancho - 28, ty, 26, c.texto, 700, 'right');
 
   var ts = _repTonoSaldo(tot.saldo);
-  _repRect(ctx, M + 20, y + 124, ancho - 40, 128, 16, ts[1]);
-  _repTexto(ctx, 'SALDO DEL DÍA', M + 48, y + 168, 22, ts[0], 700);
+  var by = ty + 32;
+  _repRect(ctx, M + 20, by, ancho - 40, 128, 16, ts[1]);
+  _repTexto(ctx, 'SALDO DEL DÍA  =  DELIVERY − COBRADO', M + 48, by + 44, 22, ts[0], 700);
   var leyenda = tot.saldo > 0.004 ? 'La tienda nos debe' : tot.saldo < -0.004 ? 'Le debemos a la tienda' : 'Saldo en cero';
-  _repTexto(ctx, leyenda, M + 48, y + 212, 26, ts[0], 500);
-  _repTexto(ctx, _repSoles(tot.saldo), M + ancho - 48, y + 220, 64, ts[0], 800, 'right');
+  _repTexto(ctx, leyenda, M + 48, by + 88, 26, ts[0], 500);
+  _repTexto(ctx, _repSoles(tot.saldo), M + ancho - 48, by + 96, 64, ts[0], 800, 'right');
   y += altoTotales;
 
   /* Pie */

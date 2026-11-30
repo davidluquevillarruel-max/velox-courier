@@ -10,7 +10,39 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 29 de noviembre de 2026.
+Última actualización: 30 de noviembre de 2026.
+
+- **Reporte en imagen de la tienda con "Delivery" y "Cobrado" por fila (30/11, commit en local, SIN
+  push; sin migración). Toca el servidor: hay que reiniciarlo.** `server/routes/caja.js`,
+  `js/reporte-tienda.js`, `js/clientes.js`.
+  - **Servidor** (`GET /caja/tiendas/:id/reporte`): cada pedido trae además `adicional` (la parte
+    adicional de su delivery, `monto_adicional`; 0 si no es cobrable) y `medio_por_definir`; los
+    totales traen además `delivery_por_cobrar` (el delivery que entra en el saldo, sin los
+    prepagados) y `delivery_prepagado` (`c.prepago` del motor). `delivery` (todo el cobrable, igual
+    que Caja → Tienda) sigue. Así **Delivery − Cobrado = Saldo** fila por fila y en los totales, con
+    la cuenta de `calcularOrdenCaja`; el navegador no calcula nada.
+  - **Imagen** (`dibujarReporteTienda`): ahora de **1200 px** (`_REP_ANCHO_TIENDA`; la del moto sigue
+    en 1080 con `_REP_ANCHO`) y filas de 84 (`_REP_ALTO_FILA_TIENDA`). Columnas: Cliente (nombre y,
+    debajo, `#código · distrito`), Estado (etiqueta y el método debajo, en chico: se juntaron
+    Distrito / Método / Estado), **Delivery** (monto; debajo "+S/ 2.00 adicional" en ámbar o "S/ 3.00
+    de descuento" si el adicional es negativo; prepago → "Pagado" en verde y "S/ 10.00 prepago"
+    debajo; no cobrable → "—"), **Cobrado** (lo que tiene Velox con Efectivo / Yape / Pago Velox
+    debajo; Pago tienda → "—" con "lo tiene la tienda"; medio por definir → "—" con la nota en
+    ámbar; sin cobro o no cobrable → "—"; `_repNotaCobrado`) y Saldo. Totales: "Delivery cobrable"
+    (= `delivery_por_cobrar`, la suma de la columna), "Delivery ya pagado por adelantado (no entra en
+    el saldo)" solo si hay, "− Cobrado al cliente" y "SALDO DEL DÍA = DELIVERY − COBRADO". Columnas
+    medidas con "S/ 1000.00" en los tres montos y "− S/ 1000.00" en el saldo: ≥ 26 px entre ellas.
+  - **WhatsApp** (`_cliMensajeWA`): cada orden lleva lo mismo que la imagen (delivery con adicional /
+    descuento o "pagado (S/ 10.00 prepago)", cobrado o "— (lo tiene la tienda)", y su saldo); los
+    totales dicen "Delivery cobrable" (la suma de la columna) y, si hay, el delivery ya pagado aparte.
+  - **Probado el 30/11** (3001; usuarios de prueba borrados): 47 de 47 en la API en 11 días de 8
+    tiendas (con 29 adicionales, 3 prepagos y 9 Pago tienda): en cada fila Delivery − Cobrado =
+    Saldo, los totales = suma de las columnas, Delivery cobrable − Cobrado = Saldo, y igual a Caja →
+    Tienda (ej. 01/10 de PRUEBA CAJA: la Caja dice delivery 110 = 80 cobrable + 30 prepagado, −
+    cobrado 260 = − 180); tienda y moto siguen con 403. Siguen 25 (WhatsApp) y 38 (Clientes). A
+    375 px en el visor: la imagen real de dos días y un caso extremo (S/ 1000 en todas las columnas,
+    nombre largo, descuento de S/ 1000): montos completos, nada pisado. El reporte del moto sigue en
+    1080. **No se subió ninguna imagen** (el bucket es el real).
 
 - **Cambiar contraseña + cierre de sesiones + freno de intentos (29/11, `e413eb3` + ajuste del
   freno por IP `7253fa3`, SUBIDO a `origin/main` el 29/11, FALTA EL DEPLOY; D-032).

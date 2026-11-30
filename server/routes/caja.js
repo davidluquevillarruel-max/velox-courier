@@ -311,14 +311,19 @@ router.get('/tiendas/:id/reporte', async (req, res) => {
       .input('fecha', sql.Date, fecha)
       .query(`
         SELECT o.id, o.codigo, o.estado, o.metodo_pago, o.medio_pago, o.pago_velox, o.pago_velox_metodo,
-               o.delivery_total, o.pago_moto_total, o.monto_cobrado, o.id_motorizado,
+               o.delivery_total, o.monto_adicional, o.pago_moto_total, o.monto_cobrado, o.id_motorizado,
                o.dest_nombre, d.nombre AS distrito
         FROM ordenes o
         LEFT JOIN distritos d ON d.id = o.id_distrito
         WHERE o.id_tienda = @id_tienda AND o.fecha_reparto = @fecha AND o.estado <> '${ESTADO_ANULADO}'
         ORDER BY o.id`);
 
-    const tot = { delivery: 0, retenido: 0, saldo: 0 };
+    /* delivery = todo el delivery cobrable (como Caja → Tienda);
+       delivery_por_cobrar = el que entra en el saldo (sin los prepagados) y
+       delivery_prepagado = el que la tienda ya pagó en oficina. Así, en la
+       imagen y en el WhatsApp, Delivery − Cobrado = Saldo fila por fila y
+       en los totales, con la cuenta del motor (calcularOrdenCaja). */
+    const tot = { delivery: 0, delivery_por_cobrar: 0, delivery_prepagado: 0, retenido: 0, saldo: 0 };
     const resumen = { pedidos: 0, entregados: 0, ausentes: 0, devoluciones: 0,
                       reprogramados: 0, no_entregados: 0, cancelados: 0, en_proceso: 0 };
     const CLAVE_RESUMEN = { 'entregado': 'entregados', 'ausente': 'ausentes', 'devolucion': 'devoluciones',
@@ -327,13 +332,18 @@ router.get('/tiendas/:id/reporte', async (req, res) => {
     const pedidos = r.recordset.map((o) => {
       const c = calcularOrdenCaja(o);
       tot.delivery += c.delivery; tot.retenido += c.retenido; tot.saldo += c.saldo_tienda;
+      tot.delivery_prepagado += c.prepago;
+      tot.delivery_por_cobrar += c.delivery - c.prepago;
       resumen.pedidos++;
       if (CLAVE_RESUMEN[o.estado]) resumen[CLAVE_RESUMEN[o.estado]]++;
       return {
         codigo: o.codigo, dest_nombre: o.dest_nombre, distrito: o.distrito,
         estado: o.estado, metodo_pago: o.metodo_pago, medio_pago: o.medio_pago,
-        prepago: c.es_prepago, cobrable: c.cobrable,
+        prepago: c.es_prepago, cobrable: c.cobrable, medio_por_definir: c.medio_por_definir,
         delivery: aSoles(c.delivery), retenido: aSoles(c.retenido), saldo: aSoles(c.saldo_tienda),
+        /* La parte "adicional" de ese delivery (delivery_total = base +
+           adicional), solo para mostrarla; los no cobrables, 0 */
+        adicional: c.cobrable ? aSoles(aCentimos(o.monto_adicional)) : 0,
       };
     });
 
@@ -357,7 +367,10 @@ router.get('/tiendas/:id/reporte', async (req, res) => {
       fecha,
       resumen,
       pedidos,
-      totales: { delivery: aSoles(tot.delivery), retenido: aSoles(tot.retenido), saldo: aSoles(tot.saldo) },
+      totales: {
+        delivery: aSoles(tot.delivery), retenido: aSoles(tot.retenido), saldo: aSoles(tot.saldo),
+        delivery_por_cobrar: aSoles(tot.delivery_por_cobrar), delivery_prepagado: aSoles(tot.delivery_prepagado),
+      },
       liquidado,
       r2: r2Habilitado(),
       reporte: r2Habilitado() ? await infoReporte('tienda', idTienda, fecha) : null,

@@ -12,8 +12,25 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 1 de diciembre de 2026.
 
+- **DEPLOY PENDIENTE — todo lo subido a `origin/main` hasta el 1/12 (último commit en producción:
+  `bc30158`).** Entra el lote del 19 al 25/11 (D-024 a D-031), "Cambiar contraseña" (D-032), los
+  reportes con Delivery / Cobrado y "Tu pago" (D-033), Autoasignar con confirmación (D-034), el libro
+  ALMACÉN con "Sin ingreso", el importador con custodia y `sincronizar-custodia.js` (D-035) y la
+  "Hora asig." como HH:mm. **Dos migraciones** (gitignored: hay que copiarlas al servidor), en este
+  orden y ANTES del `git pull`, con `sa` y `sqlcmd -I -f 65001`:
+  1. Revisar que `server/.env` del servidor tenga `DB_PASSWORD` (sin eso no arranca, D-028).
+  2. `velox_agregar_sesiones_password.sql` (en esta PC: `D:\courier-velox\velox_agregar_sesiones_password.sql`;
+     sin sus columnas, `requireAuth` falla en todos los pedidos).
+  3. `velox_agregar_almacen.sql` (en esta PC: `D:\courier-velox\velox_agregar_almacen.sql`; sin sus
+     columnas, crear / asignar / cerrar / devolver órdenes da 500). Revisar los 4 resúmenes que imprime.
+  4. `git pull` → `pm2 restart velox` → `pm2 logs velox` sin errores → abrir
+     `https://sistema.veloxcourierperu.com/server/package.json` y ver 404.
+  5. Motos y tiendas recargan la app. Probar: Almacén (los cuadros), Pendiente devolución ("Sin
+     ingreso" sin confirmar nada real), el 🔑 de cambiar contraseña y `node scripts/reset-admin.js` por
+     SSH con una terminal real.
+
 - **Almacén: el importador de Excel y los scripts registran la custodia + "Hora asig." como HH:mm
-  (1/12, commits en local, SIN push; sin migración). Toca el servidor: hay que reiniciarlo.**
+  (1/12, SUBIDO a `origin/main` el 1/12, FALTA EL DEPLOY; sin migración). Toca el servidor: hay que reiniciarlo.**
   `server/scripts/importar-ordenes-excel.js`, `server/scripts/sincronizar-custodia.js` (nuevo),
   `server/scripts/datos_prueba_cajas.sql`, `server/scripts/borrar_datos_prueba_cajas.sql`,
   `server/routes/ordenes.js`, `js/ordenes-pendientes.js`.
@@ -55,7 +72,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     Pendiente devolución dice 11:07 (antes "1970-01-01T11:07:00.000") y Todos los pedidos ("Ver
     todos", 333 filas) y la ventana "Pendiente" también. Siguen 56, 40, 32, 50 y 47.
 
-- **Libro ALMACÉN, parte 4: página "Almacén" (1/12, commit en local, SIN push; frontend + un
+- **Libro ALMACÉN, parte 4: página "Almacén" (1/12, SUBIDO a `origin/main` el 1/12, FALTA EL DEPLOY; frontend + un
   arreglo chico en `server/almacen.js`: hay que reiniciar el servidor).** `pages/almacen.html` y
   `js/almacen.js` (nuevos), `index.html`, `js/navigation.js`, `css/components.css`, `server/almacen.js`.
   - **Menú** "Almacén" (`#nav-almacen`, ícono `ti-packages`) entre Devolución Tienda y Motorizados,
@@ -86,8 +103,8 @@ Velox Courier — internal management system for a courier/delivery company in L
     índice de `fecha_reparto`; ahora también por `ix_ordenes_custodia_activa`): con `sqlcmd`, siempre
     `-I`. La app (`mssql`) ya lo tiene.
 
-- **Libro ALMACÉN, parte 3: columna "Sin ingreso" en Pendiente devolución (1/12, commit en local,
-  SIN push; solo frontend, usa la ruta de la parte 2).** `pages/pendiente-devolucion.html`,
+- **Libro ALMACÉN, parte 3: columna "Sin ingreso" en Pendiente devolución (1/12, SUBIDO a `origin/main` el 1/12, FALTA EL DEPLOY;
+  solo frontend, usa la ruta de la parte 2).** `pages/pendiente-devolucion.html`,
   `js/pendiente-devolucion.js`, `js/pedidos.js`, `css/components.css`.
   - Columna "Sin ingreso" al lado de "Devuelto": `_filaOrdenPedido(o, { sinIngreso: true })` agrega
     la celda (`_celdaSinIngreso`); "Todos los pedidos" sigue con sus 15 columnas. Botón **amarillo**
@@ -112,9 +129,9 @@ Velox Courier — internal management system for a courier/delivery company in L
     ventana, con el 04/12 → copia C-1321 con el mismo moto ese día y la original traspasada; en la base,
     los movimientos `sin_ingreso` con quién. "Todos los pedidos" sin la columna; sin errores en consola.
 
-- **Libro ALMACÉN, partes 1 y 2: migración + servidor (1/12, commit en local, SIN push). CON
+- **Libro ALMACÉN, partes 1 y 2: migración + servidor (1/12, SUBIDO a `origin/main` el 1/12, FALTA EL DEPLOY. CON
   MIGRACIÓN `velox_agregar_almacen.sql` (aplicada en local el 1/12, dio OK; en esta PC:
-  `D:\courier-veloxelox_agregar_almacen.sql`, gitignored). En producción va ANTES del `git
+  `D:\courier-velox\velox_agregar_almacen.sql`, gitignored). En producción va ANTES del `git
   pull`, con `sa` y `sqlcmd -I -f 65001` (sin `-f 65001` los acentos del resumen salen rotos): sin
   las columnas, crear / asignar / cerrar / devolver órdenes da 500. Toca el servidor: `pm2
   restart velox`.** Las partes 3 (columna "Sin ingreso") y 4 (página Almacén) están arriba. `server/almacen.js` (nuevo), `server/routes/almacen.js` (nuevo), `server/routes/ordenes.js`,
@@ -179,7 +196,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     dan 500 y la orden queda igual, sin copia; GET y historial). La plata, igual: siguen 36, 32, 8, 40,
     43, 47 y 50, y c12 / c13 con los 11 días de c18 (29 y 44); el cuadre de las cajas, CUADRA 815.50.
 
-- **"Autoasignar todos" al final de Asignación y con confirmación (1/12, commit en local, SIN push;
+- **"Autoasignar todos" al final de Asignación y con confirmación (1/12, `d288318`, SUBIDO a `origin/main` el 1/12, FALTA EL DEPLOY;
   solo frontend, sin servidor ni migración: basta recargar la app).** `pages/asignacion.html`,
   `js/asignacion.js`.
   - **Dónde:** salió de al lado del título y quedó en un pie al final de la página
@@ -204,7 +221,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     dos casos, con su aviso y sin ventana. En PC: el botón abajo a la derecha, "Cancelar" con el foco
     y Enter cancela. El moto no ve el bloque.
 
-- **Reporte en imagen del motorizado con la columna "Tu pago" (30/11, commit en local, SIN push; sin
+- **Reporte en imagen del motorizado con la columna "Tu pago" (30/11, `a554422`, SUBIDO a `origin/main` el 1/12, FALTA EL DEPLOY; sin
   migración). Toca el servidor: hay que reiniciarlo.** `server/routes/caja.js`, `js/reporte-moto.js`,
   `js/reporte-tienda.js` (solo constantes), `js/gestion-motos.js`.
   - **Servidor** (`armarDiaMoto`, el de `GET /caja/motorizados/:id/reporte`): cada pedido trae además
@@ -231,8 +248,8 @@ Velox Courier — internal management system for a courier/delivery company in L
     de un día real (moto 24, 20/10: 20 órdenes, S/ 121) y el caso extremo, nada pisado; el texto del
     WhatsApp con los mismos montos por orden. **No se subió ninguna imagen.**
 
-- **Reporte en imagen de la tienda con "Delivery" y "Cobrado" por fila (30/11, commit en local, SIN
-  push; sin migración). Toca el servidor: hay que reiniciarlo.** `server/routes/caja.js`,
+- **Reporte en imagen de la tienda con "Delivery" y "Cobrado" por fila (30/11, `f115590`, SUBIDO a `origin/main` el 1/12, FALTA EL DEPLOY;
+  sin migración). Toca el servidor: hay que reiniciarlo.** `server/routes/caja.js`,
   `js/reporte-tienda.js`, `js/clientes.js`.
   - **Servidor** (`GET /caja/tiendas/:id/reporte`): cada pedido trae además `adicional` (la parte
     adicional de su delivery, `monto_adicional`; 0 si no es cobrable) y `medio_por_definir`; los
@@ -1505,7 +1522,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     LURIGANCHO - CHOSICA. Los ids de producción no tienen por qué coincidir con los de local.
   - **R2 activo en producción** (ver abajo).
   - Se resetearon las contraseñas de `root`, `sa` y `velox` del servidor (las tiene anotadas el
-    usuario; **nunca** en el repo). `velox_user` sigue sin permisos de `ALTER`: las migraciones y los scripts de
+    usuario; **nunca** en el repo). `velox_app` sigue sin permisos de `ALTER`: las migraciones y los scripts de
     limpieza se corren con `sa`.
 
 - **Resumen de la sesión del 22–23 de octubre de 2026** (ya en producción, ver arriba). El
@@ -1666,7 +1683,7 @@ Velox Courier — internal management system for a courier/delivery company in L
   **Ya corridos en producción.** Si se vuelven a usar en el servidor:
   `limpiar_ordenes_y_caja.sql` borra **TODAS** las órdenes y toda la Caja (backup antes, app parada
   con `pm2 stop velox` y sin fotos en cola en los teléfonos, porque los ids se reutilizan); se corre
-  con `sa`, porque `velox_user` no alcanza para el backup ni para `DBCC CHECKIDENT`. El import se corre
+  con `sa`, porque `velox_app` no alcanza para el backup ni para `DBCC CHECKIDENT`. El import se corre
   primero sin flags y se revisa la validación antes de `--insertar`.
 
 - **En producción: el motorizado ve sus órdenes el día en que se le asignaron.** Columna
@@ -1965,7 +1982,7 @@ de octubre de 2026.
 
 Cuando haya una migración nueva, anotarla acá hasta que se aplique en el servidor. Como los
 `velox_agregar_*.sql` están gitignored, no viajan con `git push`: hay que copiarlos al
-servidor y correrlos a mano con `sqlcmd -I` y el usuario `sa` (`velox_user` no tiene
+servidor y correrlos a mano con `sqlcmd -I` y el usuario `sa` (`velox_app` no tiene
 permisos de `ALTER`), **antes** del `git pull`.
 
 ## Reglas de trabajo

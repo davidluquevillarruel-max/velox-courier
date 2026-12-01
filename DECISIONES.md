@@ -34,7 +34,7 @@ URL: `https://sistema.veloxcourierperu.com`
 | App | Node 20 + PM2 (proceso `velox`) en `~/velox-courier/server` |
 | Proxy | Nginx a 127.0.0.1:3000 |
 | Repo | privado, con deploy key SSH de solo lectura |
-| Usuarios SQL | `velox_user` (el de la app, **sin** permisos de `ALTER`) y `sa` (migraciones, backups y scripts de limpieza). Las contraseñas de `root`, `sa` y `velox` se resetearon en octubre de 2026; las guarda el usuario, **nunca** en el repo. |
+| Usuarios SQL | `velox_app` (el de la app, **sin** permisos de `ALTER`) y `sa` (migraciones, backups y scripts de limpieza). Las contraseñas de `root`, `sa` y `velox` se resetearon en octubre de 2026; las guarda el usuario, **nunca** en el repo. |
 
 ### Flujo de actualización
 
@@ -1065,6 +1065,82 @@ era solo por IP (10 en 15 min). Si el admin se olvidaba la contraseña, no habí
 **Queda:** probar el script en el servidor con una terminal real; "forzar cambio en el primer
 login" (D-007) sigue sin hacer.
 
+## D-033 · Los reportes en imagen muestran la cuenta de cada fila
+
+**Estado:** subido el 1/12/2026 (`f115590`, `a554422`), falta el deploy. Sin migración.
+
+**Problema.** El reporte de la tienda solo mostraba el saldo de cada pedido: la tienda no podía ver
+de dónde salía (qué delivery se le cobra y qué cobró Velox por ella). El del motorizado mostraba lo
+que cobró, pero no lo que Velox le paga por cada orden; solo el total.
+
+**Decisión.**
+- **Tienda:** columnas Delivery (con "+adicional" o "de descuento", "Pagado" si es prepago, "—" si
+  no es cobrable) y Cobrado (lo que tiene Velox, con el medio; "—" con "lo tiene la tienda" en Pago
+  tienda) antes del Saldo. **Delivery − Cobrado = Saldo** en cada fila y en los totales. Los números
+  salen del motor de la Caja (`calcularOrdenCaja`); el navegador no calcula nada. El delivery ya
+  pagado por adelantado se muestra aparte, porque no entra en el saldo.
+- **Motorizado:** columna "Tu pago" (base + adicional de su pago, con "+adicional" / "de descuento";
+  "—" si la orden no le genera pago). La suma de la columna = "Velox te paga". **Nada del delivery de
+  la tienda** llega a su reporte (D-027 sigue: el moto no puede calcular el margen).
+- Las imágenes pasan a 1200 px de ancho para que entren las columnas; el WhatsApp de cada uno manda lo
+  mismo, orden por orden.
+
+## D-034 · "Autoasignar todos" lejos de la mano y con confirmación
+
+**Estado:** subido el 1/12/2026 (`d288318`), falta el deploy. Sin migración ni servidor.
+
+**Problema.** El botón estaba al lado del título, donde se toca seguido, y asignaba todo de un toque:
+un toque sin querer repartía todas las órdenes sin asignar.
+
+**Decisión.** Va al final de la página, como botón secundario, y pide confirmación en una ventana del
+sistema ("Estás por autoasignar N pedidos sin asignar. ¿Estás conforme?") con el foco en Cancelar:
+Enter, Esc, tocar afuera y el atrás del celular cancelan. Mientras corre, todo desactivado (un doble
+toque asigna una sola vez). Sin pedidos para asignar, ni se abre. La forma de repartir no cambió. El
+mismo patrón de ventana se usa después para "Sin ingreso" (D-035).
+
+## D-035 · Libro ALMACÉN: dónde está cada paquete, y "Sin ingreso"
+
+**Estado:** subido el 1/12/2026 (`f2fa605`, `ef297a4`, `af930df`, `f3c4d77`), falta el deploy. **Con
+migración** (`velox_agregar_almacen.sql`, con `sa` y ANTES del `git pull`: sin sus columnas, crear,
+asignar, cerrar y devolver órdenes da 500).
+
+**Problema.** El sistema sabía el estado de cada orden, pero no dónde estaba el paquete: si lo tenía
+la oficina o un motorizado, desde cuándo, ni quién lo movió. Un paquete reprogramado podía quedar
+días con el moto sin que nadie lo viera, y un ausente que se reintenta son dos órdenes pero un solo
+paquete.
+
+**Decisión.**
+- **Custodia en la orden + historial.** Columnas `ordenes.custodia` (almacén, moto, cliente, tienda,
+  traspasada, sin paquete, anulada), `custodia_motivo`, `custodia_desde` (hora de Lima) e
+  `id_paquete`, y la tabla `almacen_movimientos` (cada cambio de manos, con quién y cuándo; el nombre
+  del usuario se guarda también, así el historial no se pierde si se borra el usuario).
+- **Un paquete, no una orden.** El reintento de un ausente hereda el `id_paquete` de la original, que
+  queda "traspasada": se le sigue cobrando a la tienda, pero no se cuenta dos veces.
+- **Una sola regla, calculada desde el estado.** La custodia no se escribe a mano en cada pantalla:
+  `server/almacen.js` la calcula del estado de la orden y, si el paquete cambió de manos, escribe el
+  movimiento. Toda ruta que cambia una orden (crear, asignar, resolver, estado, devolver, devolver a
+  la tienda, reasignación aceptada, sin ingreso) y el importador de Excel la llaman **en la misma
+  transacción** que el cambio: si una de las dos falla, no se guarda ninguna (probado haciendo fallar
+  el movimiento a propósito). Lo que entra por SQL directo se completa con
+  `scripts/sincronizar-custodia.js`, que usa la misma regla (no una copia en SQL).
+- **Carga inicial sin inventar historia.** La migración deduce la custodia del estado de hoy; los
+  paquetes activos llevan un solo movimiento "carga inicial" y su "desde" queda vacío ("sin dato"):
+  no se sabe desde cuándo están ahí.
+- **"Sin ingreso"** (Pendiente devolución, botón amarillo con confirmación): la oficina aprueba que un
+  reprogramado, no entregado o ausente NO entre al almacén y siga con el mismo moto, para el día que
+  se elija (mañana por defecto). Sale de Pendiente devolución, queda registrado quién y cuándo, y el
+  paquete sigue contando como "con el motorizado". No vale para cancelados ni condiciones especiales:
+  esos tienen que volver a la tienda. No toca la plata.
+- **Recojo:** no hay paquete hasta que el moto lo recoge. **Cambio / escoge talla:** al entregar, el
+  moto queda con lo que devuelve el cliente, hasta "Devuelto" y Devolución Tienda. **Anulada:** sale
+  del libro.
+- **Página "Almacén"** (admin y operador): en almacén, con motorizados y "más de 3 días"
+  (`DIAS_ALERTA_ALMACEN`), la lista con motivo, desde y días, los paquetes de cada moto y el
+  historial de cada paquete.
+
+**Queda:** probarla con los datos de producción después del deploy (revisar el resumen que imprime la
+migración) y en el celular real.
+
 ## D-028 · El servidor publica solo el frontend; contraseñas fuera del código
 
 **Estado:** subido el 25/11/2026, falta el deploy (`17d9c1b` y el commit que saca los scripts con
@@ -1183,6 +1259,14 @@ downtime). El dominio se traspasa aparte en Namecheap.
         WhatsApp del reporte a las tiendas (`b0b53cc`), y Clientes / Tiendas con el motor (D-029).
 
       Los motorizados y las tiendas con la app abierta tienen que recargarla.
+- [ ] **Subido a `origin/main` el 1/12/2026, falta el deploy** (se suma al lote del 19 al 25/11 y a
+      D-032, que tampoco se desplegaron). Entra: reportes con Delivery / Cobrado y "Tu pago"
+      (D-033), Autoasignar con confirmación (D-034), el libro ALMACÉN con "Sin ingreso", el
+      importador con custodia y `sincronizar-custodia.js` (D-035) y "Hora asig." como HH:mm (antes
+      salía "1970-01-01T16:56:00.000"). **Dos migraciones, en orden y ANTES del `git pull`, con `sa`
+      y `sqlcmd -I -f 65001`:** `velox_agregar_sesiones_password.sql` (D-032) y
+      `velox_agregar_almacen.sql` (D-035). Después `git pull` + `pm2 restart velox`. Pasos en
+      `CLAUDE.md` → "DEPLOY PENDIENTE".
 - [ ] **Control de concurrencia (409) roto desde el 14/10** (commit `f47d676`). `SELECT_ORDEN`
       devuelve la versión con `CONVERT(varchar(20), o.row_version, 1)`, que con `rowversion` da los
       bytes crudos y no `0x…`; `bufferDeVersion` la descarta y ningún guardado con `ifVersion` da

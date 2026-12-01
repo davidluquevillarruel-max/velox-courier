@@ -52,6 +52,11 @@ router.get('/', async (req, res) => {
                       WHEN o.almacen_etapa = '${ETAPA_POR_RECIBIR}'
                            AND DATEDIFF(day, CAST(o.almacen_etapa_desde AS date), @hoy) > ${DIAS_ESPERA_RECEPCION} THEN 'demora'
                  END AS alerta,
+                 /* Fotos de devolución ya registradas: "Recibido" no pide otra
+                    con MAX_FOTOS_DEVOLUCION (5) */
+                 (SELECT COUNT(*) FROM ordenes_fotos f WHERE f.id_orden = o.id AND f.tipo = 'foto_devolucion') AS fotos_devolucion_total,
+                 /* "Sin ingreso": cuándo y quién lo aprobó (su movimiento) */
+                 si.creado_en AS sin_ingreso_en, si.usuario AS sin_ingreso_por,
                  /* El primer código del paquete (el de la orden original,
                     si esta es un reintento de ausente) */
                  CASE WHEN o.id_paquete <> o.id THEN (SELECT codigo FROM ordenes p WHERE p.id = o.id_paquete) END AS codigo_original,
@@ -60,6 +65,10 @@ router.get('/', async (req, res) => {
           JOIN tiendas t ON t.id = o.id_tienda
           LEFT JOIN distritos d ON d.id = o.id_distrito
           LEFT JOIN motorizados m ON m.id = COALESCE(o.id_motorizado, o.id_motorizado_devuelve)
+          OUTER APPLY (SELECT TOP 1 ${SQL_FECHA_HORA('mv.creado_en')} AS creado_en, ISNULL(u.nombre, mv.usuario_nombre) AS usuario
+                       FROM almacen_movimientos mv LEFT JOIN usuarios u ON u.id = mv.id_usuario
+                       WHERE mv.id_orden = o.id AND mv.tipo = 'sin_ingreso' AND o.custodia_motivo = 'sin_ingreso'
+                       ORDER BY mv.id DESC) si
           WHERE o.custodia IN ('almacen', 'moto')
         ) x
         WHERE x.rn = 1

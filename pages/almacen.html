@@ -1,77 +1,146 @@
 <!-- ============================================================
-     pages/almacen.html — Libro "ALMACÉN" (admin y operador)
-     Dónde está cada paquete: en la oficina o con un motorizado.
-     Un paquete = una fila, aunque tenga varias órdenes (un ausente y
-     su reintento son el mismo paquete). Lo arma js/almacen.js con
-     GET /api/almacen; la custodia la escribe el servidor
-     (server/almacen.js), esta página solo la muestra.
+     pages/almacen.html — Libro "ALMACÉN" (admin, operador; y el rol
+     almacenero, parte 4): listas de tareas del almacén.
+     · Por recibir: lo que se marcó "Devuelto" y tiene que volver.
+       "Recibido" = ingreso físico (con la foto de devolución).
+     · Salidas por fecha: lo que vuelve a salir, agrupado por el día de
+       su nueva salida; "Liberar" lo pasa a Asignación.
+     · Salieron con motorizado: quién se llevó qué y cuándo.
+     · Sin ingreso: las que la oficina dejó con el moto.
+     · Inventario: todos los paquetes (en almacén y con motos).
+     Lo arma js/almacen.js con GET /api/almacen; dónde está cada paquete
+     y su etapa los decide el servidor (server/almacen.js).
      ============================================================ -->
 
 <div class="page-title">Almacén</div>
-<div class="page-sub">Dónde está cada paquete: en la oficina o con un motorizado — se actualiza solo</div>
+<div class="page-sub">Qué tiene que volver, qué sale cada día y quién se llevó cada paquete — se actualiza solo</div>
 
 <div class="metrics alm-kpis">
-  <div class="metric" role="button" tabindex="0" onclick="filtroRapidoAlmacen('almacen')" title="Ver solo los que están en el almacén">
+  <div class="metric" role="button" tabindex="0" onclick="cambiarTabAlmacen('recibir')" title="Ver lo que tiene que volver">
+    <div class="metric-label">Por recibir</div><div class="metric-val amber" id="kpi-alm-recibir">—</div>
+    <div class="alm-kpi-nota" id="kpi-alm-recibir-nota"></div>
+  </div>
+  <div class="metric" role="button" tabindex="0" onclick="cambiarTabAlmacen('salidas')" title="Ver las salidas por fecha">
+    <div class="metric-label">Por liberar</div><div class="metric-val" id="kpi-alm-liberar">—</div>
+    <div class="alm-kpi-nota" id="kpi-alm-liberar-nota"></div>
+  </div>
+  <div class="metric" role="button" tabindex="0" onclick="filtroRapidoAlmacen('almacen')" title="Ver los paquetes que están en el almacén">
     <div class="metric-label">En almacén</div><div class="metric-val" id="kpi-alm-almacen">—</div>
+    <div class="alm-kpi-nota" id="kpi-alm-almacen-nota"></div>
   </div>
-  <div class="metric" role="button" tabindex="0" onclick="filtroRapidoAlmacen('moto')" title="Ver solo los que tienen los motorizados">
-    <div class="metric-label">Con motorizados</div><div class="metric-val amber" id="kpi-alm-moto">—</div>
-  </div>
-  <div class="metric" role="button" tabindex="0" onclick="filtroRapidoAlmacen('viejos')" title="Ver solo los de más días">
-    <div class="metric-label" id="kpi-alm-viejos-label">Más de 3 días</div><div class="metric-val red" id="kpi-alm-viejos">—</div>
+  <div class="metric" role="button" tabindex="0" onclick="filtroRapidoAlmacen('moto')" title="Ver los paquetes que tienen los motorizados">
+    <div class="metric-label">Con motorizados</div><div class="metric-val" id="kpi-alm-moto">—</div>
+    <div class="alm-kpi-nota" id="kpi-alm-moto-nota"></div>
   </div>
 </div>
 
-<!-- ── Paquetes ── -->
-<div class="card">
+<div class="alm-tabs" role="tablist">
+  <button type="button" class="alm-tab" role="tab" data-tab="recibir" onclick="cambiarTabAlmacen('recibir')">
+    <i class="ti ti-package-import" aria-hidden="true"></i> Por recibir <span class="alm-tab-n" id="alm-n-recibir"></span>
+  </button>
+  <button type="button" class="alm-tab" role="tab" data-tab="salidas" onclick="cambiarTabAlmacen('salidas')">
+    <i class="ti ti-calendar-event" aria-hidden="true"></i> Salidas por fecha <span class="alm-tab-n" id="alm-n-salidas"></span>
+  </button>
+  <button type="button" class="alm-tab" role="tab" data-tab="salieron" onclick="cambiarTabAlmacen('salieron')">
+    <i class="ti ti-motorbike" aria-hidden="true"></i> Salieron con motorizado
+  </button>
+  <button type="button" class="alm-tab" role="tab" data-tab="sin-ingreso" onclick="cambiarTabAlmacen('sin-ingreso')">
+    <i class="ti ti-route" aria-hidden="true"></i> Sin ingreso <span class="alm-tab-n" id="alm-n-sin-ingreso"></span>
+  </button>
+  <button type="button" class="alm-tab" role="tab" data-tab="inventario" onclick="cambiarTabAlmacen('inventario')">
+    <i class="ti ti-packages" aria-hidden="true"></i> Inventario <span class="alm-tab-n" id="alm-n-inventario"></span>
+  </button>
+</div>
+
+<!-- ── Por recibir ── -->
+<div class="card alm-panel" data-panel="recibir">
   <div class="card-head">
-    <span class="card-title">Paquetes</span>
-    <div class="filters">
-      <div class="search-wrap">
-        <i class="ti ti-search search-icon"></i>
-        <input id="f-buscar-almacen" class="search-box" placeholder="Buscar código, destinatario, distrito..."
-               oninput="pintarAlmacen()" />
+    <span class="card-title">Pendientes de recepción</span>
+    <span class="alm-ayuda">Se marcaron "Devuelto": el motorizado tiene que traerlos. "Recibido" = el paquete entró al almacén (con su foto).</span>
+  </div>
+  <div id="alm-recibir" style="padding:4px 16px 12px"></div>
+</div>
+
+<!-- ── Salidas por fecha ── -->
+<div class="card alm-panel" data-panel="salidas">
+  <div class="card-head">
+    <span class="card-title">Salidas por fecha</span>
+    <span class="alm-ayuda">Lo que vuelve a salir, por el día de su nueva salida. Recién al liberarla, la orden aparece en Asignación.</span>
+  </div>
+  <div id="alm-salidas" style="padding:4px 16px 12px"></div>
+</div>
+
+<!-- ── Salieron con motorizado ── -->
+<div class="card alm-panel" data-panel="salieron">
+  <div class="card-head">
+    <span class="card-title">Salieron con motorizado</span>
+    <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--color-text-secondary)">
+      Día <input type="date" id="f-alm-salieron" class="search-box" style="width:auto" onchange="cargarSalieronAlmacen()" />
+    </label>
+  </div>
+  <div id="alm-salieron" style="padding:4px 16px 12px"></div>
+</div>
+
+<!-- ── Sin ingreso ── -->
+<div class="card alm-panel" data-panel="sin-ingreso">
+  <div class="card-head">
+    <span class="card-title">Sin ingreso (reprogramación especial)</span>
+    <span class="alm-ayuda">La oficina aprobó que el paquete se quede con el motorizado, sin entrar al almacén.</span>
+  </div>
+  <div id="alm-sin-ingreso" style="padding:4px 16px 12px"></div>
+</div>
+
+<!-- ── Inventario ── -->
+<div class="alm-panel" data-panel="inventario">
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Paquetes</span>
+      <div class="filters">
+        <div class="search-wrap">
+          <i class="ti ti-search search-icon"></i>
+          <input id="f-buscar-almacen" class="search-box" placeholder="Buscar código, destinatario, distrito..."
+                 oninput="pintarAlmacen()" />
+        </div>
+        <select id="f-donde-almacen" class="search-box" style="width:auto" onchange="pintarAlmacen()" aria-label="Dónde está">
+          <option value="">Almacén y motorizados</option>
+          <option value="almacen">En almacén</option>
+          <option value="moto">Con motorizados</option>
+        </select>
+        <select id="f-motivo-almacen" class="search-box" style="width:auto" onchange="pintarAlmacen()" aria-label="Motivo">
+          <option value="">Todos los motivos</option>
+        </select>
+        <select id="f-tienda-almacen" class="search-box" style="width:auto;max-width:220px" onchange="pintarAlmacen()" aria-label="Tienda">
+          <option value="">Todas las tiendas</option>
+        </select>
+        <button type="button" class="chip-tienda" id="f-viejos-almacen" aria-pressed="false" onclick="alternarViejosAlmacen()">Más de 3 días</button>
+        <span style="font-size:12px;color:var(--color-text-secondary)" id="total-almacen"></span>
       </div>
-      <select id="f-donde-almacen" class="search-box" style="width:auto" onchange="pintarAlmacen()" aria-label="Dónde está">
-        <option value="">Almacén y motorizados</option>
-        <option value="almacen">En almacén</option>
-        <option value="moto">Con motorizados</option>
-      </select>
-      <select id="f-motivo-almacen" class="search-box" style="width:auto" onchange="pintarAlmacen()" aria-label="Motivo">
-        <option value="">Todos los motivos</option>
-      </select>
-      <select id="f-tienda-almacen" class="search-box" style="width:auto;max-width:220px" onchange="pintarAlmacen()" aria-label="Tienda">
-        <option value="">Todas las tiendas</option>
-      </select>
-      <button type="button" class="chip-tienda" id="f-viejos-almacen" aria-pressed="false" onclick="alternarViejosAlmacen()">Más de 3 días</button>
-      <span style="font-size:12px;color:var(--color-text-secondary)" id="total-almacen"></span>
+    </div>
+    <div class="table-wrap">
+      <table id="tabla-almacen">
+        <thead>
+          <tr>
+            <th>Código</th>
+            <th>Tienda</th>
+            <th>Destinatario</th>
+            <th>Distrito</th>
+            <th>Motivo</th>
+            <th>Dónde</th>
+            <th>Desde</th>
+            <th>Días</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="tbody-almacen"></tbody>
+      </table>
     </div>
   </div>
-  <div class="table-wrap">
-    <table id="tabla-almacen">
-      <thead>
-        <tr>
-          <th>Código</th>
-          <th>Tienda</th>
-          <th>Destinatario</th>
-          <th>Distrito</th>
-          <th>Motivo</th>
-          <th>Dónde</th>
-          <th>Desde</th>
-          <th>Días</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody id="tbody-almacen"></tbody>
-    </table>
-  </div>
-</div>
 
-<!-- ── Por motorizado ── -->
-<div class="card">
-  <div class="card-head">
-    <span class="card-title">Paquetes por motorizado</span>
-    <span style="font-size:12px;color:var(--color-text-secondary)">Incluye los "Sin ingreso": la oficina aprobó que se queden con el moto</span>
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Paquetes por motorizado</span>
+      <span style="font-size:12px;color:var(--color-text-secondary)">Incluye los "Sin ingreso" y los que tienen que traer al almacén</span>
+    </div>
+    <div id="alm-por-moto" style="padding:12px 16px"></div>
   </div>
-  <div id="alm-por-moto" style="padding:12px 16px"></div>
 </div>

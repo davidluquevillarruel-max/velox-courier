@@ -1690,7 +1690,8 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
 /* ════════════════════════════════════════════
    ALMACÉN (pages/almacen.html, js/almacen.js)
 ════════════════════════════════════════════ */
-.alm-kpis { grid-template-columns: repeat(3, 1fr); }
+.alm-kpis { grid-template-columns: repeat(4, 1fr); }
+.alm-kpi-nota { font-size: 11px; color: var(--color-text-tertiary); margin-top: 2px; min-height: 14px; }
 .alm-kpis .metric { cursor: pointer; }
 .alm-kpis .metric:focus-visible { outline: 2px solid var(--color-blue); outline-offset: 2px; }
 
@@ -1738,3 +1739,80 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
 .alm-mov-cab { font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
 .alm-mov-fecha { margin-left: auto; font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; }
 .alm-mov-det { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
+
+/* Listas de tareas del almacén: pestañas (como las de la Caja; en el
+   celular se deslizan de costado), alertas y renglones por día */
+.alm-tabs {
+  display: flex;
+  gap: 0;
+  margin-bottom: 16px;
+  border-bottom: 1.5px solid var(--color-border-tertiary);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.alm-tab {
+  padding: 10px 16px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.alm-tab:hover { color: var(--color-text-primary); }
+.alm-tab.active { color: var(--color-blue); border-bottom-color: var(--color-blue); font-weight: 500; }
+.alm-tab-n { font-size: 12px; color: var(--color-text-tertiary); }
+.alm-tab.active .alm-tab-n { color: var(--color-blue); }
+.alm-ayuda { font-size: 12px; color: var(--color-text-tertiary); }
+.alm-sub { font-size: 11px; color: var(--color-text-tertiary); margin-top: 2px; }
+.alm-vacio { text-align: center; padding: 24px; color: var(--color-text-tertiary); font-size: 13px; }
+.alm-alerta-roja, .alm-alerta-ambar {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 10px;
+  margin-top: 3px;
+  white-space: nowrap;
+}
+.alm-alerta-roja  { background: var(--color-red-bg);   color: var(--color-red-text); }
+.alm-alerta-ambar { background: var(--color-amber-bg); color: var(--color-amber-text); }
+.alm-motivo-ambar   { background: var(--color-amber-bg);  color: var(--color-amber-text); }
+.alm-motivo-violeta { background: var(--color-purple-bg); color: var(--color-purple-text); }
+/* Renglón atrasado / demorado: una marca a la izquierda */
+.alm-linea-tarea { border-left: 3px solid transparent; }
+.alm-linea-roja  { border-left-color: var(--color-red-text); }
+.alm-linea-ambar { border-left-color: var(--color-amber); }
+.alm-linea-info { font-size: 12px; color: var(--color-text-secondary); margin-top: 4px; line-height: 1.6; }
+/* En el celular el botón baja debajo de los datos, a lo ancho */
+@media (max-width: 768px) {
+  .alm-linea-tarea { flex-wrap: wrap; }
+  .alm-linea-tarea .alm-linea-accion { width: 100%; }
+  .alm-linea-tarea .alm-linea-accion .btn { width: 100%; justify-content: center; min-height: 40px; }
+}
+
+.alm-dia { padding: 10px 0; border-bottom: 1px solid var(--color-border-tertiary); }
+.alm-dia:last-child { border-bottom: none; }
+.alm-dia-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; font-size: 14px; }
+.alm-dia-pasado .alm-dia-cab strong { color: var(--color-red-text); }
+.alm-linea {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+.alm-linea:nth-child(even) { background: var(--color-bg-secondary); }
+.alm-linea-datos { min-width: 0; }
+.alm-linea-accion { flex-shrink: 0; }
+.alm-hora { font-variant-numeric: tabular-nums; color: var(--color-text-secondary); font-weight: 500; }
+

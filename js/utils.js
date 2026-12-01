@@ -132,7 +132,8 @@ function atributosOrdenVentana(o) {
      cierran: un doble toque manda una sola vez.
    opciones: { titulo, icono, infoHTML, cuerpoHTML, textoConfirmar,
      claseConfirmar, textoEnCurso, botonOrigen,
-     onConfirmar(ventana) → Promise<{ cerrar, aviso } | { error }> }
+     onConfirmar(ventana) → Promise<{ cerrar, aviso } | { error }>,
+     onCancelar() opcional: se llama si se cierra SIN confirmar }
    onConfirmar decide: { cerrar: true, aviso } cierra y avisa; { error }
    deja la ventana abierta con el error en rojo.
    ============================================================ */
@@ -166,6 +167,9 @@ function abrirVentanaConfirmar(op) {
 
   function cerrar(porAtras) {
     if (_ventanaConf !== estado) return;
+    if (!estado.confirmado && typeof op.onCancelar === 'function') {
+      try { op.onCancelar(); } catch (e) { /* no frena el cierre */ }
+    }
     el.remove();
     _ventanaConf = null;
     document.removeEventListener('keydown', tecla, true);
@@ -205,6 +209,7 @@ function abrirVentanaConfirmar(op) {
     catch (err) { res = { error: 'Sin conexión: no se guardó nada. Probá de nuevo.' }; }
     estado.ejecutando = false;
     if (res && res.cerrar) {
+      estado.confirmado = true;
       cerrar(false);
       if (res.aviso && typeof showNotif === 'function') showNotif(res.aviso, 5000);
       return;

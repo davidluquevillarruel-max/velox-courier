@@ -18,8 +18,8 @@ const { requireAuth, requireRol } = require('../middleware/auth');
 const { DIAS_ALERTA_ALMACEN, DIAS_ESPERA_RECEPCION, ETAPA_POR_RECIBIR } = require('../almacen');
 const { ahoraLima } = require('../avisos');
 
-/* Recibir y liberar salidas en el almacén (la parte 4 suma al almacenero) */
-const ROLES_ALMACEN = ['admin', 'operador'];
+/* Gestores y el almacenero (que solo llega a esto: lista blanca en requireAuth) */
+const ROLES_ALMACEN = ['admin', 'operador', 'almacenero'];
 
 router.use(requireAuth, requireRol(...ROLES_ALMACEN));
 
@@ -33,7 +33,7 @@ router.get('/', async (req, res) => {
       .input('hoy', sql.Date, ahoraLima().slice(0, 10))
       .query(`
         SELECT x.* FROM (
-          SELECT o.id, o.id_paquete, o.codigo, o.estado, o.custodia, o.custodia_motivo AS motivo,
+          SELECT o.id, o.id_paquete, o.codigo, o.estado, o.condicion_especial, o.custodia, o.custodia_motivo AS motivo,
                  ${SQL_FECHA_HORA('o.custodia_desde')} AS desde,
                  DATEDIFF(day, CAST(o.custodia_desde AS date), @hoy) AS dias,
                  o.dest_nombre AS destinatario, d.nombre AS distrito,

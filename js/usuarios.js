@@ -13,6 +13,7 @@ var _ROLES_LABEL = {
   visor:      'Visor',
   motorizado: 'Motorizado',
   tienda:     'Tienda',
+  almacenero: 'Almacenero',
 };
 
 /* ════════════════════════════════════════════

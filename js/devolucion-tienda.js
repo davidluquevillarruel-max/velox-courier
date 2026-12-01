@@ -167,7 +167,10 @@ window.confirmarDevolucionTienda = async function(ordenId, btnEl) {
     if (typeof showNotif === 'function') showNotif('Producto devuelto a la tienda');
 
     _recargarTablaDevolucionTienda();
-    if (typeof renderPedidos === 'function') renderPedidos();
+    if (typeof refrescarAlmacen === 'function') refrescarAlmacen();   /* la usa también la página Almacén */
+    /* Solo si "Todos los pedidos" está en pantalla: renderPedidos pide
+       /api/ordenes, que el almacenero no puede leer (403) */
+    if (typeof renderPedidos === 'function' && document.getElementById('tabla-pedidos-main')) renderPedidos();
     if (typeof _recargarTablaPendienteDevolucion === 'function') _recargarTablaPendienteDevolucion();
   } catch (err) {
     _fotoDevolucionTiendaSinConfirmar = { ordenId: ordenId, blob: foto };

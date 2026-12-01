@@ -23,7 +23,8 @@ var _almDatos = null;          /* { dias_alerta, dias_espera_recepcion, hoy, paq
 var _almFirma = null;
 var _almSoloViejos = false;
 var _almTab = 'recibir';
-var _ALM_TABS = ['recibir', 'salidas', 'salieron', 'sin-ingreso', 'inventario'];
+var _almRefresco = null;
+var _ALM_TABS = ['recibir', 'salidas', 'salieron', 'tienda', 'sin-ingreso', 'inventario'];
 var _ALM_MAX_FOTOS_DEVOLUCION = 5;   /* igual que MAX_FOTOS_DEVOLUCION del servidor */
 /* Foto de "Recibido" que no se pudo confirmar (sin señal): el reintento
    no obliga a sacarla de nuevo. Solo la de la última orden que falló. */
@@ -77,6 +78,13 @@ function _almEsViejo(p) {
 }
 function _almPorRecibir() { return _almDatos.paquetes.filter(function(p) { return p.etapa === 'por_recibir'; }); }
 function _almPorLiberar() { return _almDatos.paquetes.filter(function(p) { return p.etapa === 'por_liberar'; }); }
+/* Recibido y para devolver a la tienda: en almacén, sin etapa, cancelado
+   o con condición especial (al devolverlo pasa a "tienda" y sale) */
+function _almParaTienda() {
+  return _almDatos.paquetes.filter(function(p) {
+    return p.custodia === 'almacen' && !p.etapa && (p.estado === 'cancelado' || p.condicion_especial);
+  });
+}
 function _almSinIngreso() {
   return _almDatos.paquetes.filter(function(p) { return p.custodia === 'moto' && p.motivo === 'sin_ingreso'; });
 }
@@ -105,7 +113,10 @@ window.initAlmacen = async function() {
   var cont = document.getElementById('alm-recibir');
   if (cont) cont.innerHTML = '<div class="alm-vacio"><i class="ti ti-loader"></i> Cargando...</div>';
   await _recargarAlmacen(true);
-  if (typeof iniciarRefrescoAutomatico === 'function') iniciarRefrescoAutomatico('tbody-almacen', _recargarAlmacen);
+  /* Volver a entrar a la página (al almacenero todo lo trae acá) no suma
+     otro refresco: se corta el anterior */
+  if (_almRefresco) clearInterval(_almRefresco);
+  if (typeof iniciarRefrescoAutomatico === 'function') _almRefresco = iniciarRefrescoAutomatico('tbody-almacen', _recargarAlmacen);
 };
 
 async function _recargarAlmacen(inicial) {
@@ -133,8 +144,17 @@ function _almPintarTodo() {
   _almPintarRecibir();
   _almPintarSalidas();
   _almPintarSinIngreso();
+  _almPintarTienda();
   pintarAlmacen();
 }
+
+/* Para repintar desde otro archivo (ej. "Devuelto a la tienda",
+   js/devolucion-tienda.js) sin esperar el refresco de 8 s */
+window.refrescarAlmacen = function() {
+  if (!document.getElementById('tbody-almacen')) return;
+  _almFirma = null;
+  _recargarAlmacen();
+};
 
 /* ── Pestañas ── */
 function _almMostrarTab() {
@@ -182,6 +202,8 @@ function _almPintarKpis() {
   var salidas = recibir.concat(liberar).filter(function(p) { return p.fecha_salida; }).length;
   set('alm-n-salidas', salidas ? '(' + salidas + ')' : '');
   set('alm-n-sin-ingreso', sinIng.length ? '(' + sinIng.length + ')' : '');
+  var paraTienda = _almParaTienda().length;
+  set('alm-n-tienda', paraTienda ? '(' + paraTienda + ')' : '');
   set('alm-n-inventario', paqs.length ? '(' + paqs.length + ')' : '');
 }
 
@@ -542,6 +564,32 @@ window.cargarSalieronAlmacen = async function() {
     cont.innerHTML = '<div class="alm-vacio" style="color:var(--color-red-text)">No se pudieron leer las salidas.</div>';
   }
 };
+
+/* ════════════════════════════════════════════
+   PARA LA TIENDA — lo recibido que vuelve a la tienda
+   "Devuelto a la tienda" es el mismo de la página Devolución Tienda
+   (confirmarDevolucionTienda: foto de la entrega → PATCH /devolver-tienda
+   → la foto a la cola).
+════════════════════════════════════════════ */
+var _ALM_CONDICION = { cambio: 'Cambio', recojo: 'Recojo', 'escoge-talla': 'Escoge talla' };
+
+function _almPintarTienda() {
+  var cont = document.getElementById('alm-tienda');
+  if (!cont) return;
+  var lista = _almParaTienda().sort(function(a, b) { return String(a.desde).localeCompare(String(b.desde)); });
+  cont.innerHTML = lista.length ? lista.map(function(p) {
+    var motivo = p.condicion_especial ? (_ALM_CONDICION[p.condicion_especial] || p.condicion_especial) : 'Cancelado';
+    return '<div class="alm-linea alm-linea-tarea">' +
+      '<div class="alm-linea-datos">' + _almTituloLinea(p) +
+        '<div class="alm-sub">' + _almEsc(p.tienda) + (p.distrito ? ' · ' + _almEsc(p.distrito) : '') + '</div>' +
+        '<div class="alm-linea-info"><span class="alm-motivo">' + _almEsc(motivo) + '</span>' +
+          (p.desde ? ' · en almacén desde ' + _almEsc(_almFecha(p.desde)) : '') + '</div>' +
+      '</div>' +
+      '<div class="alm-linea-accion"><button type="button" class="btn btn-sm btn-primary" data-codigo="' + _almEsc(p.codigo) + '" ' +
+        'onclick="confirmarDevolucionTienda(' + Number(p.id) + ', this)"><i class="ti ti-building-store"></i> Devuelto a la tienda</button></div>' +
+    '</div>';
+  }).join('') : '<div class="alm-vacio">No hay nada para devolver a la tienda.</div>';
+}
 
 /* ════════════════════════════════════════════
    SIN INGRESO — reprogramación especial (botón amarillo)

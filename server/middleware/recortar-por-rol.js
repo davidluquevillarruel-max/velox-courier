@@ -25,6 +25,14 @@ const CAMPOS_PROHIBIDOS = {
     'pago_moto_base', 'pago_moto_adicional', 'pago_moto_total',
     'pago_moto', 'pago_motorizado', 'saldo_moto', 'margen',
   ]),
+  /* El almacenero no ve plata (sus rutas no la traen: esto es por si algún
+     día una la trae) */
+  almacenero: new Set([
+    'delivery_base', 'delivery_total', 'monto_adicional', 'monto_producto', 'monto_cobrado',
+    'delivery', 'precio_delivery', 'margen', 'pago_velox', 'pago_velox_metodo', 'metodo_pago', 'medio_pago',
+    'pago_moto_base', 'pago_moto_adicional', 'pago_moto_total', 'pago_moto', 'pago_motorizado',
+    'saldo_moto', 'saldo', 'retenido', 'caja',
+  ]),
 };
 
 function esObjetoPlano(v) {

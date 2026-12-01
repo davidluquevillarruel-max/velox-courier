@@ -12,6 +12,52 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 1 de diciembre de 2026.
 
+- **Almacén con ETAPAS, parte 4: rol "almacenero" (1/12, commit en local, SIN push; usa el rol que
+  agrega `velox_agregar_almacen_etapas.sql`; toca el servidor).** `server/middleware/auth.js`,
+  `server/middleware/recortar-por-rol.js`, `server/routes/ordenes.js`, `server/routes/almacen.js`,
+  `server/routes/auth.js`, `js/navigation.js`, `js/almacen.js`, `js/devolucion-tienda.js`,
+  `js/usuarios.js`, `pages/almacen.html`, `pages/usuarios.html`.
+  - **Servidor, lista blanca en `requireAuth`** (`RUTAS_ALMACENERO`, `rutaPermitidaAlmacenero`; un solo
+    lugar por el que pasan todas las rutas, como la del moto en la Caja). Hace falta ahí porque
+    **`filtroPorRol` trata a un rol desconocido como a un gestor** (le devolvería todas las órdenes).
+    El almacenero llega SOLO a: `GET /auth/me`, `POST /auth/logout`, `POST /auth/mi-password`,
+    `GET /almacen`, `/almacen/salidas`, `/almacen/paquetes/:id/historial`, `PATCH /ordenes/:id/recibir |
+    liberar | devolver-tienda`, `POST /ordenes/liberar-dia` y las 3 rutas de subida de fotos. Todo lo
+    demás → 403 "El almacenero solo tiene acceso al almacén." (también variantes con mayúsculas, `..` o
+    nombres parecidos). **Una ruta nueva para él se suma a esa lista.**
+  - **Fotos:** `puedeSubirFoto` (routes/ordenes.js): el almacenero sube SOLO las de devolución
+    (`foto_devolucion` al recibir, `foto_devolucion_tienda` al devolver a la tienda); producto, pago,
+    entrega o sin tipo → 403. `puedeTocarOrden` NO lo incluye a propósito (con eso podría escribir
+    cualquier cosa de la orden). `rechazoPorTipoFoto` acepta `ROLES_ALMACEN` para las de devolución.
+  - `ROLES_ALMACEN` (ordenes.js y almacen.js) = admin, operador y almacenero: recibir, liberar,
+    liberar el día y **`/devolver-tienda`** (antes solo gestores). Rol válido al crear usuarios
+    (`ROLES_VALIDOS`). `recortar-por-rol.js`: el almacenero tampoco recibe ningún campo de plata (sus
+    rutas no los traen; es una defensa más).
+  - **Pantalla:** entra directo a Almacén (`paginaInicial`), en el menú solo "Almacén" (el 🔑 del pie
+    para su contraseña) y `showPage` lo devuelve a Almacén desde cualquier otra página. Panel y pestaña:
+    "VeloxCourierAlmacén" / "Velox Courier - Almacén". Usuarios: rol "Almacenero (solo la página
+    Almacén)" al crear y en el filtro.
+  - **Almacén, pestaña nueva "Para la tienda"** (para todos los roles del almacén): lo recibido que
+    vuelve a la tienda (en almacén, sin etapa, cancelado o con condición especial) con "Devuelto a la
+    tienda" = el mismo `confirmarDevolucionTienda` de la página Devolución Tienda (foto de la entrega →
+    PATCH → la foto a la cola). `GET /almacen` trae `condicion_especial`. `confirmarDevolucionTienda`
+    repinta Almacén (`refrescarAlmacen`) y solo llama a `renderPedidos` si "Todos los pedidos" está en
+    pantalla (si no, el almacenero pedía `/api/ordenes` y recibía 403).
+  - **Arreglo:** volver a entrar a Almacén sumaba otro refresco de 8 s (al almacenero todo lo trae ahí):
+    `initAlmacen` corta el anterior (`_almRefresco`). Medido: 3 entradas seguidas → 2 consultas en 17 s.
+  - **Probado el 1/12** (3001; usuario de prueba almacenero, borrado; PRUEBA CAJA otra vez inactiva):
+    22 de 22 en la API (login y `/me`; almacén, salidas e historial sin plata; Recibido con el
+    movimiento a su nombre; liberar uno y el día; devolución a tienda 400 antes de recibir y 200
+    después; fotos de devolución sí y de producto / pago / entrega / sin tipo 403; su contraseña;
+    **403 en 42 rutas** que no son suyas, ninguna devolvió órdenes; el admin crea un almacenero; moto,
+    tienda y visor siguen sin poder recibir ni liberar). A 375 px y en PC con toques reales (cámara y
+    cola reemplazadas solo en la prueba): entra directo a Almacén, menú solo Almacén, ningún monto en
+    pantalla, intentar Pedidos o Caja lo deja en Almacén, en la red solo `/api/almacen` y sus acciones
+    (ningún 403 de fondo), Recibido (pide la foto antes), Liberar, "Devuelto a la tienda" (foto de la
+    entrega), el 🔑 con su ventana. Siguen 84 (almacén), 36, 32, 8, 40, 43, 47, 50, 29 y 44, y CUADRA
+    815.50. No se volvió a correr la suite de contraseñas (c16): el cambio en `requireAuth` es una rama
+    que solo se activa con el rol almacenero.
+
 - **Almacén con ETAPAS, parte 3: la página Almacén con las listas de tareas (1/12, commit en local,
   SIN push; frontend + `GET /api/almacen` con dos datos más: hay que reiniciar el servidor).**
   `pages/almacen.html`, `js/almacen.js`, `js/utils.js`, `css/components.css`, `server/routes/almacen.js`.

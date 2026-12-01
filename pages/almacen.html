@@ -6,6 +6,8 @@
      · Salidas por fecha: lo que vuelve a salir, agrupado por el día de
        su nueva salida; "Liberar" lo pasa a Asignación.
      · Salieron con motorizado: quién se llevó qué y cuándo.
+     · Para la tienda: lo recibido que vuelve a la tienda (cancelados y
+       condiciones especiales): "Devuelto a la tienda".
      · Sin ingreso: las que la oficina dejó con el moto.
      · Inventario: todos los paquetes (en almacén y con motos).
      Lo arma js/almacen.js con GET /api/almacen; dónde está cada paquete
@@ -44,6 +46,9 @@
   <button type="button" class="alm-tab" role="tab" data-tab="salieron" onclick="cambiarTabAlmacen('salieron')">
     <i class="ti ti-motorbike" aria-hidden="true"></i> Salieron con motorizado
   </button>
+  <button type="button" class="alm-tab" role="tab" data-tab="tienda" onclick="cambiarTabAlmacen('tienda')">
+    <i class="ti ti-building-store" aria-hidden="true"></i> Para la tienda <span class="alm-tab-n" id="alm-n-tienda"></span>
+  </button>
   <button type="button" class="alm-tab" role="tab" data-tab="sin-ingreso" onclick="cambiarTabAlmacen('sin-ingreso')">
     <i class="ti ti-route" aria-hidden="true"></i> Sin ingreso <span class="alm-tab-n" id="alm-n-sin-ingreso"></span>
   </button>
@@ -79,6 +84,15 @@
     </label>
   </div>
   <div id="alm-salieron" style="padding:4px 16px 12px"></div>
+</div>
+
+<!-- ── Para la tienda ── -->
+<div class="card alm-panel" data-panel="tienda">
+  <div class="card-head">
+    <span class="card-title">Para devolver a la tienda</span>
+    <span class="alm-ayuda">Cancelados y condiciones especiales ya recibidos. "Devuelto a la tienda" pide la foto de la entrega.</span>
+  </div>
+  <div id="alm-tienda" style="padding:4px 16px 12px"></div>
 </div>
 
 <!-- ── Sin ingreso ── -->

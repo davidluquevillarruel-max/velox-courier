@@ -308,7 +308,7 @@ router.post('/usuarios', requireAuth, requireRol('admin'), async (req, res) => {
     if (!nombre || !email || !password || !rol) {
       return res.status(400).json({ error: 'Nombre, email, contraseña y rol son obligatorios' });
     }
-    const ROLES_VALIDOS = ['admin', 'operador', 'visor', 'motorizado', 'tienda'];
+    const ROLES_VALIDOS = ['admin', 'operador', 'visor', 'motorizado', 'tienda', 'almacenero'];
     if (!ROLES_VALIDOS.includes(rol)) {
       return res.status(400).json({ error: 'Rol no válido' });
     }

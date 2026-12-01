@@ -46,6 +46,26 @@ function limpiarCookieSesion(res) {
 }
 
 /* ── Exige sesión válida. Deja el usuario en req.usuario ── */
+/* ── Rol "almacenero": las únicas rutas que puede usar ──
+   Ver su sesión, cambiar su contraseña y salir; leer el almacén; recibir,
+   liberar y devolver a la tienda; y subir fotos (la ruta de la foto solo
+   le acepta las de devolución, ver puedeSubirFoto en routes/ordenes.js). */
+const RUTAS_ALMACENERO = [
+  ['GET',   /^\/api\/auth\/me$/],
+  ['POST',  /^\/api\/auth\/logout$/],
+  ['POST',  /^\/api\/auth\/mi-password$/],
+  ['GET',   /^\/api\/almacen$/],
+  ['GET',   /^\/api\/almacen\/salidas$/],
+  ['GET',   /^\/api\/almacen\/paquetes\/\d+\/historial$/],
+  ['PATCH', /^\/api\/ordenes\/\d+\/(recibir|liberar|devolver-tienda)$/],
+  ['POST',  /^\/api\/ordenes\/liberar-dia$/],
+  ['POST',  /^\/api\/ordenes\/\d+\/(evidencia\/presigned|foto\/registrar|foto\/local)$/],
+];
+function rutaPermitidaAlmacenero(req) {
+  const ruta = String(req.originalUrl || '').split('?')[0].replace(/\/+$/, '');
+  return RUTAS_ALMACENERO.some(([metodo, re]) => metodo === req.method && re.test(ruta));
+}
+
 async function requireAuth(req, res, next) {
   try {
     const token = req.cookies && req.cookies[COOKIE_NAME];
@@ -88,6 +108,12 @@ async function requireAuth(req, res, next) {
       id_tienda:     u.id_tienda,
       token_version: u.token_version || 0,
     };
+    /* El almacenero solo llega a lo del almacén: lista blanca (toda ruta
+       nueva queda cerrada para él). Hace falta acá y no en cada ruta
+       porque filtroPorRol trata a un rol desconocido como a un gestor. */
+    if (u.rol === 'almacenero' && !rutaPermitidaAlmacenero(req)) {
+      return res.status(403).json({ error: 'El almacenero solo tiene acceso al almacén.' });
+    }
     next();
   } catch (err) {
     console.error('requireAuth:', err.message);

@@ -22,8 +22,9 @@ router.use(requireAuth);
 
 /* Roles que pueden modificar datos operativos */
 const GESTORES = ['admin', 'operador'];
-/* Recibir y liberar salidas en el almacén */
-const ROLES_ALMACEN = [...GESTORES];
+/* Recibir, liberar salidas y devolver a la tienda: gestores y el
+   almacenero (que solo llega a esas rutas: lista blanca en requireAuth) */
+const ROLES_ALMACEN = [...GESTORES, 'almacenero'];
 
 /* "Cambio" y "Recojo" no son estados de progreso de la orden, son
    condiciones especiales aparte (ver condicion_especial) */
@@ -331,6 +332,15 @@ function filtroAsignacion(usuario, request) {
   if (!usuario.id_motorizado) return { sql: 'AND 1 = 0' };
   request.input('scopeMoto', sql.Int, usuario.id_motorizado);
   return { sql: `AND (o.id_motorizado = @scopeMoto OR o.id_motorizado IS NULL) AND ${SQL_ASIGNABLE}` };
+}
+
+/* Quién sube una foto a la orden: los de siempre (puedeTocarOrden) y el
+   almacenero, pero él SOLO las de devolución (la que saca al recibir el
+   paquete y la de la entrega a la tienda). puedeTocarOrden no lo incluye
+   a propósito: con eso podría escribir cualquier cosa de la orden. */
+async function puedeSubirFoto(usuario, ordenId, tipo, pool) {
+  if (usuario.rol === 'almacenero') return TIPOS_FOTO_DEVOLUCION.includes(tipo);
+  return puedeTocarOrden(usuario, ordenId, pool);
 }
 
 /* Verifica que un motorizado solo toque órdenes suyas */
@@ -2053,7 +2063,7 @@ router.post('/liberar-dia', requireRol(...ROLES_ALMACEN), async (req, res) => {
   }
 });
 
-/* ── PATCH /api/ordenes/:id/devolver-tienda — gestores ───────
+/* ── PATCH /api/ordenes/:id/devolver-tienda — gestores y almacenero ──
    Cierra el ciclo de Cancelado/condición especial: el producto que
    estaba "en almacén" ya se le devolvió físicamente a la tienda.
    Estado final 'devolucion' (la Caja Tienda le cobra el delivery),
@@ -2061,7 +2071,7 @@ router.post('/liberar-dia', requireRol(...ROLES_ALMACEN), async (req, res) => {
    (ej. un cambio entregado que trae de vuelta el producto viejo) y
    pasarlos a 'devolucion' le quitaría lo retenido de la entrega.
    Si el almacén todavía no lo recibió ("por_recibir"), no se puede. */
-router.patch('/:id/devolver-tienda', requireRol(...GESTORES), soloAdminSiAnulada, async (req, res) => {
+router.patch('/:id/devolver-tienda', requireRol(...ROLES_ALMACEN), soloAdminSiAnulada, async (req, res) => {
   try {
     const pool = await getPool();
     const ordenId = req.params.id;
@@ -2214,7 +2224,7 @@ router.patch('/:id/sin-ingreso', requireRol(...GESTORES), soloAdminSiAnulada, as
 router.post('/:id/evidencia/presigned', async (req, res) => {
   try {
     const pool = await getPool();
-    if (!(await puedeTocarOrden(req.usuario, req.params.id, pool))) {
+    if (!(await puedeSubirFoto(req.usuario, req.params.id, req.body.tipo, pool))) {
       return res.status(403).json({ error: 'No puedes subir evidencia para esta orden' });
     }
 
@@ -2379,8 +2389,8 @@ async function rechazoPorTipoFoto(pool, usuario, ordenId, tipo) {
   let tope = null;
   let mensaje = '';
   if (TIPOS_FOTO_DEVOLUCION.includes(tipo)) {
-    if (!GESTORES.includes(usuario.rol)) {
-      return { status: 403, error: 'Solo un administrador u operador puede subir fotos de devolución' };
+    if (!ROLES_ALMACEN.includes(usuario.rol)) {
+      return { status: 403, error: 'Solo un administrador, operador o almacenero puede subir fotos de devolución' };
     }
     if (tipo !== TIPO_FOTO_DEVOLUCION) return null;
     tope = MAX_FOTOS_DEVOLUCION;
@@ -2428,7 +2438,7 @@ async function registrarFoto(pool, ordenId, tipo, url, idSubida) {
 router.post('/:id/foto/registrar', async (req, res) => {
   try {
     const pool = await getPool();
-    if (!(await puedeTocarOrden(req.usuario, req.params.id, pool))) {
+    if (!(await puedeSubirFoto(req.usuario, req.params.id, req.body && req.body.tipo, pool))) {
       return res.status(403).json({ error: 'No puedes agregar fotos a esta orden' });
     }
 
@@ -2480,7 +2490,7 @@ router.post('/:id/foto/local',
   async (req, res) => {
     try {
       const pool = await getPool();
-      if (!(await puedeTocarOrden(req.usuario, req.params.id, pool))) {
+      if (!(await puedeSubirFoto(req.usuario, req.params.id, req.query.tipo, pool))) {
         return res.status(403).json({ error: 'No puedes agregar fotos a esta orden' });
       }
       if (r2Habilitado()) {

@@ -13,6 +13,8 @@ function showPage(id) {
     var _tienda = ['clientes','evidencias','usuarios'];
 
     if (rol === 'motorizado' && !_moto.includes(id))   id = 'motorizados';
+    /* Almacenero: solo Almacén (el servidor le da 403 en todo lo demás) */
+    if (rol === 'almacenero') id = 'almacen';
     if (rol === 'tienda'     && !_tienda.includes(id)) id = 'clientes';
     /* Usuarios: el admin gestiona; motorizado y tienda solo ven el suyo
        (para cambiar su contraseña) */
@@ -23,7 +25,7 @@ function showPage(id) {
        (este, solo su propio detalle: lo frena el servidor) */
     if (id === 'gestion-motos' && rol !== 'admin' && rol !== 'operador' && rol !== 'motorizado') id = 'pedidos';
     /* Almacén: solo gestores (el servidor le da 403 al resto) */
-    if (id === 'almacen' && rol !== 'admin' && rol !== 'operador') id = 'pedidos';
+    if (id === 'almacen' && rol !== 'admin' && rol !== 'operador' && rol !== 'almacenero') id = 'pedidos';
   }
 
   document.querySelectorAll('.nav-item').forEach(function(n) {
@@ -118,6 +120,7 @@ document.addEventListener('DOMContentLoaded', function() {
   var sesion = _obtenerSesion();
   var paginaInicial = sesion && sesion.rol === 'motorizado' ? 'motorizados'
                    : sesion && sesion.rol === 'tienda'     ? 'clientes'
+                   : sesion && sesion.rol === 'almacenero' ? 'almacen'
                    : 'pedidos';
 
   fetch('pages/' + paginaInicial + '.html')
@@ -130,6 +133,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
       if (paginaInicial === 'motorizados') initMotorizados();
       else if (paginaInicial === 'clientes') initClientes();
+      else if (paginaInicial === 'almacen') initAlmacen();
       else initPedidos();
     })
     .catch(function(err) {
@@ -145,7 +149,8 @@ document.addEventListener('DOMContentLoaded', function() {
 function _aplicarNombrePanel() {
   var sesion = _obtenerSesion();
   var rol = sesion && sesion.rol;
-  var sufijo = rol === 'motorizado' ? 'Motorizado' : rol === 'tienda' ? 'Tienda' : 'Admin';
+  var sufijo = rol === 'motorizado' ? 'Motorizado' : rol === 'tienda' ? 'Tienda'
+             : rol === 'almacenero' ? 'Almacén' : 'Admin';
   var el = document.getElementById('logo-name');
   if (el) el.innerHTML = 'VeloxCourier<wbr>' + sufijo;
   document.title = 'Velox Courier - ' + sufijo;
@@ -164,10 +169,19 @@ function _aplicarPermisosPorRol() {
   var sesion = _obtenerSesion();
   if (!sesion) return;
 
-  /* Almacén: solo admin y operador */
-  if (sesion.rol !== 'admin' && sesion.rol !== 'operador') {
+  /* Almacén: admin, operador y almacenero */
+  if (sesion.rol !== 'admin' && sesion.rol !== 'operador' && sesion.rol !== 'almacenero') {
     var navAlm = document.getElementById('nav-almacen');
     if (navAlm) navAlm.style.display = 'none';
+  }
+
+  /* Almacenero: en el menú, solo Almacén (cambia su contraseña con el 🔑
+     del pie del menú) */
+  if (sesion.rol === 'almacenero') {
+    document.querySelectorAll('.nav-item').forEach(function(n) {
+      if (n.id !== 'nav-almacen') n.style.display = 'none';
+    });
+    return;
   }
 
   /* Gestión / Motorizado: admin, operador y el motorizado (lo suyo) */

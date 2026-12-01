@@ -12,13 +12,38 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 1 de diciembre de 2026.
 
+- **Libro ALMACÉN, parte 3: columna "Sin ingreso" en Pendiente devolución (1/12, commit en local,
+  SIN push; solo frontend, usa la ruta de la parte 2).** `pages/pendiente-devolucion.html`,
+  `js/pendiente-devolucion.js`, `js/pedidos.js`, `css/components.css`.
+  - Columna "Sin ingreso" al lado de "Devuelto": `_filaOrdenPedido(o, { sinIngreso: true })` agrega
+    la celda (`_celdaSinIngreso`); "Todos los pedidos" sigue con sus 15 columnas. Botón **amarillo**
+    "Confirmar" (`.btn-sin-ingreso`, los tonos ámbar de `base.css`) solo en reprogramado, no
+    entregado y ausente sin devolver, con moto y sin condición especial (`_sinIngPermitido`, el
+    servidor lo vuelve a revisar); en los demás "—" (cancelado y condiciones con el aviso "tiene que
+    volver a la tienda").
+  - Ventana del sistema (`abrirSinIngreso`, el mismo patrón que la de Autoasignar): "#código ·
+    cliente", "El paquete se queda con X" (en un ausente, además "Se crea la orden de reintento, ya
+    asignada a X"), "Estás aprobando un pedido sin ingreso a almacén. ¿Confirmás?" y **Fecha de
+    reparto** (mañana por defecto, de hoy a hoy + 7, `_SIN_INGRESO_DIAS_ADELANTE`). Cancelar azul y
+    con el foco (Enter cancela); Esc, tocar afuera y atrás del celular cierran sin hacer nada.
+    Confirmar → `PATCH /ordenes/:id/sin-ingreso`; mientras corre, todo desactivado ("Guardando…") y
+    Esc / afuera sin efecto (doble toque = un solo PATCH). Error → en rojo dentro de la ventana, que
+    queda abierta; 409 o "ya no está pendiente" → cierra, avisa y repinta. Bien → aviso "#C-x: queda
+    con X para el dd/mm (sin ingreso a almacén)" y la orden sale de la lista.
+  - **Probado el 1/12** (3001, a 375 px y en PC; 5 órdenes "TST ALM *" creadas por la API: reprogramado,
+    no entregado, ausente, cancelado y cambio entregado): botón amarillo en las 3 que corresponden y
+    "—" en las otras 2; Enter, Esc (tecla real), tocar afuera y "atrás" cierran sin cambiar nada; tocar
+    adentro no cierra; doble toque en Confirmar = 1 PATCH, la reprogramada queda en proceso con el mismo
+    moto para mañana y sale de la lista; ausente con fecha fuera de rango → el error del servidor en la
+    ventana, con el 04/12 → copia C-1321 con el mismo moto ese día y la original traspasada; en la base,
+    los movimientos `sin_ingreso` con quién. "Todos los pedidos" sin la columna; sin errores en consola.
+
 - **Libro ALMACÉN, partes 1 y 2: migración + servidor (1/12, commit en local, SIN push). CON
   MIGRACIÓN `velox_agregar_almacen.sql` (aplicada en local el 1/12, dio OK; en esta PC:
   `D:\courier-veloxelox_agregar_almacen.sql`, gitignored). En producción va ANTES del `git
   pull`, con `sa` y `sqlcmd -I -f 65001` (sin `-f 65001` los acentos del resumen salen rotos): sin
   las columnas, crear / asignar / cerrar / devolver órdenes da 500. Toca el servidor: `pm2
-  restart velox`.** Faltan la parte 3 (Pendiente devolución: columna "Sin ingreso") y la 4 (página
-  Almacén). `server/almacen.js` (nuevo), `server/routes/almacen.js` (nuevo), `server/routes/ordenes.js`,
+  restart velox`.** La parte 3 (columna "Sin ingreso") está arriba; falta la 4 (página Almacén). `server/almacen.js` (nuevo), `server/routes/almacen.js` (nuevo), `server/routes/ordenes.js`,
   `server/routes/reasignaciones.js`, `server/routes/motorizados.js`, `server/server.js`.
   - **Migración:** en `ordenes`, `custodia` (`almacen` / `moto` / `cliente` / `tienda` /
     `traspasada` / `sin_paquete` / `anulada`, con CHECK), `custodia_motivo` (sin_asignar, asignado,

@@ -172,7 +172,11 @@ function _iconoEvidenciaPendiente(o) {
 /* Arma la fila <tr> de una orden — la usa la tabla de "Todos los
    pedidos" (renderPedidos) y la de "Pendiente devolución"
    (js/pendiente-devolucion.js), para no repetir este HTML en dos lados */
-function _filaOrdenPedido(o) {
+/* opciones.sinIngreso: agrega la columna "Sin ingreso" al lado de
+   "Devuelto" (solo la tabla de Pendiente devolución, ver
+   _celdaSinIngreso en js/pendiente-devolucion.js) */
+function _filaOrdenPedido(o, opciones) {
+  var conSinIngreso = !!(opciones && opciones.sinIngreso) && typeof _celdaSinIngreso === 'function';
   var especial = o.producto_especial
     ? '<span title="Producto especial" style="color:var(--color-amber);margin-left:4px"><i class="ti ti-package-import"></i></span>'
     : '';
@@ -214,6 +218,7 @@ function _filaOrdenPedido(o) {
     '<td>' + _badgeEstado(o.estado) + '</td>' +
     '<td>' + _badgeCondicionEspecial(o.condicionEspecial) + '</td>' +
     '<td>' + _celdaDevuelto(o) + '</td>' +
+    (conSinIngreso ? '<td>' + _celdaSinIngreso(o) + '</td>' : '') +
     '<td>' + _badgeSubEstado(o) + '</td>' +
     '<td>' + (o.hora_asignacion || '—') + '</td>' +
     '<td>' + deliveryHTML + '</td>' +

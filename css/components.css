@@ -76,6 +76,18 @@
   background: var(--color-amber-bg);
 }
 
+/* "Sin ingreso" de Pendiente devolución (amarillo, como pidió el
+   usuario): aprueba que el paquete se quede con el motorizado */
+.btn-sin-ingreso {
+  background: var(--color-amber-icon);
+  color: var(--color-amber-text);
+  border-color: var(--color-amber);
+}
+
+.btn-sin-ingreso:hover {
+  background: var(--color-amber-bg);
+}
+
 /* Confirmación al terminar la ráfaga: tienda + órdenes, se cierra sola */
 .rafaga-fin-overlay {
   position: fixed;

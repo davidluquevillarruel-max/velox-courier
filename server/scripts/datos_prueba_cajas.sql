@@ -18,6 +18,9 @@
    Para correrlo:
      sqlcmd -S DESKTOP-E9N76IK -U sa -I -f 65001 -i server\scripts\datos_prueba_cajas.sql
 
+   Después, la custodia del libro ALMACÉN (la regla vive en el servidor):
+     cd server && node scripts/sincronizar-custodia.js --aplicar
+
    Para sacarlo: borrar_datos_prueba_cajas.sql
 
    Todas las órdenes: delivery 10, pago al moto 6.
@@ -122,3 +125,6 @@ VALUES (@moto, '2026-10-02', 1, 6.00, 100.00, 0, 1, '2026-10-05', @ahora),
 
 COMMIT;
 PRINT 'Datos de prueba creados.';
+/* Libro ALMACÉN: un INSERT por SQL no registra la custodia (eso lo hace
+   el servidor). La regla está en un solo lugar, server/almacen.js: */
+PRINT 'Falta registrarles la custodia: desde server/, node scripts/sincronizar-custodia.js --aplicar';

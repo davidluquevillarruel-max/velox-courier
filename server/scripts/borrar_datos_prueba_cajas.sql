@@ -23,6 +23,12 @@ DECLARE @tienda INT = (SELECT id FROM tiendas WHERE nombre = N'PRUEBA CAJA');
 DECLARE @moto INT = (SELECT id FROM motorizados WHERE nombre = N'PRUEBA CAJA');
 
 DELETE f FROM ordenes_fotos f JOIN ordenes o ON o.id = f.id_orden WHERE o.codigo LIKE N'PRB-%';
+/* Historial del libro ALMACÉN (si no, la FK frena los DELETE de las
+   órdenes y del motorizado). IF: por si se corre en una base sin almacén. */
+IF OBJECT_ID('dbo.almacen_movimientos', 'U') IS NOT NULL
+  DELETE mv FROM almacen_movimientos mv
+  WHERE mv.id_orden IN (SELECT id FROM ordenes WHERE codigo LIKE N'PRB-%')
+     OR mv.id_motorizado = @moto;
 DELETE FROM ordenes WHERE codigo LIKE N'PRB-%';
 
 DELETE FROM caja_pagos_tiendas WHERE id_tienda = @tienda;

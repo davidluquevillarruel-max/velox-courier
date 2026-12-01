@@ -21,11 +21,20 @@
    · monto_producto = cobrado − (delivery + adicional), mínimo 0
      (_recalcularValorProductoUpdate en js/motorizados.js)
    · delivery_total / pago_moto_total son columnas calculadas
+
+   Almacén: cada orden registra su custodia con sincronizarCustodia
+   (la misma regla que las rutas), en la misma transacción: una sin
+   motorizado entra al almacén ("sin_asignar"), una con moto sale con
+   él, una entregada queda en "cliente". Si algo falla no queda nada.
+   No hace falta volver a correr velox_agregar_almacen.sql.
    ============================================================ */
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const { getPool, sql } = require('../db');
 const { leerPrimeraHoja, fechaDeSerieExcel } = require('./leer-xlsx');
+/* Libro ALMACÉN: cada orden importada registra su custodia como
+   cualquier orden nueva, en la misma transacción (server/almacen.js) */
+const { sincronizarCustodia } = require('../almacen');
 
 /* Distritos que se pueden crear si faltan: la tarifa no se puede
    adivinar, así que un distrito que falte y no esté acá frena todo */
@@ -387,9 +396,10 @@ async function importar(pool, filas, cat, faltan, fechaAsignacion, forzar) {
       cat.distritos.set(normalizar(nombre), [d]); creados.distritos.push(`${nombre} (id ${d.id})`);
     }
 
-    /* Mismo cálculo de código que insertarConCodigoNuevo (MAX + 1) */
+    /* Mismo cálculo de código que insertarConCodigoNuevo (MAX + 1; con
+       la tabla vacía, C-1, como el resto del sistema desde el 7/11) */
     const cod = await new sql.Request(tx).query(`
-      SELECT ISNULL(MAX(CAST(SUBSTRING(codigo,3,LEN(codigo)) AS INT)),1000) AS ultimo
+      SELECT ISNULL(MAX(CAST(SUBSTRING(codigo,3,LEN(codigo)) AS INT)),0) AS ultimo
       FROM ordenes WHERE codigo LIKE 'C-%'
     `);
     let siguiente = cod.recordset[0].ultimo + 1;
@@ -397,7 +407,8 @@ async function importar(pool, filas, cat, faltan, fechaAsignacion, forzar) {
     let insertadas = 0;
     for (const r of filas) {
       try {
-        await insertarOrden(tx, `C-${siguiente++}`, armarOrden(r, cat, fechaAsignacion));
+        const id = await insertarOrden(tx, `C-${siguiente++}`, armarOrden(r, cat, fechaAsignacion));
+        await sincronizarCustodia(tx, [id], { nota: 'Importada del Excel' });
         insertadas++;
       } catch (err) {
         throw new Error(`Fila ${r.filaExcel} del Excel: ${err.message}`);

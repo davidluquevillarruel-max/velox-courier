@@ -12,6 +12,49 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 1 de diciembre de 2026.
 
+- **Almacén: el importador de Excel y los scripts registran la custodia + "Hora asig." como HH:mm
+  (1/12, commits en local, SIN push; sin migración). Toca el servidor: hay que reiniciarlo.**
+  `server/scripts/importar-ordenes-excel.js`, `server/scripts/sincronizar-custodia.js` (nuevo),
+  `server/scripts/datos_prueba_cajas.sql`, `server/scripts/borrar_datos_prueba_cajas.sql`,
+  `server/routes/ordenes.js`, `js/ordenes-pendientes.js`.
+  - **Importador:** cada orden llama a `sincronizarCustodia(tx, [id], { nota: 'Importada del Excel' })`
+    dentro de SU transacción (si una fila falla, no queda ni la orden ni su custodia). La custodia sale
+    de la misma regla que las rutas: el Excel solo trae ENTREGADO / REPROGRAMADOS / CANCELADO, así que
+    entregada → `cliente` (sin movimiento), reprogramada / cancelada con moto → `moto` y sin moto →
+    `almacen` (movimiento "entrada", con su `id_paquete`). Una orden sin asignar entraría como
+    `almacen / sin_asignar`, pero hoy el Excel no la trae. **Ya no hace falta correr la migración
+    después de importar.** De paso, el código arranca en MAX + 1 con base 0 (C-1 con la tabla vacía),
+    como `insertarConCodigoNuevo`: se fue el pendiente "arranca en 1000".
+  - **Revisión de todo lo que escribe en `ordenes`:** las 18 escrituras de `routes/ordenes.js` y la de
+    `reasignaciones.js`: las que mueven el paquete (estado, motorizado, `devuelto`, `devuelto_tienda`,
+    condición especial, altas) pasan por `sincronizarCustodia`; las otras (contacto, observaciones,
+    `/completo`, `/completar-datos`, medio de pago, `datos_pendientes`) no cambian dónde está.
+    `limpiar_ordenes_y_caja.sql` ya alcanza a `almacen_movimientos` (saca las FK del esquema).
+    `limpiar_ordenes.sql` sigue OBSOLETO. Los `.sql` viejos de carga (`insertar_julio*`,
+    `velox_datos_v3.sql`) no registran custodia: si se volvieran a usar, después
+    `sincronizar-custodia.js --aplicar`.
+  - **`scripts/sincronizar-custodia.js` (nuevo):** lista las órdenes sin custodia (o sin `id_paquete`);
+    con `--aplicar` se la registra con `sincronizarCustodia` (la MISMA regla, no una copia en SQL),
+    todas en una transacción, nota "Registrada por sincronizar-custodia.js". Para lo que entra por SQL
+    directo: `datos_prueba_cajas.sql` ahora lo pide al final.
+  - **`borrar_datos_prueba_cajas.sql`** se había roto con el almacén (la FK de `almacen_movimientos`
+    frenaba los DELETE de las órdenes PRB y del moto): ahora borra antes ese historial.
+  - **"Hora asig."** (Todos los pedidos y Pendiente devolución, la misma fila `_filaOrdenPedido`)
+    mostraba "1970-01-01T16:56:00.000": `hora_asignacion` es TIME y `mssql` la manda como fecha.
+    `SELECT_ORDEN` ahora la devuelve como `'HH:mm'` (`CONVERT(varchar(5), …, 108)`). Es la ÚNICA
+    columna TIME de la base; las DATETIME2 que se muestran ya salían con `CONVERT` o se formatean en
+    el navegador. Ojo: pese al nombre es la hora de CREACIÓN (ver D-018).
+  - **Probado el 1/12** (base local; datos borrados): importar un Excel con una fila de estado inválido →
+    se deshizo todo (333 órdenes y 72 movimientos, igual que antes); el bueno (4 órdenes) → entregada en
+    cliente, reprogramada y cancelada con el moto, reprogramada sin moto en almacén, cada una con su
+    paquete, sin crear tiendas ni motos, y `sincronizar-custodia.js` sin nada pendiente. 2 órdenes
+    insertadas por SQL → el script las lista y con `--aplicar` quedan en almacén / sin_asignar (con su
+    movimiento) y en cliente. `borrar_datos_prueba_cajas.sql` con ROLLBACK al final: borra las 18 PRB
+    y el moto sin chocar con la FK (no se corrió de verdad: cambiaría los ids de PRUEBA CAJA). Horas: las
+    38 órdenes con hora llegan como HH:mm y ninguna de 15 rutas trae "1970"; a 375 px, C-1276 en
+    Pendiente devolución dice 11:07 (antes "1970-01-01T11:07:00.000") y Todos los pedidos ("Ver
+    todos", 333 filas) y la ventana "Pendiente" también. Siguen 56, 40, 32, 50 y 47.
+
 - **Libro ALMACÉN, parte 4: página "Almacén" (1/12, commit en local, SIN push; frontend + un
   arreglo chico en `server/almacen.js`: hay que reiniciar el servidor).** `pages/almacen.html` y
   `js/almacen.js` (nuevos), `index.html`, `js/navigation.js`, `css/components.css`, `server/almacen.js`.
@@ -91,8 +134,9 @@ Velox Courier — internal management system for a courier/delivery company in L
     quedarían "editadas hoy") dentro de la transacción. Al final imprime 4 resúmenes (paquetes por
     custodia, órdenes por custodia y motivo, paquetes por moto, movimientos). Una segunda corrida no
     hace nada. Local: 25 paquetes en almacén (23 sin asignar + C-1095 y C-1240, ausentes sin
-    reintento), 47 con motos, 3 traspasadas, 72 movimientos. **Correrla otra vez también carga las
-    órdenes que hayan quedado sin custodia** (ej. después del importador de Excel, que no la llena).
+    reintento), 47 con motos, 3 traspasadas, 72 movimientos. El importador de Excel ya registra la
+    custodia solo (1/12, ver arriba); para órdenes cargadas por SQL directo, `node
+    scripts/sincronizar-custodia.js --aplicar`.
   - **Un paquete, no una orden:** el reintento de un ausente hereda el `id_paquete` de la original y
     la original pasa a `traspasada` (se le sigue cobrando, pero ya no es paquete). La página cuenta
     `id_paquete` distintos.
@@ -1774,11 +1818,6 @@ Velox Courier — internal management system for a courier/delivery company in L
   `ifVersion` se compara (el último que guarda pisa). Decidido no arreglarlo por ahora (14/11);
   detalle y arreglo en la nota de arriba.
 - **El cuadre de las cajas** se revisa con `node scripts/verificar-cuadre-cajas.js` (desde `server/`).
-- **Importador de Excel y almacén:** `importar-ordenes-excel.js` no llena la custodia: después de
-  importar, volver a correr `velox_agregar_almacen.sql` (carga solo las órdenes sin custodia).
-- **Importador de Excel:** `server/scripts/importar-ordenes-excel.js` todavía arranca en 1000. Con la
-  base vacía, sus órdenes saldrían desde C-1001, y las siguientes seguirían desde ahí. Cambiarlo antes
-  de importar.
 - **Fotos huérfanas en R2:** la limpieza del 7/11 borró las filas, no los archivos del bucket.
 - **Evidencias todavía calcula plata en el navegador con la regla vieja** (`js/charts.js`,
   `_EC_EV = entregado / ausente`): "Ingreso delivery", "Saldo por cobrar", "Pago a motorizados" y el

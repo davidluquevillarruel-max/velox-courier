@@ -10,7 +10,32 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 30 de noviembre de 2026.
+Última actualización: 1 de diciembre de 2026.
+
+- **"Autoasignar todos" al final de Asignación y con confirmación (1/12, commit en local, SIN push;
+  solo frontend, sin servidor ni migración: basta recargar la app).** `pages/asignacion.html`,
+  `js/asignacion.js`.
+  - **Dónde:** salió de al lado del título y quedó en un pie al final de la página
+    (`#bloque-autoasignar`, después de las dos listas, también en el celular), como botón secundario
+    (`btn` con borde, ya no `btn-primary`) y con una línea que explica qué hace. El motorizado sigue
+    sin verlo (`initAsignacion` esconde el bloque entero).
+  - **Confirmación** (`abrirConfirmarAutoasignar`, ventana propia del sistema, no `confirm()`):
+    "Estás por autoasignar N pedidos sin asignar. ¿Estás conforme?". N = los mismos que toma
+    `autoAsignar()` (sin motorizado y sin datos por completar). "Cancelar" es el azul y queda con el
+    foco (Enter cancela); Cancelar, Esc, tocar afuera o el botón atrás del celular (entrada propia en
+    el historial, como el visor) cierran sin hacer nada; solo "Confirmar" llama a `autoAsignar()`,
+    que **no cambió**. Mientras corre, los dos botones se desactivan ("Asignando…") y Esc / afuera no
+    cierran: un doble toque manda una sola vez. N = 0: no abre la ventana y avisa "No hay pedidos sin
+    asignar" (o, si solo quedan con datos por completar, que esos se asignan a mano). Sin motorizados
+    activos, el aviso de siempre.
+  - **Probado el 1/12** (3001; 3 órdenes de prueba TST-AA-* copiadas de PRB-01 y usuarios de prueba,
+    borrados; las 23 sin asignar de local tienen datos por completar y no se tocaron): a 375 px el
+    botón queda debajo de las dos listas y con borde; la ventana dice "3 pedidos"; Esc (tecla real),
+    tocar afuera, Cancelar y "atrás" cierran sin asignar (siguen 3), tocar dentro de la ventana no la
+    cierra; Confirmar con doble toque → 3 PATCH `/asignar` (una sola corrida), botón "Asignando…"
+    desactivado y Esc sin efecto mientras corre; las 3 quedaron en ANDRE, AMIEL y ALEX. N = 0 en los
+    dos casos, con su aviso y sin ventana. En PC: el botón abajo a la derecha, "Cancelar" con el foco
+    y Enter cancela. El moto no ve el bloque.
 
 - **Reporte en imagen del motorizado con la columna "Tu pago" (30/11, commit en local, SIN push; sin
   migración). Toca el servidor: hay que reiniciarlo.** `server/routes/caja.js`, `js/reporte-moto.js`,

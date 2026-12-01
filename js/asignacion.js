@@ -101,7 +101,7 @@ window.initAsignacion = async function() {
       if (_comboMotoAsig && mio) _comboMotoAsig.setValor(mio.nombre);
       sel.disabled = true; /* no puede cambiar a otro motorizado */
     }
-    var btnAuto = document.getElementById('btn-autoasignar');
+    var btnAuto = document.getElementById('bloque-autoasignar');
     if (btnAuto) btnAuto.style.display = 'none';
     /* El motorizado que se autoasigna siempre reparte hoy (lo decide
        el servidor): no elige fecha */
@@ -519,6 +519,110 @@ window.desasignarOrden = async function(ordenId) {
    por zona entre motorizados activos.
    Hace un PATCH por cada orden contra la BD.
 ════════════════════════════════════════════ */
+/* ── Confirmación antes de autoasignar (1/12) ──
+   El botón está al final de la página y, al tocarlo, esta ventana dice
+   cuántos pedidos se van a asignar. Solo "Confirmar" llama a
+   autoAsignar() (que no cambió). Cancelar, Esc, tocar afuera o el botón
+   atrás del celular cierran sin hacer nada. "Cancelar" es el destacado
+   y el que queda con el foco. */
+var _confAutoEl = null;
+var _confAutoHistorial = false;   /* se agregó una entrada para el botón atrás */
+var _confAutoEjecutando = false;
+
+function _cerrarConfirmarAutoasignar(porAtras) {
+  if (!_confAutoEl) return;
+  _confAutoEl.remove();
+  _confAutoEl = null;
+  document.removeEventListener('keydown', _teclaConfirmarAutoasignar, true);
+  if (_confAutoHistorial) {
+    _confAutoHistorial = false;
+    if (!porAtras) history.back();          /* saca la entrada que agregamos */
+  }
+  var btn = document.getElementById('btn-autoasignar');
+  if (btn) btn.focus();
+}
+
+function _teclaConfirmarAutoasignar(e) {
+  if (e.key === 'Escape' && _confAutoEl) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!_confAutoEjecutando) _cerrarConfirmarAutoasignar(false);
+  }
+}
+
+window.addEventListener('popstate', function() {
+  if (_confAutoEl) {
+    _confAutoHistorial = false;
+    if (!_confAutoEjecutando) _cerrarConfirmarAutoasignar(true);
+  }
+});
+
+window.abrirConfirmarAutoasignar = function() {
+  if (_confAutoEl) return;
+  var sinAsignar = _getOrdenesPendientes();
+  /* Lo mismo que toma autoAsignar(): las completas (las que tienen datos
+     por completar no tienen distrito y se asignan a mano) */
+  var n = sinAsignar.filter(function(o) { return !o.datos_pendientes; }).length;
+  if (n === 0) {
+    if (typeof showNotif === 'function') {
+      showNotif(sinAsignar.length
+        ? 'No hay pedidos sin asignar para autoasignar: los que tienen datos por completar se asignan a mano'
+        : 'No hay pedidos sin asignar');
+    }
+    return;
+  }
+  if (!MOTORIZADOS_ASIG.some(function(m) { return m.activo; })) {
+    if (typeof showNotif === 'function') showNotif('No hay motorizados activos');
+    return;
+  }
+
+  var el = document.createElement('div');
+  el.id = 'confirmar-autoasignar';
+  el.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.40);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px';
+  el.innerHTML =
+    '<div role="alertdialog" aria-modal="true" aria-labelledby="conf-auto-titulo" aria-describedby="conf-auto-texto" ' +
+         'style="background:var(--color-bg-primary);border-radius:var(--radius-lg);padding:24px;width:420px;max-width:100%;box-shadow:var(--shadow-lg)">' +
+      '<div id="conf-auto-titulo" style="font-size:16px;font-weight:600;margin-bottom:10px">' +
+        '<i class="ti ti-wand" aria-hidden="true"></i> Autoasignar pedidos</div>' +
+      '<div id="conf-auto-texto" style="font-size:14px;line-height:1.5;margin-bottom:20px">' +
+        'Estás por autoasignar <strong>' + n + ' pedido' + (n === 1 ? '' : 's') + ' sin asignar</strong>. ¿Estás conforme?</div>' +
+      '<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">' +
+        '<button type="button" class="btn" id="conf-auto-confirmar">Confirmar</button>' +
+        '<button type="button" class="btn btn-primary" id="conf-auto-cancelar">Cancelar</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(el);
+  _confAutoEl = el;
+  _confAutoEjecutando = false;
+
+  /* Tocar afuera (el fondo, no la tarjeta) = cancelar */
+  el.addEventListener('click', function(e) {
+    if (e.target === el && !_confAutoEjecutando) _cerrarConfirmarAutoasignar(false);
+  });
+  document.addEventListener('keydown', _teclaConfirmarAutoasignar, true);
+  /* Botón atrás del celular: una entrada propia en el historial (como el
+     visor de imágenes); navigation.js solo usa replaceState */
+  try { history.pushState({ confirmarAutoasignar: true }, ''); _confAutoHistorial = true; } catch (e) {}
+
+  var btnCancelar = document.getElementById('conf-auto-cancelar');
+  var btnConfirmar = document.getElementById('conf-auto-confirmar');
+  btnCancelar.onclick = function() { if (!_confAutoEjecutando) _cerrarConfirmarAutoasignar(false); };
+  btnConfirmar.onclick = async function() {
+    if (_confAutoEjecutando) return;            /* doble toque */
+    _confAutoEjecutando = true;
+    btnConfirmar.disabled = true;
+    btnCancelar.disabled = true;
+    btnConfirmar.innerHTML = '<i class="ti ti-loader"></i> Asignando…';
+    try {
+      await autoAsignar();
+    } finally {
+      _confAutoEjecutando = false;
+      _cerrarConfirmarAutoasignar(false);
+    }
+  };
+  btnCancelar.focus();
+};
+
 window.autoAsignar = async function() {
   var activos    = MOTORIZADOS_ASIG.filter(function(m){ return m.activo; });
   /* Solo las completas: las que tienen datos por completar no tienen

@@ -8,10 +8,6 @@
     <div class="page-title">Asignación de órdenes</div>
     <div class="page-sub">Asigna pedidos pendientes a los motorizados del día</div>
   </div>
-  <!-- Botón Autoasignar (solo gestores, ver initAsignacion) -->
-  <button class="btn btn-primary" id="btn-autoasignar" onclick="autoAsignar()">
-    <i class="ti ti-wand"></i> Autoasignar todos
-  </button>
 </div>
 
 <!-- Selector de motorizado -->
@@ -83,6 +79,18 @@
     </div>
   </div>
 
+</div>
+
+<!-- Autoasignar (solo gestores, ver initAsignacion): al final de la
+     página y como botón secundario, lejos de los que se usan seguido,
+     para no tocarlo sin querer. Pide confirmación antes de asignar
+     (abrirConfirmarAutoasignar en js/asignacion.js). -->
+<div id="bloque-autoasignar" style="margin-top:24px;padding-top:16px;border-top:1px solid var(--color-border-tertiary);
+     display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap">
+  <span style="font-size:12px;color:var(--color-text-tertiary)">Reparte todos los pedidos sin asignar entre los motorizados activos, por zona</span>
+  <button class="btn" id="btn-autoasignar" onclick="abrirConfirmarAutoasignar()">
+    <i class="ti ti-wand"></i> Autoasignar todos
+  </button>
 </div>
 
 <!-- ══════════════════════════════════════════

@@ -181,6 +181,15 @@ router.delete('/:id/permanente', requireRol('admin'), async (req, res) => {
         error: `No se puede eliminar: este motorizado tiene ${checkReasig.recordset[0].total} pedido(s) de reasignación registrado(s). Usa la opción de desactivar en su lugar.`
       });
     }
+    /* Si tiene que traer un paquete al almacén ("por_recibir") */
+    const checkDevuelve = await pool.request()
+      .input('id', sql.Int, req.params.id)
+      .query(`SELECT COUNT(*) AS total FROM ordenes WHERE id_motorizado_devuelve = @id`);
+    if (checkDevuelve.recordset[0].total > 0) {
+      return res.status(400).json({
+        error: `No se puede eliminar: este motorizado tiene que devolver ${checkDevuelve.recordset[0].total} paquete(s) al almacén. Usa la opción de desactivar en su lugar.`
+      });
+    }
     /* Si tuvo paquetes, figura en el historial del almacén */
     const checkAlmacen = await pool.request()
       .input('id', sql.Int, req.params.id)

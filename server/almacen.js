@@ -27,6 +27,22 @@ const { ahoraLima } = require('./avisos');
 /* Días con los que un paquete pasa a "más de N días" en la página */
 const DIAS_ALERTA_ALMACEN = 3;
 
+/* ETAPAS (velox_agregar_almacen_etapas.sql, columna ordenes.almacen_etapa):
+     por_recibir · se tocó "Devuelto": almacén espera el paquete, que sigue
+                   con el moto que lo tiene que traer (id_motorizado_devuelve)
+     por_liberar · almacén lo recibió; sale a Asignación recién al liberarlo
+     NULL        · libre (lo de siempre)
+   La etapa va ENCIMA de la custodia: SQL_CUSTODIA_CALCULADA no la mira
+   (es la misma regla de la carga inicial) y sincronizarCustodia la aplica. */
+const ETAPA_POR_RECIBIR = 'por_recibir';
+const ETAPA_POR_LIBERAR = 'por_liberar';
+/* Órdenes NUEVAS: true = también pasan por "liberar salida" antes de
+   Asignación. Hoy no (decisión del usuario, 2/12): solo las reprogramadas. */
+const LIBERAR_ORDENES_NUEVAS = false;
+/* Días esperando la recepción con los que el paquete sale en ámbar
+   (en rojo si ya llegó su fecha de salida y no se recibió) */
+const DIAS_ESPERA_RECEPCION = 1;
+
 /* Custodias que están "en el libro" (las demás ya salieron) */
 const CUSTODIAS_ACTIVAS = ['almacen', 'moto'];
 
@@ -110,19 +126,23 @@ async function sincronizarCustodia(tx, ids, opciones = {}) {
     .map(Number).filter((n) => Number.isInteger(n) && n > 0);
   if (!lista.length) return;
   const { idUsuario = null, tipo = null, motivo = null, nota = null } = opciones;
+  const unicos = [...new Set(lista)];
 
-  await new sql.Request(tx)
-    .input('ahoraT', sql.VarChar(19),   ahoraLima())
-    .input('usr',    sql.Int,           idUsuario)
-    .input('tipo',   sql.NVarChar(16),  tipo)
-    .input('motivoF', sql.NVarChar(24), motivo)
-    .input('nota',   sql.NVarChar(200), nota)
-    .query(`
+  /* De a 500: un INSERT ... VALUES admite hasta 1000 filas */
+  for (let i = 0; i < unicos.length; i += 500) {
+    const tanda = unicos.slice(i, i + 500);
+    await new sql.Request(tx)
+      .input('ahoraT', sql.VarChar(19),   ahoraLima())
+      .input('usr',    sql.Int,           idUsuario)
+      .input('tipo',   sql.NVarChar(16),  tipo)
+      .input('motivoF', sql.NVarChar(24), motivo)
+      .input('nota',   sql.NVarChar(200), nota)
+      .query(`
       DECLARE @ahora DATETIME2(0) = CONVERT(datetime2(0), @ahoraT, 120);
       DECLARE @ids TABLE (id BIGINT PRIMARY KEY);
       /* Ids ya validados como enteros arriba (sin STRING_SPLIT: pide
          nivel de compatibilidad 130 y no sabemos el de producción) */
-      INSERT INTO @ids VALUES ${[...new Set(lista)].map((n) => '(' + n + ')').join(', ')};
+      INSERT INTO @ids VALUES ${tanda.map((n) => '(' + n + ')').join(', ')};
 
       /* Paquete de las órdenes nuevas */
       UPDATE o SET id_paquete = ISNULL(p.id_paquete, o.id)
@@ -135,7 +155,10 @@ async function sincronizarCustodia(tx, ids, opciones = {}) {
         de NVARCHAR(12), a NVARCHAR(12), motivo NVARCHAR(24),
         moto_antes INT, moto INT, desde DATETIME2(0));
       INSERT INTO @c
-      SELECT o.id, o.id_paquete, o.reprogramado_de, o.custodia, x.custodia,
+      SELECT o.id, o.id_paquete, o.reprogramado_de, o.custodia,
+             /* "Por recibir": físicamente lo sigue teniendo el moto */
+             CASE WHEN o.almacen_etapa = '${ETAPA_POR_RECIBIR}' AND x.custodia IN ('almacen', 'moto')
+                  THEN 'moto' ELSE x.custodia END,
              CASE
                /* El motivo forzado es del que tiene el paquete, no de una
                   original que acaba de quedar "traspasada" */
@@ -144,7 +167,9 @@ async function sincronizarCustodia(tx, ids, opciones = {}) {
                WHEN x.motivo = 'devuelto' AND o.custodia_motivo IN ('reprogramado', 'no_entregado') THEN o.custodia_motivo
                ELSE x.motivo END,
              (SELECT TOP 1 m.id_motorizado FROM almacen_movimientos m WHERE m.id_orden = o.id ORDER BY m.id DESC),
-             o.id_motorizado, o.custodia_desde
+             COALESCE(o.id_motorizado,
+                      CASE WHEN o.almacen_etapa = '${ETAPA_POR_RECIBIR}' THEN o.id_motorizado_devuelve END),
+             o.custodia_desde
       FROM ordenes o JOIN @ids i ON i.id = o.id
       CROSS APPLY (${SQL_CUSTODIA_CALCULADA}) x;
 
@@ -193,11 +218,22 @@ async function sincronizarCustodia(tx, ids, opciones = {}) {
               WHEN ISNULL(c.de, '') <> c.a
                 OR (c.a = 'moto' AND ISNULL(c.moto_antes, -1) <> ISNULL(c.moto, -1)) THEN @ahora
               ELSE c.desde END, '19000101');
+
+      /* Una orden que salió del libro (entregada, devuelta a la tienda,
+         anulada, traspasada) ya no tiene etapa de almacén */
+      UPDATE o SET almacen_etapa = NULL, almacen_etapa_desde = NULL, id_motorizado_devuelve = NULL
+      FROM ordenes o JOIN @c c ON c.id = o.id
+      WHERE o.almacen_etapa IS NOT NULL AND c.a NOT IN ('almacen', 'moto');
     `);
+  }
 }
 
 module.exports = {
   DIAS_ALERTA_ALMACEN,
+  ETAPA_POR_RECIBIR,
+  ETAPA_POR_LIBERAR,
+  LIBERAR_ORDENES_NUEVAS,
+  DIAS_ESPERA_RECEPCION,
   CUSTODIAS_ACTIVAS,
   SQL_CUSTODIA_CALCULADA,
   enTransaccion,

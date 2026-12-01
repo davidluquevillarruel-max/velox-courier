@@ -15,10 +15,13 @@ const express = require('express');
 const router  = express.Router();
 const { getPool, sql } = require('../db');
 const { requireAuth, requireRol } = require('../middleware/auth');
-const { DIAS_ALERTA_ALMACEN } = require('../almacen');
+const { DIAS_ALERTA_ALMACEN, DIAS_ESPERA_RECEPCION, ETAPA_POR_RECIBIR } = require('../almacen');
 const { ahoraLima } = require('../avisos');
 
-router.use(requireAuth, requireRol('admin', 'operador'));
+/* Recibir y liberar salidas en el almacén (la parte 4 suma al almacenero) */
+const ROLES_ALMACEN = ['admin', 'operador'];
+
+router.use(requireAuth, requireRol(...ROLES_ALMACEN));
 
 /* Fechas de Lima como texto: un DATETIME2 pasado por JS se correría a UTC */
 const SQL_FECHA_HORA = (col) => `CONVERT(varchar(16), ${col}, 120)`;
@@ -35,8 +38,20 @@ router.get('/', async (req, res) => {
                  DATEDIFF(day, CAST(o.custodia_desde AS date), @hoy) AS dias,
                  o.dest_nombre AS destinatario, d.nombre AS distrito,
                  t.id AS id_tienda, t.nombre AS tienda,
-                 CASE WHEN o.custodia = 'moto' THEN o.id_motorizado END AS id_motorizado,
+                 /* Con el moto: el asignado, o el que tiene que traerlo ("por_recibir") */
+                 CASE WHEN o.custodia = 'moto' THEN COALESCE(o.id_motorizado, o.id_motorizado_devuelve) END AS id_motorizado,
                  CASE WHEN o.custodia = 'moto' THEN m.nombre END AS motorizado,
+                 /* Etapa de almacén, desde cuándo y la fecha de la salida */
+                 o.almacen_etapa AS etapa,
+                 ${SQL_FECHA_HORA('o.almacen_etapa_desde')} AS etapa_desde,
+                 DATEDIFF(day, CAST(o.almacen_etapa_desde AS date), @hoy) AS dias_etapa,
+                 CASE WHEN o.estado = 'en-proceso' THEN CONVERT(varchar(10), o.fecha_reparto, 23) END AS fecha_salida,
+                 /* Alerta de "por recibir": roja si su salida ya llegó o pasó y
+                    no volvió; ámbar si espera más de DIAS_ESPERA_RECEPCION días */
+                 CASE WHEN o.almacen_etapa = '${ETAPA_POR_RECIBIR}' AND o.estado = 'en-proceso' AND o.fecha_reparto <= @hoy THEN 'atrasada'
+                      WHEN o.almacen_etapa = '${ETAPA_POR_RECIBIR}'
+                           AND DATEDIFF(day, CAST(o.almacen_etapa_desde AS date), @hoy) > ${DIAS_ESPERA_RECEPCION} THEN 'demora'
+                 END AS alerta,
                  /* El primer código del paquete (el de la orden original,
                     si esta es un reintento de ausente) */
                  CASE WHEN o.id_paquete <> o.id THEN (SELECT codigo FROM ordenes p WHERE p.id = o.id_paquete) END AS codigo_original,
@@ -44,17 +59,50 @@ router.get('/', async (req, res) => {
           FROM ordenes o
           JOIN tiendas t ON t.id = o.id_tienda
           LEFT JOIN distritos d ON d.id = o.id_distrito
-          LEFT JOIN motorizados m ON m.id = o.id_motorizado
+          LEFT JOIN motorizados m ON m.id = COALESCE(o.id_motorizado, o.id_motorizado_devuelve)
           WHERE o.custodia IN ('almacen', 'moto')
         ) x
         WHERE x.rn = 1
         ORDER BY CASE WHEN x.desde IS NULL THEN 1 ELSE 0 END, x.desde, x.id
       `);
     const paquetes = r.recordset.map(({ rn, ...p }) => p);
-    res.json({ dias_alerta: DIAS_ALERTA_ALMACEN, hoy: ahoraLima().slice(0, 10), paquetes });
+    res.json({ dias_alerta: DIAS_ALERTA_ALMACEN, dias_espera_recepcion: DIAS_ESPERA_RECEPCION,
+               hoy: ahoraLima().slice(0, 10), paquetes });
   } catch (err) {
     console.error('GET /almacen:', err.message);
     res.status(500).json({ error: 'Error al leer el almacén' });
+  }
+});
+
+/* ── GET /api/almacen/salidas?fecha=YYYY-MM-DD ───────────────
+   "Salieron con motorizado": cada vez que un paquete pasó del almacén a
+   un moto (asignarla, o que el moto se la asigne) ese día, con la hora,
+   el moto y quién lo hizo. Sin fecha, hoy. */
+router.get('/salidas', async (req, res) => {
+  try {
+    const hoy = ahoraLima().slice(0, 10);
+    const fecha = typeof req.query.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.fecha) ? req.query.fecha : hoy;
+    const pool = await getPool();
+    const r = await pool.request()
+      .input('f', sql.Date, fecha)
+      .query(`
+        SELECT mv.id, mv.id_paquete, o.codigo, ${SQL_FECHA_HORA('mv.creado_en')} AS creado_en,
+               mv.id_motorizado, m.nombre AS motorizado, ISNULL(u.nombre, mv.usuario_nombre) AS usuario,
+               mv.motivo, o.dest_nombre AS destinatario, d.nombre AS distrito, t.nombre AS tienda,
+               o.custodia AS custodia_actual
+        FROM almacen_movimientos mv
+        JOIN ordenes o ON o.id = mv.id_orden
+        JOIN tiendas t ON t.id = o.id_tienda
+        LEFT JOIN distritos d ON d.id = o.id_distrito
+        LEFT JOIN motorizados m ON m.id = mv.id_motorizado
+        LEFT JOIN usuarios u ON u.id = mv.id_usuario
+        WHERE mv.de = 'almacen' AND mv.a = 'moto'
+          AND mv.creado_en >= @f AND mv.creado_en < DATEADD(day, 1, CAST(@f AS datetime2))
+        ORDER BY m.nombre, mv.creado_en`);
+    res.json({ fecha, salidas: r.recordset });
+  } catch (err) {
+    console.error('GET /almacen/salidas:', err.message);
+    res.status(500).json({ error: 'Error al leer las salidas' });
   }
 });
 

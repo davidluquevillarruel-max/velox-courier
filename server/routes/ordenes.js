@@ -14,13 +14,16 @@ const { guardarFoto, rutaArchivo, existeFoto } = require('../almacenamiento-loca
 const { tipoAvisoDeOrden, registrarAvisoSiNace, registrarAvisoObservacion } = require('../avisos');
 /* Libro ALMACÉN: todo cambio de una orden que pueda moverla de manos
    va en una transacción junto con sincronizarCustodia (server/almacen.js) */
-const { enTransaccion, sincronizarCustodia } = require('../almacen');
+const { enTransaccion, sincronizarCustodia, ETAPA_POR_RECIBIR, ETAPA_POR_LIBERAR,
+        LIBERAR_ORDENES_NUEVAS } = require('../almacen');
 
 /* Todas las rutas de este archivo exigen sesión */
 router.use(requireAuth);
 
 /* Roles que pueden modificar datos operativos */
 const GESTORES = ['admin', 'operador'];
+/* Recibir y liberar salidas en el almacén */
+const ROLES_ALMACEN = [...GESTORES];
 
 /* "Cambio" y "Recojo" no son estados de progreso de la orden, son
    condiciones especiales aparte (ver condicion_especial) */
@@ -78,7 +81,9 @@ const tieneTiendaReal = f => !!f.tienda && f.tienda !== TIENDA_SIN_DEFINIR;
    SQL_ASIGNABLE espera los alias o (ordenes) y t (tiendas). */
 const SQL_TIENE_FOTO_PRODUCTO = `EXISTS (SELECT 1 FROM ordenes_fotos fp
   WHERE fp.id_orden = o.id AND fp.tipo = 'foto_producto' AND fp.url <> '')`;
-const SQL_ASIGNABLE = `(o.estado <> '${ESTADO_ANULADO}' AND (o.datos_pendientes = 0 OR (t.nombre <> '${TIENDA_SIN_DEFINIR}' AND ${SQL_TIENE_FOTO_PRODUCTO})))`;
+/* ... y que el almacén no la esté esperando ni reteniendo (etapa
+   por_recibir / por_liberar, ver server/almacen.js) */
+const SQL_ASIGNABLE = `(o.estado <> '${ESTADO_ANULADO}' AND o.almacen_etapa IS NULL AND (o.datos_pendientes = 0 OR (t.nombre <> '${TIENDA_SIN_DEFINIR}' AND ${SQL_TIENE_FOTO_PRODUCTO})))`;
 
 /* Una orden con datos pendientes no se cierra (entregado, ausente,
    cancelado, reprogramado, no entregado...): delivery, pago al moto y
@@ -189,6 +194,18 @@ function esDuplicado(err, nombreIndice) {
    rechaza al segundo. En ese caso se recalcula y se reintenta (con
    ráfagas de 40 fotos es más probable que pase).
    insertar(codigo) hace el INSERT y devuelve el id nuevo. */
+/* Órdenes nuevas sin moto: con LIBERAR_ORDENES_NUEVAS (server/almacen.js)
+   esperan que el almacén libere su salida antes de Asignación. Hoy está
+   apagado: van directo a Asignación. */
+async function etapaOrdenNueva(tx, id) {
+  if (!LIBERAR_ORDENES_NUEVAS) return;
+  await new sql.Request(tx)
+    .input('id', sql.BigInt, id)
+    .input('ahora', sql.VarChar(19), ahoraEnLima())
+    .query(`UPDATE ordenes SET almacen_etapa = '${ETAPA_POR_LIBERAR}', almacen_etapa_desde = CONVERT(datetime2(0), @ahora, 120)
+            WHERE id = @id AND id_motorizado IS NULL`);
+}
+
 async function insertarConCodigoNuevo(pool, insertar) {
   for (let intento = 1; ; intento++) {
     const codRes = await pool.request().query(`
@@ -373,7 +390,12 @@ const SELECT_ORDEN = `
     o.producto_especial, o.observaciones, o.reprogramado_de,
     /* Motivo del último intento fallido (vista del motorizado, ver
        velox_agregar_motivo_no_entrega.sql) */
-    o.motivo_no_entrega
+    o.motivo_no_entrega,
+    /* Libro ALMACÉN: etapa (por_recibir / por_liberar), día de reparto y
+       el moto que tiene que traer el paquete */
+    o.almacen_etapa,
+    CONVERT(varchar(10), o.fecha_reparto, 23) AS fecha_reparto,
+    (SELECT nombre FROM motorizados WHERE id = o.id_motorizado_devuelve) AS motorizado_devuelve
   FROM ordenes o
   JOIN tiendas    t   ON t.id   = o.id_tienda
   JOIN origenes   ori ON ori.id = o.id_origen
@@ -690,6 +712,7 @@ router.post('/', requireRol(...GESTORES), async (req, res) => {
           SELECT SCOPE_IDENTITY() AS id;
         `);
       const idNuevo = insertRes.recordset[0].id;
+      await etapaOrdenNueva(tx, idNuevo);
       /* Entra al almacén (o sale ya con el moto, si se creó asignada) */
       await sincronizarCustodia(tx, [idNuevo], { idUsuario: req.usuario.id });
       return idNuevo;
@@ -794,6 +817,7 @@ router.post('/rafaga', requireRol(...GESTORES), async (req, res) => {
             SELECT SCOPE_IDENTITY() AS id;
           `);
         const idNuevo = insertRes.recordset[0].id;
+        await etapaOrdenNueva(tx, idNuevo);
         await sincronizarCustodia(tx, [idNuevo], { idUsuario: req.usuario.id });
         return idNuevo;
       }));
@@ -1597,7 +1621,7 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
     const actualRes = await pool.request()
       .input('id', sql.BigInt, req.params.id)
       .query(`
-        SELECT o.id_tienda, o.id_motorizado, o.estado, o.pago_velox, o.datos_pendientes,
+        SELECT o.id_tienda, o.id_motorizado, o.estado, o.pago_velox, o.datos_pendientes, o.almacen_etapa,
                CONVERT(varchar, o.fecha, 23)            AS fecha,
                CONVERT(varchar, o.fecha_asignacion, 23) AS fecha_asignacion,
                CONVERT(varchar, o.fecha_reparto, 23)    AS fecha_reparto,
@@ -1609,6 +1633,14 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
       `);
     const actual = actualRes.recordset[0];
     if (!actual) return res.status(404).json({ error: 'Orden no encontrada' });
+
+    /* El almacén manda: lo que espera recibir o liberar no sale */
+    if (id_motorizado && actual.almacen_etapa === ETAPA_POR_RECIBIR) {
+      return res.status(400).json({ error: 'El almacén todavía no recibió este paquete: no se puede asignar.' });
+    }
+    if (id_motorizado && actual.almacen_etapa === ETAPA_POR_LIBERAR) {
+      return res.status(400).json({ error: 'El almacén todavía no liberó la salida de esta orden: no se puede asignar.' });
+    }
 
     /* A un motorizado inactivo no se le asignan órdenes. Si la orden ya
        era suya (ej. solo se cambia la fecha), se deja pasar */
@@ -1709,25 +1741,30 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
   }
 });
 
-/* ── PATCH /api/ordenes/:id/devolver — solo gestores ─────────
-   El motorizado devolvió el producto a la oficina.
-   · Reprogramado / No entregado (no se cobró el viaje)
-     → la misma orden vuelve a "en-proceso" para salir de nuevo.
-   · Ausente (sí se cobró el viaje a la tienda) → la original se deja
-     tal cual (conserva el cobro) y se crea una copia nueva, sin
-     motorizado, con fecha de hoy, para reintentar la entrega.
-   · Cancelado, o cualquier condición especial (Cambio / Recojo /
-     Escoge talla) → el producto no vuelve a salir a reparto, queda
-     "en almacén" pendiente de devolver a la tienda (ver
-     PATCH /:id/devolver-tienda y la página "Devolución Tienda").
+/* ────────────────────────────────────────────────────────────
+   DEVOLUCIONES Y ETAPAS DE ALMACÉN (server/almacen.js,
+   velox_agregar_almacen_etapas.sql)
+
+   Pendiente devolución tiene dos botones:
+   · BLANCO "Devuelto" (PATCH /:id/devolver {fechaReparto}): el paquete
+     tiene que volver al almacén. La orden queda "por_recibir" (la trae el
+     moto que la tenía, id_motorizado_devuelve) y, si vuelve a salir, con
+     la fecha de la nueva salida. Almacén la recibe (PATCH /:id/recibir,
+     ahí se saca la foto de devolución) y libera su salida
+     (PATCH /:id/liberar o POST /liberar-dia): recién ahí aparece en
+     Asignación (SQL_ASIGNABLE).
+   · AMARILLO "Sin ingreso" (PATCH /:id/sin-ingreso): el paquete se
+     queda con el mismo moto, para el día siguiente a su reparto.
+   Todo con el movimiento del libro en la MISMA transacción.
 ──────────────────────────────────────────────────────────── */
 /* Copia de una orden AUSENTE para reintentar la entrega (la usan
    "Devuelto" y "Sin ingreso"). Va dentro de la transacción `tx` del
    que la llama; el código C-n sale con insertarConCodigoNuevo (lee el
    siguiente con `pool` y reintenta si otro lo tomó a la vez).
-   · Devuelto: sin motorizado ni día (vuelve a Asignación).
+   · Devuelto: sin motorizado, con la fecha de la nueva salida (después
+     la marca como "por_recibir" el que la llama).
    · Sin ingreso: con el MISMO moto (el paquete nunca pasó por el
-     almacén) y el día de reparto elegido. */
+     almacén) y el día siguiente a su reparto. */
 async function crearReintentoAusente(pool, tx, orden, { idMotorizado, fechaAsignacion }) {
   return insertarConCodigoNuevo(pool, async (codigo) => {
     const insertRes = await new sql.Request(tx)
@@ -1780,10 +1817,51 @@ async function crearReintentoAusente(pool, tx, orden, { idMotorizado, fechaAsign
 const ESTADOS_VUELVE_A_PROCESO = ['reprogramado', 'no-entregado'];
 const ESTADOS_UNA_SOLA_VEZ     = ['ausente', 'cancelado']; /* no cambian de estado al confirmar */
 
+/* Fecha de la nueva salida de "Sin ingreso" (y la que se sugiere en
+   "Devuelto"): el día siguiente a la fecha de reparto con la que salió,
+   pero NUNCA antes de hoy (si salió hace días, la entrega caería en un
+   día ya cerrado o liquidado). No es "hoy + 1": aprobarlo de madrugada
+   no la corre un día de más. Devuelve { fecha, ajustada }. */
+function fechaSalidaSiguiente(fechaReparto) {
+  const hoy = hoyEnLima();
+  const siguiente = sumarDias(fechaReparto, 1);
+  return siguiente < hoy ? { fecha: hoy, ajustada: true } : { fecha: siguiente, ajustada: false };
+}
+
+/* Fecha de la nueva salida que manda la pantalla en "Devuelto": entre
+   hoy y hoy + DIAS_REPARTO_ADELANTE. Devuelve el error o null. */
+function errorFechaSalida(fecha) {
+  const hoy = hoyEnLima();
+  const limite = sumarDias(hoy, DIAS_REPARTO_ADELANTE);
+  if (!REGEX_FECHA.test(fecha || '') || Number.isNaN(Date.parse(fecha))) {
+    return 'Elegí la fecha de la nueva salida.';
+  }
+  if (fecha < hoy || fecha > limite) {
+    return `La fecha de la nueva salida tiene que estar entre el ${fechaDMY(hoy)} y el ${fechaDMY(limite)}.`;
+  }
+  return null;
+}
+
+/* ── PATCH /api/ordenes/:id/devolver {fechaReparto} — gestores ──
+   Botón BLANCO de Pendiente devolución. Ya no pide foto: la saca el
+   almacén al recibir el paquete (PATCH /:id/recibir).
+   · Reprogramado / No entregado → la misma orden vuelve a "en-proceso",
+     sin moto, con la fecha de la nueva salida, y queda "por_recibir".
+   · Ausente → la original se deja tal cual (conserva el cobro) y se crea
+     el reintento con la fecha de la nueva salida, "por_recibir" (el
+     paquete pasa al reintento: la original queda "traspasada").
+   · Cancelado, o una condición especial (Cambio / Recojo / Escoge talla)
+     → no vuelve a salir: sin fecha, "por_recibir"; al recibirlo queda
+     en almacén para Devolución Tienda.
+   Si la orden no tiene moto (el paquete ya está en la oficina), pasa
+   directo a "por_liberar" (o sin etapa, si no vuelve a salir).
+   La condición de "sigue pendiente" va en el WHERE de cada UPDATE: dos
+   a la vez → 409 y no se duplica nada. */
 router.patch('/:id/devolver', requireRol(...GESTORES), soloAdminSiAnulada, async (req, res) => {
   try {
     const pool = await getPool();
     const ordenId = req.params.id;
+    if (!/^\d+$/.test(String(ordenId))) return res.status(400).json({ error: 'Orden no válida' });
 
     const r = await pool.request()
       .input('id', sql.BigInt, ordenId)
@@ -1794,84 +1872,196 @@ router.patch('/:id/devolver', requireRol(...GESTORES), soloAdminSiAnulada, async
       return res.status(400).json({ error: 'Esta orden está anulada: primero cámbiala a otro estado.' });
     }
 
-    /* Ausente/Cancelado/condición especial no cambian de estado al
-       confirmar, así que no se autolimitan como Reprogramado/No entregado
-       — se bloquean a mano para no procesar la misma orden dos veces */
     const califica =
       ESTADOS_VUELVE_A_PROCESO.includes(orden.estado) ||
       (ESTADOS_UNA_SOLA_VEZ.includes(orden.estado) && !orden.devuelto) ||
       (CONDICIONES_ESPECIALES.includes(orden.condicion_especial) && !orden.devuelto);
-
     if (!califica) {
-      return res.status(400).json({
-        error: 'Esta orden no está en un estado que permita marcarla como devuelta.'
-      });
+      return res.status(400).json({ error: 'Esta orden ya no está pendiente de devolución.' });
     }
 
-    const opcAlmacen = { idUsuario: req.usuario.id };
+    const vuelveASalir = orden.estado !== 'cancelado' && !CONDICIONES_ESPECIALES.includes(orden.condicion_especial);
+    const fecha = typeof req.body.fechaReparto === 'string' ? req.body.fechaReparto.trim() : '';
+    if (vuelveASalir) {
+      const error = errorFechaSalida(fecha);
+      if (error) return res.status(400).json({ error });
+    }
 
-    if (orden.estado === 'cancelado' || CONDICIONES_ESPECIALES.includes(orden.condicion_especial)) {
-      /* No vuelve a salir a reparto: queda en almacén pendiente de
-         devolver a la tienda, no se toca el estado ni se duplica */
-      await enTransaccion(pool, async (tx) => {
-        await new sql.Request(tx)
+    const conMoto = !!orden.id_motorizado;
+    /* Con moto, el paquete lo tiene él: almacén lo espera. Sin moto ya
+       está en la oficina: si vuelve a salir, espera que liberen la salida */
+    const etapa = conMoto ? ETAPA_POR_RECIBIR : (vuelveASalir ? ETAPA_POR_LIBERAR : null);
+    const ahora = ahoraEnLima();
+    const opc = {
+      idUsuario: req.usuario.id,
+      tipo: etapa === ETAPA_POR_RECIBIR ? 'por_recibir' : null,
+      nota: vuelveASalir ? `Nueva salida el ${fechaDMY(fecha)}` : 'Vuelve para devolverlo a la tienda',
+    };
+
+    const resultado = await enTransaccion(pool, async (tx) => {
+      /* Pone la etapa en la orden que tiene el paquete */
+      const marcarEtapa = (id) => new sql.Request(tx)
+        .input('id', sql.BigInt, id)
+        .input('etapa', sql.NVarChar(12), etapa)
+        .input('moto', sql.Int, orden.id_motorizado)
+        .input('ahora', sql.VarChar(19), ahora)
+        .query(`UPDATE ordenes
+                SET almacen_etapa = @etapa,
+                    almacen_etapa_desde = CASE WHEN @etapa IS NULL THEN NULL ELSE CONVERT(datetime2(0), @ahora, 120) END,
+                    id_motorizado_devuelve = CASE WHEN @etapa = '${ETAPA_POR_RECIBIR}' THEN @moto END
+                WHERE id = @id`);
+
+      if (!vuelveASalir) {
+        const up = await new sql.Request(tx)
           .input('id', sql.BigInt, ordenId)
-          .query(`UPDATE ordenes SET devuelto = devuelto + 1 WHERE id = @id`);
-        await sincronizarCustodia(tx, [ordenId], opcAlmacen);
-      });
-      return res.json({ ok: true, duplicada: false, almacen: true });
-    }
+          .query(`UPDATE ordenes SET devuelto = devuelto + 1 WHERE id = @id AND devuelto = 0`);
+        if (up.rowsAffected[0] === 0) return null;
+        await marcarEtapa(ordenId);
+        await sincronizarCustodia(tx, [ordenId], opc);
+        return { almacen: true };
+      }
 
-    if (orden.estado === 'ausente') {
-      /* Se cobró el viaje: la original se queda tal cual (con su cobro)
-         y se crea una copia para reintentar. El paquete pasa a la copia
-         (la original queda "traspasada" en el almacén). */
-      const copia = await enTransaccion(pool, async (tx) => {
-        await new sql.Request(tx)
+      if (orden.estado === 'ausente') {
+        /* Se cobró el viaje: la original se queda tal cual (con su cobro) */
+        const up = await new sql.Request(tx)
           .input('id', sql.BigInt, ordenId)
-          .query(`UPDATE ordenes SET devuelto = devuelto + 1 WHERE id = @id`);
-        const c = await crearReintentoAusente(pool, tx, orden, { idMotorizado: null, fechaAsignacion: null });
-        await sincronizarCustodia(tx, [ordenId, c.id], opcAlmacen);
-        return c;
-      });
-      return res.json({ ok: true, duplicada: true, nuevoId: copia.id, nuevoCodigo: copia.codigo });
-    }
+          .query(`UPDATE ordenes SET devuelto = devuelto + 1 WHERE id = @id AND estado = 'ausente' AND devuelto = 0`);
+        if (up.rowsAffected[0] === 0) return null;
+        const c = await crearReintentoAusente(pool, tx, orden, { idMotorizado: null, fechaAsignacion: fecha });
+        await marcarEtapa(c.id);
+        await sincronizarCustodia(tx, [ordenId, c.id], opc);
+        return { duplicada: true, nuevoId: c.id, nuevoCodigo: c.codigo };
+      }
 
-    /* Reprogramado / No entregado: no se devuelve a la tienda, se
-       reintenta otro día. La misma orden vuelve a en-proceso y SIN
-       motorizado, así queda libre en Asignación. fecha_asignacion se
-       vacía con el motorizado (como al desasignar): al reasignarla,
-       /asignar le pone el día de la nueva asignación y el motorizado
-       nuevo (o el mismo) la ve ese día. ordenes.fecha no cambia (Caja). */
-    await enTransaccion(pool, async (tx) => {
-      await new sql.Request(tx)
+      /* Reprogramado / No entregado: la misma orden, sin moto */
+      const up = await new sql.Request(tx)
         .input('id', sql.BigInt, ordenId)
+        .input('fasig', sql.Date, fecha)
         .query(`
           UPDATE ordenes
           SET devuelto = devuelto + 1,
               estado = 'en-proceso',
               id_motorizado = NULL,
-              fecha_asignacion = NULL,
+              fecha_asignacion = @fasig,
               asignada_en = NULL
-          WHERE id = @id
+          WHERE id = @id AND estado IN ('reprogramado', 'no-entregado')
         `);
-      await sincronizarCustodia(tx, [ordenId], opcAlmacen);
+      if (up.rowsAffected[0] === 0) return null;
+      await marcarEtapa(ordenId);
+      await sincronizarCustodia(tx, [ordenId], opc);
+      return { duplicada: false };
     });
-
-    res.json({ ok: true, duplicada: false, aAsignacion: true });
+    if (!resultado) {
+      return res.status(409).json({ error: 'Otro usuario ya cambió esta orden: se actualizó la lista.' });
+    }
+    res.json({ ok: true, etapa, fechaReparto: vuelveASalir ? fecha : null, ...resultado });
   } catch (err) {
     console.error('PATCH /ordenes/:id/devolver:', err.message);
     res.status(500).json({ error: 'Error al procesar la devolución' });
   }
 });
 
-/* ── PATCH /api/ordenes/:id/devolver-tienda — solo gestores ──
+/* ── PATCH /api/ordenes/:id/recibir — almacén ────────────────
+   El paquete llegó físicamente al almacén ("Recibido"). La pantalla saca
+   antes la foto de devolución y la manda a la cola recién cuando esto
+   respondió bien (regla de fotos). Si vuelve a salir queda "por_liberar"
+   (todavía no va a Asignación); si no (cancelado, condición especial),
+   queda en almacén sin etapa, para Devolución Tienda. */
+router.patch('/:id/recibir', requireRol(...ROLES_ALMACEN), soloAdminSiAnulada, async (req, res) => {
+  try {
+    const pool = await getPool();
+    const ordenId = req.params.id;
+    if (!/^\d+$/.test(String(ordenId))) return res.status(400).json({ error: 'Orden no válida' });
+
+    const resultado = await enTransaccion(pool, async (tx) => {
+      const up = await new sql.Request(tx)
+        .input('id', sql.BigInt, ordenId)
+        .input('ahora', sql.VarChar(19), ahoraEnLima())
+        .query(`
+          UPDATE ordenes
+          SET almacen_etapa = CASE WHEN estado = 'en-proceso' THEN '${ETAPA_POR_LIBERAR}' END,
+              almacen_etapa_desde = CASE WHEN estado = 'en-proceso' THEN CONVERT(datetime2(0), @ahora, 120) END,
+              id_motorizado_devuelve = NULL
+          WHERE id = @id AND almacen_etapa = '${ETAPA_POR_RECIBIR}'
+        `);
+      if (up.rowsAffected[0] === 0) return null;
+      await sincronizarCustodia(tx, [ordenId], { idUsuario: req.usuario.id, tipo: 'recepcion' });
+      const e = await new sql.Request(tx).input('id', sql.BigInt, ordenId)
+        .query(`SELECT codigo, almacen_etapa FROM ordenes WHERE id = @id`);
+      return e.recordset[0];
+    });
+    if (!resultado) {
+      return res.status(409).json({ error: 'Esta orden ya no está pendiente de recepción: se actualizó la lista.' });
+    }
+    res.json({ ok: true, codigo: resultado.codigo, etapa: resultado.almacen_etapa });
+  } catch (err) {
+    console.error('PATCH /ordenes/:id/recibir:', err.message);
+    res.status(500).json({ error: 'Error al registrar la recepción' });
+  }
+});
+
+/* Libera la salida de las órdenes `ids` que estén "por_liberar", en una
+   transacción; devuelve cuántas liberó. Recién ahí van a Asignación. */
+async function liberarSalidas(pool, ids, idUsuario) {
+  if (!ids.length) return 0;
+  return enTransaccion(pool, async (tx) => {
+    const lista = ids.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    let liberadas = [];
+    for (let i = 0; i < lista.length; i += 500) {
+      const tanda = lista.slice(i, i + 500);
+      const up = await new sql.Request(tx).query(`
+        DECLARE @lib TABLE (id BIGINT);
+        UPDATE ordenes SET almacen_etapa = NULL, almacen_etapa_desde = NULL
+        OUTPUT inserted.id INTO @lib
+        WHERE id IN (${tanda.join(',')}) AND almacen_etapa = '${ETAPA_POR_LIBERAR}';
+        SELECT id FROM @lib;`);
+      liberadas = liberadas.concat(up.recordset.map((x) => Number(x.id)));
+    }
+    if (liberadas.length) await sincronizarCustodia(tx, liberadas, { idUsuario, tipo: 'liberacion' });
+    return liberadas.length;
+  });
+}
+
+/* ── PATCH /api/ordenes/:id/liberar — almacén ────────────────── */
+router.patch('/:id/liberar', requireRol(...ROLES_ALMACEN), soloAdminSiAnulada, async (req, res) => {
+  try {
+    if (!/^\d+$/.test(String(req.params.id))) return res.status(400).json({ error: 'Orden no válida' });
+    const pool = await getPool();
+    const n = await liberarSalidas(pool, [req.params.id], req.usuario.id);
+    if (!n) return res.status(409).json({ error: 'Esta orden ya no está esperando que liberen su salida: se actualizó la lista.' });
+    res.json({ ok: true, liberadas: n });
+  } catch (err) {
+    console.error('PATCH /ordenes/:id/liberar:', err.message);
+    res.status(500).json({ error: 'Error al liberar la salida' });
+  }
+});
+
+/* ── POST /api/ordenes/liberar-dia {fecha} — almacén ─────────
+   "Liberar todas las del día": las YA recibidas ("por_liberar") cuya
+   salida es ese día. Las que todavía no volvieron no se tocan. */
+router.post('/liberar-dia', requireRol(...ROLES_ALMACEN), async (req, res) => {
+  try {
+    const fecha = typeof req.body.fecha === 'string' ? req.body.fecha.trim() : '';
+    if (!REGEX_FECHA.test(fecha)) return res.status(400).json({ error: 'Fecha no válida' });
+    const pool = await getPool();
+    const r = await pool.request().input('f', sql.Date, fecha)
+      .query(`SELECT id FROM ordenes WHERE almacen_etapa = '${ETAPA_POR_LIBERAR}' AND fecha_reparto = @f AND estado <> '${ESTADO_ANULADO}'`);
+    const n = await liberarSalidas(pool, r.recordset.map((x) => x.id), req.usuario.id);
+    res.json({ ok: true, liberadas: n });
+  } catch (err) {
+    console.error('POST /ordenes/liberar-dia:', err.message);
+    res.status(500).json({ error: 'Error al liberar las salidas del día' });
+  }
+});
+
+/* ── PATCH /api/ordenes/:id/devolver-tienda — gestores ───────
    Cierra el ciclo de Cancelado/condición especial: el producto que
    estaba "en almacén" ya se le devolvió físicamente a la tienda.
    Estado final 'devolucion' (la Caja Tienda le cobra el delivery),
    salvo que ya fuera entregado / ausente: esos ya se cobran como tales
    (ej. un cambio entregado que trae de vuelta el producto viejo) y
-   pasarlos a 'devolucion' le quitaría lo retenido de la entrega. */
+   pasarlos a 'devolucion' le quitaría lo retenido de la entrega.
+   Si el almacén todavía no lo recibió ("por_recibir"), no se puede. */
 router.patch('/:id/devolver-tienda', requireRol(...GESTORES), soloAdminSiAnulada, async (req, res) => {
   try {
     const pool = await getPool();
@@ -1879,7 +2069,7 @@ router.patch('/:id/devolver-tienda', requireRol(...GESTORES), soloAdminSiAnulada
 
     const r = await pool.request()
       .input('id', sql.BigInt, ordenId)
-      .query(`SELECT estado, condicion_especial, devuelto, devuelto_tienda, id_tienda,
+      .query(`SELECT estado, condicion_especial, devuelto, devuelto_tienda, id_tienda, almacen_etapa,
                      CONVERT(varchar, fecha_reparto, 23) AS fecha_reparto
               FROM ordenes WHERE id = @id`);
     const orden = r.recordset[0];
@@ -1891,6 +2081,9 @@ router.patch('/:id/devolver-tienda', requireRol(...GESTORES), soloAdminSiAnulada
 
     if (!enAlmacen) {
       return res.status(400).json({ error: 'Esta orden no está pendiente de devolver a la tienda.' });
+    }
+    if (orden.almacen_etapa === ETAPA_POR_RECIBIR) {
+      return res.status(400).json({ error: 'El almacén todavía no recibió este paquete: primero tiene que marcarlo "Recibido".' });
     }
 
     /* Pasar a 'devolucion' suma el delivery en la Caja de su día: si
@@ -1927,21 +2120,19 @@ router.patch('/:id/devolver-tienda', requireRol(...GESTORES), soloAdminSiAnulada
   }
 });
 
-/* ── PATCH /api/ordenes/:id/sin-ingreso — solo gestores ──────
-   "Sin ingreso" de Pendiente devolución: la oficina aprueba que el
+/* ── PATCH /api/ordenes/:id/sin-ingreso — gestores ───────────
+   Botón AMARILLO de Pendiente devolución: la oficina aprueba que el
    paquete NO entre al almacén y se quede con el motorizado para el
-   próximo intento. Sale de Pendiente devolución (devuelto + 1) igual
-   que con "Devuelto", pero:
-   · Reprogramado / No entregado → vuelve a en-proceso con el MISMO
-     moto y el día de reparto elegido (body.fechaReparto).
-   · Ausente → la copia de reintento nace ya asignada a ese moto, ese
-     día (la original queda con su cobro, como siempre).
-   Solo esos tres: un cancelado o una condición especial tiene que
-   volver a la tienda, no puede quedarse con el moto. En el almacén
-   queda un movimiento "sin_ingreso" con quién lo aprobó y cuándo, y el
-   paquete sigue contando como "con el motorizado" (motivo sin_ingreso).
-   No toca la plata: ni reprogramado / no entregado ni en-proceso suman
-   en la Caja, y el ausente original no cambia. */
+   próximo intento. Sale de Pendiente devolución (devuelto + 1), sin foto:
+   · Reprogramado / No entregado → vuelve a en-proceso con el MISMO moto.
+   · Ausente → el reintento nace ya asignado a ese moto (la original queda
+     con su cobro, como siempre).
+   Fecha de la nueva salida: fechaSalidaSiguiente (la de reparto + 1,
+   nunca antes de hoy); la calcula el servidor, no la pantalla. Solo esos
+   tres estados: un cancelado o una condición especial tiene que volver a
+   la tienda. En el libro queda un movimiento "sin_ingreso" con quién y
+   cuándo. No toca la plata: ni reprogramado / no entregado ni en-proceso
+   suman en la Caja, y el ausente original no cambia. */
 const ESTADOS_SIN_INGRESO = ['reprogramado', 'no-entregado', 'ausente'];
 
 router.patch('/:id/sin-ingreso', requireRol(...GESTORES), soloAdminSiAnulada, async (req, res) => {
@@ -1952,7 +2143,8 @@ router.patch('/:id/sin-ingreso', requireRol(...GESTORES), soloAdminSiAnulada, as
 
     const r = await pool.request()
       .input('id', sql.BigInt, ordenId)
-      .query(`SELECT o.*, m.nombre AS moto_nombre, m.activo AS moto_activo
+      .query(`SELECT o.*, CONVERT(varchar(10), o.fecha_reparto, 23) AS fecha_reparto_txt,
+                     m.nombre AS moto_nombre, m.activo AS moto_activo
               FROM ordenes o LEFT JOIN motorizados m ON m.id = o.id_motorizado
               WHERE o.id = @id`);
     const orden = r.recordset[0];
@@ -1973,19 +2165,9 @@ router.patch('/:id/sin-ingreso', requireRol(...GESTORES), soloAdminSiAnulada, as
       return res.status(400).json({ error: `${orden.moto_nombre} está inactivo: confirmá la devolución con "Devuelto".` });
     }
 
-    const hoy = hoyEnLima();
-    const limite = sumarDias(hoy, DIAS_REPARTO_ADELANTE);
-    const fecha = typeof req.body.fechaReparto === 'string' ? req.body.fechaReparto.trim() : '';
-    if (!REGEX_FECHA.test(fecha) || Number.isNaN(Date.parse(fecha))) {
-      return res.status(400).json({ error: 'Elegí una fecha de reparto válida.' });
-    }
-    /* Desde hoy (la creación de la orden nunca es posterior) hasta hoy + DIAS_REPARTO_ADELANTE */
-    const minima = hoy;
-    if (fecha < minima || fecha > limite) {
-      return res.status(400).json({ error: `La fecha de reparto tiene que estar entre el ${fechaDMY(minima)} y el ${fechaDMY(limite)}.` });
-    }
-
-    const opc = { idUsuario: req.usuario.id, tipo: 'sin_ingreso', motivo: 'sin_ingreso' };
+    const { fecha, ajustada } = fechaSalidaSiguiente(orden.fecha_reparto_txt);
+    const opc = { idUsuario: req.usuario.id, tipo: 'sin_ingreso', motivo: 'sin_ingreso',
+                  nota: `Sale el ${fechaDMY(fecha)} con el mismo moto` };
     const resultado = await enTransaccion(pool, async (tx) => {
       if (orden.estado === 'ausente') {
         const up = await new sql.Request(tx)
@@ -2018,7 +2200,8 @@ router.patch('/:id/sin-ingreso', requireRol(...GESTORES), soloAdminSiAnulada, as
     if (!resultado) {
       return res.status(409).json({ error: 'Otro usuario ya cambió esta orden: se actualizó la lista.' });
     }
-    res.json({ ok: true, motorizado: orden.moto_nombre, fechaReparto: fecha, ...resultado });
+    res.json({ ok: true, motorizado: orden.moto_nombre, fechaReparto: fecha, fechaRepartoAnterior: orden.fecha_reparto_txt,
+               ajustada, ...resultado });
   } catch (err) {
     console.error('PATCH /ordenes/:id/sin-ingreso:', err.message);
     res.status(500).json({ error: 'Error al aprobar el pedido sin ingreso' });

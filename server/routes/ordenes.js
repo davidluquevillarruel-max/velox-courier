@@ -391,10 +391,9 @@ const SELECT_ORDEN = `
     /* Motivo del último intento fallido (vista del motorizado, ver
        velox_agregar_motivo_no_entrega.sql) */
     o.motivo_no_entrega,
-    /* Libro ALMACÉN: etapa (por_recibir / por_liberar), día de reparto y
-       el moto que tiene que traer el paquete */
+    /* Libro ALMACÉN: etapa (por_recibir / por_liberar) y el moto que
+       tiene que traer el paquete (fecha_reparto ya viene arriba) */
     o.almacen_etapa,
-    CONVERT(varchar(10), o.fecha_reparto, 23) AS fecha_reparto,
     (SELECT nombre FROM motorizados WHERE id = o.id_motorizado_devuelve) AS motorizado_devuelve
   FROM ordenes o
   JOIN tiendas    t   ON t.id   = o.id_tienda

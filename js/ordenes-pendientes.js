@@ -134,7 +134,8 @@ function _escPend(txt) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-/* hora_asignacion llega como "1970-01-01T00:10:00.000Z" (TIME de SQL) */
+/* hora_asignacion llega como "HH:mm" (SELECT_ORDEN, desde el 1/12); el
+   caso con "T" es el formato viejo ("1970-01-01T00:10:00.000Z") */
 function _horaPend(h) {
   if (!h) return '';
   var s = String(h);

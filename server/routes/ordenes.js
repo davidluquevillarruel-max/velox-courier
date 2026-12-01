@@ -333,7 +333,10 @@ const SELECT_ORDEN = `
   SELECT
     o.id, o.codigo, CONVERT(varchar,o.fecha,23) AS fecha,
     CONVERT(varchar(20), o.row_version, 1) AS version,
-    o.hora_asignacion,
+    /* TIME como 'HH:mm' (pese al nombre, la hora de CREACIÓN): sin el
+       CONVERT, mssql la manda como fecha ("1970-01-01T16:56:00.000Z") y
+       así se veía en "Hora asig." de Pedidos y Pendiente devolución */
+    CONVERT(varchar(5), o.hora_asignacion, 108) AS hora_asignacion,
     CONVERT(varchar, o.fecha_asignacion, 23) AS fecha_asignacion,
     /* Cuándo se asignó al motorizado actual, hora de Lima
        ('YYYY-MM-DD HH:mm:ss', se ordena como texto). NULL sin moto o

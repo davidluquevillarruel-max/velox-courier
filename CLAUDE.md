@@ -12,13 +12,54 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 1 de diciembre de 2026.
 
+- **Almacén con ETAPAS, parte 2: los dos botones de Pendiente devolución (2/12, commit en local, SIN
+  push; solo frontend).** `js/utils.js`, `js/pendiente-devolucion.js`, `js/motorizados.js`,
+  `js/pedidos.js`, `js/filters.js`, `pages/pedidos.html`. Arregla el "Devuelto" que la parte 1 había
+  dejado roto en la pantalla.
+  - **Ventana compartida** `abrirVentanaConfirmar(op)` en `js/utils.js` (la usan "Sin ingreso" y
+    "Devuelto"; el mismo comportamiento que la de Autoasignar): Cancelar azul con el foco (Enter
+    cancela); Esc, tocar afuera y atrás del celular cierran sin hacer nada; mientras corre, todo
+    desactivado ("Guardando…") y un doble toque manda una sola vez; `onConfirmar` devuelve
+    `{cerrar, aviso}` o `{error}` (en rojo, la ventana sigue abierta). Más `hoyLima`,
+    `fechaCortaDia` ("mié 03/12"), `fechaSalidaSiguienteLima` (la misma regla que el servidor, solo
+    para mostrar), `escHTML` y `atributosOrdenVentana(o)` (datos de la orden en el botón).
+  - **AMARILLO "Sin ingreso"** (`abrirSinIngreso`): sin foto ni selector de fecha. Textos:
+    "Sin ingreso a almacén" · "#C-x · cliente" · "El paquete se queda con MOTO." (ausente: "Se crea la
+    orden de reintento, ya asignada a MOTO.") · "Estás aprobando un pedido sin ingreso a almacén.
+    ¿Confirmás?" · "Nueva fecha de entrega: mié 02/12 (salió el mar 01/12)." o, si se corrió a hoy,
+    en ámbar: "Nueva fecha de entrega: hoy, mar 01/12. Salió el jue 26/11 y el día siguiente ya pasó,
+    así que sale hoy." · Confirmar (amarillo) / Cancelar. Aviso: "#C-x: queda con MOTO para el
+    mar 01/12 (sin ingreso a almacén)".
+  - **BLANCO "Devuelto"** (`confirmarDevolucionOrden`, también el "Confirmar devolución" de
+    "Actualizar orden"): sin foto. Textos: "Devuelto: vuelve al almacén" · "#C-x · cliente" · "Lo trae
+    MOTO: almacén lo va a esperar como pendiente de recepción." (sin moto: "El paquete ya está en la
+    oficina."; ausente: "A esta orden ya se le cobró el viaje: se crea la orden de reintento para la
+    nueva salida.") · si vuelve a salir: "Fecha de la nueva salida" (sugiere la de reparto + 1, nunca
+    antes de hoy; de hoy a hoy + 7) y "Hasta que almacén lo reciba y libere su salida, no aparece en
+    Asignación."; cancelado / condición: "No vuelve a salir: cuando almacén lo reciba, queda para
+    devolverlo a la tienda (página "Devolución Tienda")." · Aceptar / Cancelar. Avisos: "#C-x: almacén
+    espera el paquete de MOTO; sale el mié 02/12", "#C-x: se creó la orden de reintento #C-y, sale el
+    jue 03/12 (almacén espera el paquete)", "#C-x: almacén espera el paquete para devolverlo a la
+    tienda". Se fue `_fotoDevolucionSinConfirmar` (la foto pasa a "Recibido", parte 3).
+  - **Sub-estados nuevos** (`_subEstadoOrden`, "Todos los pedidos" y su filtro): "Por recibir"
+    (ámbar, con quién lo trae en el `title`) y "Por liberar" (violeta). Devolución Tienda sigue
+    listando solo "En almacén": un cancelado por recibir no aparece hasta que lo reciban.
+  - **Probado el 2/12** (3001, a 375 px y en PC; 5 órdenes "TST ALM *" de la API, una con reparto del
+    26/11): "Sin ingreso" de la del 26/11 → aviso ámbar y sale hoy; Enter, Esc (tecla real), tocar
+    afuera y atrás cancelan sin tocar la orden; tocar adentro no cierra; doble toque = 1 PATCH y la
+    orden sale de la lista. "Devuelto" del ausente con toque real y fecha 03/12 → reintento C-1321 por
+    recibir con PRUEBA CAJA; reprogramada y cancelada → "Por recibir" en "Todos los pedidos" (y con el
+    filtro), no asignables, y la cancelada fuera de Devolución Tienda. **Bug de la parte 1 arreglado
+    aparte (`d01da23`):** `SELECT_ORDEN` repetía `fecha_reparto` (llegaba como arreglo y "Todos los
+    pedidos" / Pendiente devolución mostraban "Error al cargar las órdenes"); la suite del almacén
+    ahora lo revisa (84 de 84).
+
 - **Almacén con ETAPAS (recepción y liberación de salidas), parte 1: migración + servidor (2/12,
   commit en local, SIN push). CON MIGRACIÓN NUEVA `velox_agregar_almacen_etapas.sql` (en esta PC:
   `D:\courier-velox\velox_agregar_almacen_etapas.sql`, gitignored; aplicada en local el 2/12, dio OK
   y una segunda corrida no hace nada). En producción, con `sa`, `sqlcmd -I -f 65001` y ANTES del `git
-  pull`. Toca el servidor. OJO, estado intermedio: hasta la parte 2, el botón "Devuelto" de la
-  pantalla falla (todavía manda la foto y no la fecha que ahora exige el servidor); no desplegar
-  sin las partes 2 y 3.** `server/almacen.js`, `server/routes/ordenes.js`, `server/routes/almacen.js`,
+  pull`. Toca el servidor. No desplegar sin las partes 2 y 3 (la 2 ya arregló el botón "Devuelto"
+  de la pantalla, que la parte 1 sola dejaba fallando).** `server/almacen.js`, `server/routes/ordenes.js`, `server/routes/almacen.js`,
   `server/routes/motorizados.js`. Faltan: parte 2 (Pendiente devolución), parte 3 (página Almacén con
   las listas de tareas) y parte 4 (rol almacenero).
   - **Migración** (no toca la carga inicial ni ningún dato: todas las órdenes que ya existen quedan

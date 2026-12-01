@@ -769,7 +769,6 @@ function _renderModalActualizarOrden(orden, tiendas, distritos, motorizados) {
     return f.tipo === 'foto_devolucion' || f.tipo === 'foto_devolucion_tienda';
   }), orden.codigo);
   var seccionFotosOrden = _seccionFotosOrdenHTML(fotosOrden, orden.motivo_no_entrega, orden.codigo);
-  var codigoAttr = String(orden.codigo || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
   var seccionDevuelto = '';
   if (calificaDevolucion) {
@@ -780,14 +779,13 @@ function _renderModalActualizarOrden(orden, tiendas, distritos, motorizados) {
         '</div>' +
         '<div style="font-size:11px;color:var(--color-text-secondary);margin-bottom:10px">' +
           (orden.estado === 'ausente'
-            ? 'A esta orden ya se le cobró el viaje a la tienda: se va a crear una orden nueva para reintentar la entrega.'
+            ? 'A esta orden ya se le cobró el viaje a la tienda: se va a crear una orden nueva para reintentar la entrega, con la fecha de la nueva salida.'
             : (orden.estado === 'cancelado' || orden.condicionEspecial)
-            ? 'El producto no vuelve a salir a reparto: queda en almacén, pendiente de devolver a la tienda (ver la página "Devolución Tienda").'
-            : 'La orden va a volver a "En proceso" y sin motorizado, a Asignación, para asignarla de nuevo otro día.') +
+            ? 'El producto no vuelve a salir a reparto: vuelve al almacén y, cuando lo reciban, queda para devolverlo a la tienda (ver la página "Devolución Tienda").'
+            : 'La orden vuelve al almacén con la fecha de la nueva salida: cuando almacén la reciba y libere su salida, vuelve a Asignación.') +
         '</div>' +
         '<div style="display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap">' +
-          '<button type="button" class="btn btn-primary btn-sm" data-codigo="' + codigoAttr + '" ' +
-                  'data-fotos-devolucion="' + (parseInt(orden.fotos_devolucion_total) || 0) + '" ' +
+          '<button type="button" class="btn btn-primary btn-sm" ' + atributosOrdenVentana(orden) + ' ' +
                   'onclick="confirmarDevolucionOrden(' + orden.id + ', this)">' +
             '<i class="ti ti-package-import"></i> Confirmar devolución' +
           '</button>' +
@@ -1440,93 +1438,85 @@ function _seccionFotosOrdenHTML(fotos, motivo, codigo) {
     '</div>';
 }
 
-/* Foto tomada para una devolución que no se pudo confirmar (sin señal,
-   error del servidor): se guarda para que el reintento no obligue a
-   sacarla de nuevo. Solo una, de la última orden que falló. */
-var _fotoDevolucionSinConfirmar = null; /* { ordenId, blob } */
-
 /* ── Confirmar que el motorizado devolvió el producto — acción aparte,
    separada del botón "Guardar" porque dispara un cambio importante
    (cambia el estado, o crea una orden nueva) ──
-   Primero pide la foto de la devolución (js/camara-foto.js); con la
-   foto aceptada recién manda PATCH /devolver, y si salió bien la foto
-   entra a la cola (js/cola-fotos.js), que la sube en segundo plano: el
-   usuario no espera la subida. Con MAX_FOTOS_DEVOLUCION fotos ya
-   registradas no se pide otra y se confirma sin foto. */
+   Abre la ventana "Devuelto" (abrirVentanaConfirmar, js/utils.js) con la
+   fecha de la nueva salida y manda PATCH /devolver. Ya no hay foto acá:
+   la de devolución la saca el almacén al marcar "Recibido". */
 /**
  * @param {number} [ordenId] - Si no se pasa, usa la orden abierta en el modal.
- * @param {HTMLElement} [btnEl] - Botón que disparó la acción, se desactiva
- *        mientras se procesa para evitar un doble click accidental. Trae
- *        data-codigo y data-fotos-devolucion (fotos ya registradas).
+ * @param {HTMLElement} [btnEl] - Botón que disparó la acción: trae los datos
+ *        de la orden (atributosOrdenVentana) y recibe el foco al cerrar.
  */
-window.confirmarDevolucionOrden = async function(ordenId, btnEl) {
+window.confirmarDevolucionOrden = function(ordenId, btnEl) {
   ordenId = ordenId || _ordenActualizarId;
   if (!ordenId) return;
+  /* Botón BLANCO "Devuelto" (Pendiente devolución y "Actualizar orden"):
+     ya NO pide foto (la saca el almacén al recibir el paquete, página
+     Almacén). Si la orden vuelve a salir pide la fecha de la nueva salida
+     (sugiere el día siguiente a su reparto, nunca antes de hoy) y queda
+     "pendiente de recepción" en el almacén; recién cuando almacén la
+     recibe y libera su salida vuelve a Asignación (PATCH /devolver). */
+  var d = (btnEl && btnEl.dataset) || {};
+  var vuelve = d.estado !== 'cancelado' && !d.condicion;
+  var conMoto = !!d.moto;
+  var sugerida = fechaSalidaSiguienteLima(d.fechaReparto).fecha;
 
-  var codigo = (btnEl && btnEl.getAttribute('data-codigo')) || '';
-  var fotosPrevias = parseInt(btnEl && btnEl.getAttribute('data-fotos-devolucion'), 10) || 0;
+  var info = '<strong>#' + escHTML(d.codigo) + '</strong>' + (d.cliente ? ' · ' + escHTML(d.cliente) : '') +
+    '<div>' + (conMoto
+      ? 'Lo trae <strong>' + escHTML(d.moto) + '</strong>: almacén lo va a esperar como <strong>pendiente de recepción</strong>.'
+      : 'El paquete ya está en la oficina.') + '</div>' +
+    (d.estado === 'ausente' ? '<div style="font-size:12px;margin-top:4px">A esta orden ya se le cobró el viaje: se crea la orden de reintento para la nueva salida.</div>' : '');
+  var cuerpo = vuelve
+    ? '<label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--color-text-secondary)">' +
+        'Fecha de la nueva salida' +
+        '<input type="date" class="search-box devuelto-fecha" style="width:auto" value="' + sugerida + '" min="' + hoyLima(0) + '" max="' + hoyLima(7) + '" />' +
+      '</label>' +
+      '<div style="font-size:12px;color:var(--color-text-tertiary);margin-top:8px">Hasta que almacén lo reciba y libere su salida, no aparece en Asignación.</div>'
+    : '<div>No vuelve a salir: cuando almacén lo reciba, queda para devolverlo a la tienda (página "Devolución Tienda").</div>';
 
-  var foto = null;
-  if (fotosPrevias >= _MAX_FOTOS_DEVOLUCION) {
-    if (!confirm('Esta orden ya tiene ' + _MAX_FOTOS_DEVOLUCION + ' fotos de devolución: se confirma sin foto.\n\n' +
-                 '¿Confirmar que el motorizado devolvió el producto' + (codigo ? ' de #' + codigo : '') + ' a la oficina?')) return;
-  } else if (_fotoDevolucionSinConfirmar && _fotoDevolucionSinConfirmar.ordenId == ordenId) {
-    foto = _fotoDevolucionSinConfirmar.blob;
-  } else {
-    foto = await pedirFoto({
-      titulo:  'Foto de la devolución' + (codigo ? ' — #' + codigo : ''),
-      textoOk: 'Usar foto y confirmar',
-    });
-    if (!foto) return;
-  }
-
-  if (btnEl) { btnEl.disabled = true; }
-  var errEl = document.getElementById('orden-estado-error');
-
-  try {
-    var r = await fetch(API + '/ordenes/' + ordenId + '/devolver', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-    });
-    var data = await r.json().catch(function(){ return {}; });
-    if (!r.ok) throw new Error(data.error || 'No se pudo procesar la devolución');
-
-    /* La devolución ya quedó: la foto va a la cola y sube sola */
-    _fotoDevolucionSinConfirmar = null;
-    if (foto) {
-      try {
-        await encolarFoto(ordenId, 'foto_devolucion', foto, codigo);
-      } catch (errCola) {
-        console.error('Cola de fotos (devolución):', errCola);
-        if (typeof showNotif === 'function') showNotif('La devolución quedó confirmada, pero no se pudo guardar la foto en este dispositivo.', 5000);
+  abrirVentanaConfirmar({
+    titulo: 'Devuelto: vuelve al almacén',
+    icono: 'ti-package-import',
+    botonOrigen: btnEl,
+    infoHTML: info,
+    cuerpoHTML: cuerpo,
+    textoConfirmar: 'Aceptar',
+    onConfirmar: async function(ventana) {
+      var fecha = '';
+      if (vuelve) {
+        var inp = ventana.querySelector('.devuelto-fecha');
+        fecha = inp ? inp.value : '';
+        if (!fecha) return { error: 'Elegí la fecha de la nueva salida.' };
       }
-    }
+      var r = await fetch(API + '/ordenes/' + ordenId + '/devolver', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(vuelve ? { fechaReparto: fecha } : {}),
+      });
+      var data = await r.json().catch(function() { return {}; });
+      if (!r.ok && r.status !== 409) return { error: data.error || 'No se pudo procesar la devolución.' };
 
-    if (_ordenActualizarId == ordenId) cerrarActualizarEstadoOrden();
-    if (typeof showNotif === 'function') {
-      showNotif(data.duplicada
-        ? 'Producto devuelto — se creó la orden #' + data.nuevoCodigo + ' para reintentar'
-        : data.almacen
-        ? 'Producto devuelto — queda en almacén, pendiente de devolver a la tienda'
-        : data.aAsignacion
-        ? 'Producto devuelto — la orden volvió a Asignación, sin motorizado'
-        : 'Producto devuelto — la orden volvió a "En proceso"');
-    }
+      if (_ordenActualizarId == ordenId) cerrarActualizarEstadoOrden();
+      if (typeof renderPedidos === 'function') renderPedidos();
+      if (typeof _recargarTablaPendienteDevolucion === 'function') _recargarTablaPendienteDevolucion();
+      if (typeof _recargarTablaDevolucionTienda === 'function') _recargarTablaDevolucionTienda();
+      if (typeof _refrescarCajaActual === 'function') _refrescarCajaActual();
+      if (!r.ok) return { cerrar: true, aviso: data.error || 'La orden ya cambió' };
 
-    if (typeof renderPedidos === 'function') renderPedidos();
-    if (typeof _recargarTablaPendienteDevolucion === 'function') _recargarTablaPendienteDevolucion();
-    if (typeof _recargarTablaDevolucionTienda === 'function') _recargarTablaDevolucionTienda();
-    if (typeof _refrescarCajaActual === 'function') _refrescarCajaActual();
-  } catch (err) {
-    if (foto) _fotoDevolucionSinConfirmar = { ordenId: ordenId, blob: foto };
-    if (btnEl) { btnEl.disabled = false; }
-    if (errEl) {
-      errEl.textContent = err.message || 'Error al procesar la devolución.';
-      errEl.style.display = 'block';
-    } else if (typeof showNotif === 'function') {
-      showNotif(err.message || 'Error al procesar la devolución.');
-    }
-  }
+      var cod = '#' + (d.codigo || '');
+      var aviso = !vuelve
+        ? cod + ': almacén espera el paquete para devolverlo a la tienda'
+        : data.duplicada
+        ? cod + ': se creó la orden de reintento #' + data.nuevoCodigo + ', sale el ' + fechaCortaDia(data.fechaReparto) +
+          (data.etapa === 'por_recibir' ? ' (almacén espera el paquete)' : '')
+        : data.etapa === 'por_recibir'
+        ? cod + ': almacén espera el paquete de ' + d.moto + '; sale el ' + fechaCortaDia(data.fechaReparto)
+        : cod + ': en almacén, sale el ' + fechaCortaDia(data.fechaReparto) + ' (falta liberar su salida)';
+      return { cerrar: true, aviso: aviso };
+    },
+  });
 };
 
 /* Catálogo de distritos vigente para el combobox del modal "Actualizar

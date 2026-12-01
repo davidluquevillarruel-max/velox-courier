@@ -83,6 +83,147 @@ function showNotif(msg, duracion = 2500) {
 }
 
 /* ============================================================
+   FECHAS DE LIMA (para mostrar; las que mandan las calcula el servidor)
+   ============================================================ */
+/* 'YYYY-MM-DD' de hoy en Lima, o `dias` después */
+function hoyLima(dias) {
+  var d = new Date(Date.now() + (dias || 0) * 86400000);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(d);
+}
+/* 'YYYY-MM-DD' → 'mié 03/12' */
+function fechaCortaDia(f) {
+  if (!f) return '';
+  var p = String(f).slice(0, 10).split('-');
+  var dia = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay()];
+  return dia + ' ' + p[2] + '/' + p[1];
+}
+/* La misma regla que fechaSalidaSiguiente del servidor (routes/ordenes.js):
+   el día siguiente a su reparto, nunca antes de hoy. Solo para mostrarla
+   en la ventana: la que se guarda la calcula el servidor. */
+function fechaSalidaSiguienteLima(fechaReparto) {
+  var hoy = hoyLima(0);
+  if (!fechaReparto) return { fecha: hoy, ajustada: false };
+  var p = String(fechaReparto).slice(0, 10).split('-');
+  var sig = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + 1)).toISOString().slice(0, 10);
+  return sig < hoy ? { fecha: hoy, ajustada: true } : { fecha: sig, ajustada: false };
+}
+
+function escHTML(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/* Datos de la orden en el botón que abre una ventana de devolución
+   (Pendiente devolución y "Actualizar orden"): la ventana los lee de ahí */
+function atributosOrdenVentana(o) {
+  return 'data-codigo="' + escHTML(o.codigo) + '" data-cliente="' + escHTML(o.dest_nombre) + '" ' +
+    'data-moto="' + escHTML(o.motorizado || '') + '" data-estado="' + escHTML(o.estado) + '" ' +
+    'data-condicion="' + escHTML(o.condicionEspecial || '') + '" ' +
+    'data-fecha-reparto="' + escHTML(o.fecha_reparto || o.fecha_asignacion || o.fecha || '') + '"';
+}
+
+/* ============================================================
+   VENTANA DE CONFIRMACIÓN DEL SISTEMA (no confirm())
+   La usan "Sin ingreso" y "Devuelto" (Pendiente devolución, "Actualizar
+   orden"). El mismo comportamiento que la de Autoasignar:
+   · Cancelar es el azul y queda con el foco: Enter cancela.
+   · Cancelar, Esc, tocar afuera o el botón atrás del celular (entrada
+     propia en el historial) cierran sin hacer nada.
+   · Mientras corre onConfirmar, todo desactivado y Esc / afuera no
+     cierran: un doble toque manda una sola vez.
+   opciones: { titulo, icono, infoHTML, cuerpoHTML, textoConfirmar,
+     claseConfirmar, textoEnCurso, botonOrigen,
+     onConfirmar(ventana) → Promise<{ cerrar, aviso } | { error }> }
+   onConfirmar decide: { cerrar: true, aviso } cierra y avisa; { error }
+   deja la ventana abierta con el error en rojo.
+   ============================================================ */
+var _ventanaConf = null;
+
+function abrirVentanaConfirmar(op) {
+  if (_ventanaConf) return null;
+  var el = document.createElement('div');
+  el.className = 'ventana-conf-overlay';
+  el.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.40);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px';
+  el.innerHTML =
+    '<div role="alertdialog" aria-modal="true" aria-labelledby="ventana-conf-titulo" ' +
+         'style="background:var(--color-bg-primary);border-radius:var(--radius-lg);padding:24px;width:440px;max-width:100%;max-height:90vh;overflow-y:auto;box-shadow:var(--shadow-lg)">' +
+      '<div id="ventana-conf-titulo" style="font-size:16px;font-weight:600;margin-bottom:10px">' +
+        (op.icono ? '<i class="ti ' + op.icono + '" aria-hidden="true"></i> ' : '') + escHTML(op.titulo) + '</div>' +
+      (op.infoHTML ? '<div style="font-size:13px;color:var(--color-text-secondary);background:var(--color-bg-secondary);padding:8px 12px;border-radius:var(--radius-md);margin-bottom:12px">' + op.infoHTML + '</div>' : '') +
+      '<div class="ventana-conf-cuerpo" style="font-size:14px;line-height:1.5">' + (op.cuerpoHTML || '') + '</div>' +
+      '<div class="ventana-conf-error" role="alert" style="display:none;font-size:13px;color:var(--color-red-text);margin-top:10px"></div>' +
+      '<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:18px">' +
+        '<button type="button" class="btn ' + (op.claseConfirmar || '') + ' ventana-conf-ok">' + escHTML(op.textoConfirmar || 'Confirmar') + '</button>' +
+        '<button type="button" class="btn btn-primary ventana-conf-cancelar">Cancelar</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(el);
+
+  var estado = { el: el, ejecutando: false, historial: false, origen: op.botonOrigen || null };
+  _ventanaConf = estado;
+  var btnOk = el.querySelector('.ventana-conf-ok');
+  var btnCancelar = el.querySelector('.ventana-conf-cancelar');
+  var errEl = el.querySelector('.ventana-conf-error');
+
+  function cerrar(porAtras) {
+    if (_ventanaConf !== estado) return;
+    el.remove();
+    _ventanaConf = null;
+    document.removeEventListener('keydown', tecla, true);
+    if (estado.historial) {
+      estado.historial = false;
+      if (!porAtras) history.back();
+    }
+    if (estado.origen && document.body.contains(estado.origen)) estado.origen.focus();
+  }
+  function tecla(e) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!estado.ejecutando) cerrar(false);
+    }
+  }
+  estado.cerrarPorAtras = function() {
+    estado.historial = false;
+    if (!estado.ejecutando) cerrar(true);
+  };
+
+  el.addEventListener('click', function(e) { if (e.target === el && !estado.ejecutando) cerrar(false); });
+  document.addEventListener('keydown', tecla, true);
+  try { history.pushState({ ventanaConfirmar: true }, ''); estado.historial = true; } catch (e) {}
+
+  btnCancelar.onclick = function() { if (!estado.ejecutando) cerrar(false); };
+  btnOk.onclick = async function() {
+    if (estado.ejecutando) return;                 /* doble toque */
+    estado.ejecutando = true;
+    errEl.style.display = 'none';
+    var campos = el.querySelectorAll('input, select, textarea, button');
+    campos.forEach(function(c) { c.disabled = true; });
+    var textoOk = btnOk.innerHTML;
+    btnOk.innerHTML = '<i class="ti ti-loader"></i> ' + escHTML(op.textoEnCurso || 'Guardando…');
+    var res;
+    try { res = await op.onConfirmar(el); }
+    catch (err) { res = { error: 'Sin conexión: no se guardó nada. Probá de nuevo.' }; }
+    estado.ejecutando = false;
+    if (res && res.cerrar) {
+      cerrar(false);
+      if (res.aviso && typeof showNotif === 'function') showNotif(res.aviso, 5000);
+      return;
+    }
+    campos.forEach(function(c) { c.disabled = false; });
+    btnOk.innerHTML = textoOk;
+    errEl.textContent = (res && res.error) || 'No se pudo guardar. Probá de nuevo.';
+    errEl.style.display = 'block';
+    btnCancelar.focus();
+  };
+  btnCancelar.focus();
+  return el;
+}
+
+window.addEventListener('popstate', function() {
+  if (_ventanaConf) _ventanaConf.cerrarPorAtras();
+});
+
+/* ============================================================
    COMPRESIÓN DE IMÁGENES EN EL NAVEGADOR
    Requisito no negociable del módulo de fotos (DECISIONES.md
    D-003): sin comprimir antes de subir, el almacenamiento sale

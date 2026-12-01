@@ -109,8 +109,14 @@ function _badgeCondicionEspecial(condicion) {
    las Canceladas o con condición especial. Se calcula solo, no es una
    columna aparte en la base: sale de estado + condición + devuelto +
    devuelto_tienda. Compartido con js/devolucion-tienda.js. */
+/* Sub-estado: en qué paso de la devolución está (las etapas de almacén
+   "por recibir" / "por liberar" las pone el servidor, ver server/almacen.js).
+   Devolución Tienda lista solo las "en-almacen": una que el almacén
+   todavía no recibió no se le puede devolver a la tienda. */
 function _subEstadoOrden(o) {
   if (o.estado === 'anulado') return '';
+  if (o.almacen_etapa === 'por_recibir') return 'por-recibir';
+  if (o.almacen_etapa === 'por_liberar') return 'por-liberar';
   /* 'devolucion' = estado final que deja "Devolución Tienda" */
   var aplica = (o.estado === 'cancelado' || o.estado === 'devolucion' || o.condicionEspecial) && parseInt(o.devuelto) > 0;
   if (!aplica) return '';
@@ -119,6 +125,9 @@ function _subEstadoOrden(o) {
 
 function _badgeSubEstado(o) {
   var sub = _subEstadoOrden(o);
+  if (sub === 'por-recibir') return '<span class="badge reprogramado" title="Almacén espera el paquete' +
+    (o.motorizado_devuelve ? ' (lo trae ' + escHTML(o.motorizado_devuelve) + ')' : '') + '">Por recibir</span>';
+  if (sub === 'por-liberar') return '<span class="badge asignado" title="En almacén: falta liberar su salida">Por liberar</span>';
   if (sub === 'en-almacen') return '<span class="badge reprogramado">En almacén</span>';
   if (sub === 'devuelto')   return '<span class="badge entregado">Devuelto</span>';
   return '<span style="color:var(--color-text-tertiary)">—</span>';
@@ -133,15 +142,13 @@ function _celdaDevuelto(o) {
   if (!califica) {
     return '<span style="color:var(--color-text-tertiary)">—</span>';
   }
-  var codigo = String(o.codigo || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-  return '<button class="btn btn-sm" style="padding:4px 8px" title="Confirmar devolución" ' +
-    'data-codigo="' + codigo + '" data-fotos-devolucion="' + (parseInt(o.fotos_devolucion_total) || 0) + '" ' +
-    'onclick="confirmarDevolucionDesdeTabla(' + o.id + ', this)"><i class="ti ti-package-import"></i> Confirmar</button>';
+  return '<button class="btn btn-sm" style="padding:4px 8px" title="Devuelto: vuelve al almacén" ' +
+    atributosOrdenVentana(o) + ' onclick="confirmarDevolucionDesdeTabla(' + o.id + ', this)"><i class="ti ti-package-import"></i> Confirmar</button>';
 }
 
-/* La misma acción que "Confirmar devolución" del modal. Ya no hay
-   confirm(): confirmarDevolucionOrden pide primero la foto, y aceptarla
-   ("Usar foto y confirmar") es la confirmación */
+/* La misma acción que "Confirmar devolución" del modal: la ventana
+   "Devuelto" con la fecha de la nueva salida (sin foto: la saca el almacén
+   al recibir el paquete) */
 window.confirmarDevolucionDesdeTabla = function(ordenId, btnEl) {
   if (typeof confirmarDevolucionOrden === 'function') confirmarDevolucionOrden(ordenId, btnEl);
 };

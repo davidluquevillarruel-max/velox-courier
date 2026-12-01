@@ -65,7 +65,8 @@ function filtrarTablaOrdenes(cfg) {
     if (cols.devuelto != null)
       checks.push(!soloPendientes || celdas[cols.devuelto].querySelector('button') !== null);
     if (cols.subestado != null) {
-      var etiqueta = subestado === 'en-almacen' ? 'En almacén' : subestado === 'devuelto' ? 'Devuelto' : '';
+      var etiqueta = { 'en-almacen': 'En almacén', 'devuelto': 'Devuelto',
+                       'por-recibir': 'Por recibir', 'por-liberar': 'Por liberar' }[subestado] || '';
       checks.push(!subestado || celdas[cols.subestado].textContent.trim() === etiqueta);
     }
 

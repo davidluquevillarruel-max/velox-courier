@@ -188,10 +188,12 @@
         Con condición especial
       </label>
 
-      <!-- Filtro de sub-estado (En almacén / Devuelto a tienda) -->
+      <!-- Filtro de sub-estado (Por recibir / Por liberar / En almacén / Devuelto a tienda) -->
       <select id="f-filtro-subestado-pedidos" class="filter-select" onchange="filtrarTablaPedidos()"
               style="min-width:160px">
         <option value="">Todos los sub-estados</option>
+        <option value="por-recibir">Por recibir</option>
+        <option value="por-liberar">Por liberar</option>
         <option value="en-almacen">En almacén</option>
         <option value="devuelto">Devuelto</option>
       </select>

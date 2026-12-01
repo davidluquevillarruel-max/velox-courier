@@ -168,7 +168,10 @@ async function sincronizarCustodia(tx, ids, opciones = {}) {
              c.de, c.a, c.motivo,
              CASE WHEN c.a = 'moto' THEN c.moto WHEN c.de = 'moto' THEN c.moto_antes END,
              @usr, (SELECT nombre FROM usuarios WHERE id = @usr),
+             /* "Antes con X" solo si de verdad cambió de moto (un "sin
+                ingreso" sigue con el mismo y no lleva nota) */
              ISNULL(@nota, CASE WHEN c.a = 'moto' AND c.de = 'moto' AND c.moto_antes IS NOT NULL
+                                     AND c.moto_antes <> ISNULL(c.moto, -1)
                                 THEN N'Antes con ' + (SELECT nombre FROM motorizados WHERE id = c.moto_antes) END)
       FROM @c c
       WHERE c.a <> 'traspasada'

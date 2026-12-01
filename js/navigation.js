@@ -22,6 +22,8 @@ function showPage(id) {
     /* Gestión / Motorizado: plata de la Caja; gestores y el motorizado
        (este, solo su propio detalle: lo frena el servidor) */
     if (id === 'gestion-motos' && rol !== 'admin' && rol !== 'operador' && rol !== 'motorizado') id = 'pedidos';
+    /* Almacén: solo gestores (el servidor le da 403 al resto) */
+    if (id === 'almacen' && rol !== 'admin' && rol !== 'operador') id = 'pedidos';
   }
 
   document.querySelectorAll('.nav-item').forEach(function(n) {
@@ -48,6 +50,7 @@ function showPage(id) {
       if (id === 'pedidos')          initPedidos();
       if (id === 'pendiente-devolucion') initPendienteDevolucion();
       if (id === 'devolucion-tienda') initDevolucionTienda();
+      if (id === 'almacen')          initAlmacen();
       if (id === 'clientes')         initClientes();
       if (id === 'gestion-motos')    initGestionMotos();
       if (id === 'evidencias')       initEvidencias();
@@ -160,6 +163,12 @@ function _obtenerSesion() {
 function _aplicarPermisosPorRol() {
   var sesion = _obtenerSesion();
   if (!sesion) return;
+
+  /* Almacén: solo admin y operador */
+  if (sesion.rol !== 'admin' && sesion.rol !== 'operador') {
+    var navAlm = document.getElementById('nav-almacen');
+    if (navAlm) navAlm.style.display = 'none';
+  }
 
   /* Gestión / Motorizado: admin, operador y el motorizado (lo suyo) */
   if (sesion.rol !== 'admin' && sesion.rol !== 'operador' && sesion.rol !== 'motorizado') {

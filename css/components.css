@@ -1686,3 +1686,55 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
   .visor-acciones { gap: 8px; padding-left: 12px; padding-right: 12px; }
   .visor-btn { flex: 1; min-width: 0; min-height: 48px; font-size: 15px; }
 }
+
+/* ════════════════════════════════════════════
+   ALMACÉN (pages/almacen.html, js/almacen.js)
+════════════════════════════════════════════ */
+.alm-kpis { grid-template-columns: repeat(3, 1fr); }
+.alm-kpis .metric { cursor: pointer; }
+.alm-kpis .metric:focus-visible { outline: 2px solid var(--color-blue); outline-offset: 2px; }
+
+.alm-motivo {
+  display: inline-block;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.alm-motivo-sin-ingreso { background: var(--color-amber-icon); color: var(--color-amber-text); font-weight: 600; }
+.alm-motivo-revisar     { background: var(--color-red-bg);     color: var(--color-red-text); }
+
+.alm-lugar { white-space: nowrap; color: var(--color-text-secondary); }
+.alm-lugar-moto { color: var(--color-amber-text); font-weight: 500; }
+
+/* Paquete de más de N días: una marca a la izquierda de la fila */
+#tabla-almacen tr.alm-viejo td:first-child { box-shadow: inset 3px 0 0 var(--color-red-text), 2px 0 4px rgba(0,0,0,0.06); }
+
+.alm-moto { padding: 10px 0; border-bottom: 1px solid var(--color-border-tertiary); }
+.alm-moto:last-child { border-bottom: none; }
+.alm-moto-cab { font-size: 13px; margin-bottom: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.alm-moto-lista { display: flex; flex-wrap: wrap; gap: 6px; }
+.alm-paq {
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-tertiary);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  max-width: 100%;
+}
+.alm-paq:hover { background: var(--color-bg-secondary); }
+.alm-paq-sin-ingreso { background: var(--color-amber-bg); border-color: var(--color-amber); }
+.alm-paq-viejo { border-color: var(--color-red-text); }
+
+.alm-movs { list-style: none; margin: 0; padding: 0; }
+.alm-mov { padding: 8px 0 8px 12px; border-left: 2px solid var(--color-border-tertiary); margin-left: 4px; }
+.alm-mov-sin-ingreso { border-left-color: var(--color-amber); }
+.alm-mov-cab { font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+.alm-mov-fecha { margin-left: auto; font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; }
+.alm-mov-det { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }

@@ -12,6 +12,37 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 1 de diciembre de 2026.
 
+- **Libro ALMACÉN, parte 4: página "Almacén" (1/12, commit en local, SIN push; frontend + un
+  arreglo chico en `server/almacen.js`: hay que reiniciar el servidor).** `pages/almacen.html` y
+  `js/almacen.js` (nuevos), `index.html`, `js/navigation.js`, `css/components.css`, `server/almacen.js`.
+  - **Menú** "Almacén" (`#nav-almacen`, ícono `ti-packages`) entre Devolución Tienda y Motorizados,
+    solo admin y operador (`_aplicarPermisosPorRol` lo esconde al resto y `showPage` manda al visor a
+    Pedidos; el servidor da 403).
+  - **Cuadros** (tocarlos filtra): En almacén, Con motorizados y "Más de N días" (N =
+    `DIAS_ALERTA_ALMACEN` del servidor, hoy 3; "más de" = días > N; los "sin dato" de la carga inicial
+    no cuentan). Cuentan paquetes, no órdenes.
+  - **Tabla** (un paquete por fila; filtros solo en ese navegador): Código (y "reintento de #C-x"),
+    Tienda, Destinatario, Distrito, Motivo, Dónde (Almacén / el moto), Desde, Días (en rojo y con
+    marca a la izquierda si pasa de N; "sin dato" si no se sabe) e Historial. Filtros: buscador
+    (palabras en cualquier campo, sin tildes), dónde, motivo, tienda y el chip "Más de N días".
+  - **Paquetes por motorizado:** cada moto con sus paquetes (código · motivo · días), los "Sin ingreso"
+    en amarillo y los viejos con borde rojo; tocar uno abre su historial.
+  - **Historial** (ventana; Esc, afuera y atrás la cierran): las órdenes del paquete y cada movimiento
+    (tipo, de → a, fecha y hora, código, moto, motivo, nota y quién).
+  - Refresco cada 8 s; si nada cambió no se repinta.
+  - **Arreglo en el servidor:** el movimiento de un "Sin ingreso" llevaba la nota "Antes con X" aunque
+    el moto no cambiaba; ahora esa nota sale solo si de verdad cambió de moto.
+  - **Probado el 1/12** (3001; a 375 px y en PC): cuadros 25 / 52 / 1 con los datos de prueba (52 = 47
+    de la carga inicial + 5 de prueba, el ausente y su reintento cuentan 1), filtros y cuadros que
+    filtran (52 + 25 = 77), "Sin ingreso" encuentra C-1316 y "C-1321 reintento de C-1318", las 2
+    ausentes sin reintento para revisar, por moto con 2 sin ingreso y 1 de más de 3 días, historial con
+    las 2 órdenes y los 2 movimientos, Esc / atrás / afuera lo cierran; la página no se desliza de
+    costado. La API de la parte 2 otra vez: 56 de 56. Datos y usuarios de prueba borrados, PRUEBA CAJA
+    (tienda y moto) otra vez inactivos, y el libro quedó con los 72 movimientos de la carga inicial.
+  - **Ojo, SQL a mano:** un UPDATE de `ordenes` necesita `QUOTED_IDENTIFIER ON` (ya pasaba por el
+    índice de `fecha_reparto`; ahora también por `ix_ordenes_custodia_activa`): con `sqlcmd`, siempre
+    `-I`. La app (`mssql`) ya lo tiene.
+
 - **Libro ALMACÉN, parte 3: columna "Sin ingreso" en Pendiente devolución (1/12, commit en local,
   SIN push; solo frontend, usa la ruta de la parte 2).** `pages/pendiente-devolucion.html`,
   `js/pendiente-devolucion.js`, `js/pedidos.js`, `css/components.css`.
@@ -43,7 +74,7 @@ Velox Courier — internal management system for a courier/delivery company in L
   `D:\courier-veloxelox_agregar_almacen.sql`, gitignored). En producción va ANTES del `git
   pull`, con `sa` y `sqlcmd -I -f 65001` (sin `-f 65001` los acentos del resumen salen rotos): sin
   las columnas, crear / asignar / cerrar / devolver órdenes da 500. Toca el servidor: `pm2
-  restart velox`.** La parte 3 (columna "Sin ingreso") está arriba; falta la 4 (página Almacén). `server/almacen.js` (nuevo), `server/routes/almacen.js` (nuevo), `server/routes/ordenes.js`,
+  restart velox`.** Las partes 3 (columna "Sin ingreso") y 4 (página Almacén) están arriba. `server/almacen.js` (nuevo), `server/routes/almacen.js` (nuevo), `server/routes/ordenes.js`,
   `server/routes/reasignaciones.js`, `server/routes/motorizados.js`, `server/server.js`.
   - **Migración:** en `ordenes`, `custodia` (`almacen` / `moto` / `cliente` / `tienda` /
     `traspasada` / `sin_paquete` / `anulada`, con CHECK), `custodia_motivo` (sin_asignar, asignado,
@@ -1743,6 +1774,8 @@ Velox Courier — internal management system for a courier/delivery company in L
   `ifVersion` se compara (el último que guarda pisa). Decidido no arreglarlo por ahora (14/11);
   detalle y arreglo en la nota de arriba.
 - **El cuadre de las cajas** se revisa con `node scripts/verificar-cuadre-cajas.js` (desde `server/`).
+- **Importador de Excel y almacén:** `importar-ordenes-excel.js` no llena la custodia: después de
+  importar, volver a correr `velox_agregar_almacen.sql` (carga solo las órdenes sin custodia).
 - **Importador de Excel:** `server/scripts/importar-ordenes-excel.js` todavía arranca en 1000. Con la
   base vacía, sus órdenes saldrían desde C-1001, y las siguientes seguirían desde ahí. Cambiarlo antes
   de importar.

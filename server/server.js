@@ -61,6 +61,7 @@ app.use('/api/tarifas',      require('./routes/tarifas'));
 app.use('/api/caja',         require('./routes/caja'));
 app.use('/api/notificaciones', require('./routes/notificaciones'));
 app.use('/api/reasignaciones', require('./routes/reasignaciones'));
+app.use('/api/almacen',      require('./routes/almacen'));
 
 /* ── Ruta de salud ── */
 app.get('/api/ping', (req, res) => {

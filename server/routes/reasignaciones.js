@@ -25,6 +25,7 @@
 const express = require('express');
 const router  = express.Router();
 const { getPool, sql } = require('../db');
+const { sincronizarCustodia } = require('../almacen');
 const { requireAuth, requireRol } = require('../middleware/auth');
 const { ahoraLima, proximaMedianocheLima, cerrarReasignacionesViejas } = require('../avisos');
 
@@ -266,6 +267,10 @@ router.post('/:id/aceptar', async (req, res) => {
       await tx.commit(); tx = null;
       return res.status(409).json({ error: 'La orden ya no está disponible: ' + ra.moto_de + ' la cerró o la oficina la cambió.', estado: 'cancelada' });
     }
+
+    /* El paquete pasa de un moto al otro: movimiento del almacén en la
+       misma transacción (server/almacen.js) */
+    await sincronizarCustodia(tx, [ra.id_orden], { idUsuario: req.usuario.id });
 
     await new sql.Request(tx)
       .input('id', sql.Int, id)

@@ -12,6 +12,9 @@ const { requireAuth, requireRol } = require('../middleware/auth');
 const { r2Habilitado, generarUrlSubidaEvidencia, esUrlDeOrden } = require('../r2');
 const { guardarFoto, rutaArchivo, existeFoto } = require('../almacenamiento-local');
 const { tipoAvisoDeOrden, registrarAvisoSiNace, registrarAvisoObservacion } = require('../avisos');
+/* Libro ALMACÉN: todo cambio de una orden que pueda moverla de manos
+   va en una transacción junto con sincronizarCustodia (server/almacen.js) */
+const { enTransaccion, sincronizarCustodia } = require('../almacen');
 
 /* Todas las rutas de este archivo exigen sesión */
 router.use(requireAuth);
@@ -634,8 +637,8 @@ router.post('/', requireRol(...GESTORES), async (req, res) => {
       id_motorizado = moto.id;
     }
 
-    const nueva = await insertarConCodigoNuevo(pool, async (codigo) => {
-      const insertRes = await pool.request()
+    const nueva = await insertarConCodigoNuevo(pool, (codigo) => enTransaccion(pool, async (tx) => {
+      const insertRes = await new sql.Request(tx)
         .input('codigo',       sql.NVarChar,      codigo)
         .input('fecha',        sql.Date,          o.fecha)
         .input('hora',         sql.NVarChar,      o.horaAsig || null)
@@ -683,8 +686,11 @@ router.post('/', requireRol(...GESTORES), async (req, res) => {
           );
           SELECT SCOPE_IDENTITY() AS id;
         `);
-      return insertRes.recordset[0].id;
-    });
+      const idNuevo = insertRes.recordset[0].id;
+      /* Entra al almacén (o sale ya con el moto, si se creó asignada) */
+      await sincronizarCustodia(tx, [idNuevo], { idUsuario: req.usuario.id });
+      return idNuevo;
+    }));
 
     res.status(201).json({ id: nueva.id, codigo: nueva.codigo });
   } catch (err) {
@@ -759,8 +765,8 @@ router.post('/rafaga', requireRol(...GESTORES), async (req, res) => {
     if (!id_origen)   return res.status(500).json({ error: 'Origen no encontrado: GAMARRA' });
 
     try {
-      const nueva = await insertarConCodigoNuevo(pool, async (codigo) => {
-        const insertRes = await pool.request()
+      const nueva = await insertarConCodigoNuevo(pool, (codigo) => enTransaccion(pool, async (tx) => {
+        const insertRes = await new sql.Request(tx)
           .input('codigo',      sql.NVarChar,         codigo)
           .input('fecha',       sql.Date,             fecha)
           .input('hora',        sql.NVarChar,         hora)
@@ -784,8 +790,10 @@ router.post('/rafaga', requireRol(...GESTORES), async (req, res) => {
             );
             SELECT SCOPE_IDENTITY() AS id;
           `);
-        return insertRes.recordset[0].id;
-      });
+        const idNuevo = insertRes.recordset[0].id;
+        await sincronizarCustodia(tx, [idNuevo], { idUsuario: req.usuario.id });
+        return idNuevo;
+      }));
       res.status(201).json({ id: nueva.id, codigo: nueva.codigo });
     } catch (err) {
       /* Dos reintentos de la misma foto llegaron a la vez: el segundo
@@ -1022,18 +1030,22 @@ router.patch('/:id/estado', soloAdminSiAnulada, async (req, res) => {
 
     const avisoAntes = await tipoAvisoDeOrden(pool, req.params.id);
     const ifVersion = bufferDeVersion(req.body.ifVersion);
-    const request = pool.request()
-      .input('id',        sql.BigInt,   req.params.id)
-      .input('estado',    sql.NVarChar, estado)
-      .input('metodo',    sql.NVarChar, metodoPago || '')
-      .input('condicion', sql.NVarChar, condicionEspecial || null);
-    let whereVersion = '';
-    if (ifVersion) { request.input('ifVersion', sql.VarBinary(8), ifVersion); whereVersion = ' AND row_version = @ifVersion'; }
-
-    const result = await request.query(
-      `UPDATE ordenes SET estado = @estado, metodo_pago = @metodo, condicion_especial = @condicion WHERE id = @id${whereVersion}`
-    );
-    if (ifVersion && result.rowsAffected[0] === 0) {
+    /* El cambio de estado y el del almacén, juntos o ninguno */
+    const filas = await enTransaccion(pool, async (tx) => {
+      const request = new sql.Request(tx)
+        .input('id',        sql.BigInt,   req.params.id)
+        .input('estado',    sql.NVarChar, estado)
+        .input('metodo',    sql.NVarChar, metodoPago || '')
+        .input('condicion', sql.NVarChar, condicionEspecial || null);
+      let whereVersion = '';
+      if (ifVersion) { request.input('ifVersion', sql.VarBinary(8), ifVersion); whereVersion = ' AND row_version = @ifVersion'; }
+      const result = await request.query(
+        `UPDATE ordenes SET estado = @estado, metodo_pago = @metodo, condicion_especial = @condicion WHERE id = @id${whereVersion}`
+      );
+      if (result.rowsAffected[0] > 0) await sincronizarCustodia(tx, [req.params.id], { idUsuario: req.usuario.id });
+      return result.rowsAffected[0];
+    });
+    if (ifVersion && filas === 0) {
       const fresca = await conflictoDeVersion(pool, req.params.id);
       if (!fresca) return res.status(404).json({ error: 'Orden no encontrada' });
       return res.status(409).json({ error: 'Esta orden fue modificada por otro usuario mientras la editabas.', orden: fresca });
@@ -1119,25 +1131,30 @@ router.patch('/:id/resolver', soloAdminSiAnulada, async (req, res) => {
     if (bloqueo) return res.status(400).json({ error: bloqueo, diaPagado: true });
 
     const ifVersion = bufferDeVersion(req.body.ifVersion);
-    const request = pool.request()
-      .input('id',     sql.BigInt,   ordenId)
-      .input('estado', sql.NVarChar, resultado)
-      .input('medio',  sql.NVarChar, medio)
-      .input('motivo', sql.NVarChar, motivo || null);
-    let whereVersion = '';
-    if (ifVersion) { request.input('ifVersion', sql.VarBinary(8), ifVersion); whereVersion = ' AND row_version = @ifVersion'; }
+    /* El cierre y el movimiento del almacén, juntos o ninguno */
+    const filas = await enTransaccion(pool, async (tx) => {
+      const request = new sql.Request(tx)
+        .input('id',     sql.BigInt,   ordenId)
+        .input('estado', sql.NVarChar, resultado)
+        .input('medio',  sql.NVarChar, medio)
+        .input('motivo', sql.NVarChar, motivo || null);
+      let whereVersion = '';
+      if (ifVersion) { request.input('ifVersion', sql.VarBinary(8), ifVersion); whereVersion = ' AND row_version = @ifVersion'; }
 
-    /* Entregado conserva el motivo del último intento fallido (es
-       historia); los otros resultados lo pisan con el de este intento.
-       El medio de pago se guarda solo si se entregó con cobro. */
-    const result = await request.query(`
-      UPDATE ordenes
-      SET estado = @estado,
-          medio_pago = CASE WHEN @estado = 'entregado' AND metodo_pago = 'contraentrega' THEN @medio ELSE medio_pago END,
-          motivo_no_entrega = CASE WHEN @estado = 'entregado' THEN motivo_no_entrega ELSE @motivo END
-      WHERE id = @id AND estado = 'en-proceso'${whereVersion}
-    `);
-    if (result.rowsAffected[0] === 0) {
+      /* Entregado conserva el motivo del último intento fallido (es
+         historia); los otros resultados lo pisan con el de este intento.
+         El medio de pago se guarda solo si se entregó con cobro. */
+      const result = await request.query(`
+        UPDATE ordenes
+        SET estado = @estado,
+            medio_pago = CASE WHEN @estado = 'entregado' AND metodo_pago = 'contraentrega' THEN @medio ELSE medio_pago END,
+            motivo_no_entrega = CASE WHEN @estado = 'entregado' THEN motivo_no_entrega ELSE @motivo END
+        WHERE id = @id AND estado = 'en-proceso'${whereVersion}
+      `);
+      if (result.rowsAffected[0] > 0) await sincronizarCustodia(tx, [ordenId], { idUsuario: req.usuario.id });
+      return result.rowsAffected[0];
+    });
+    if (filas === 0) {
       const fresca = await conflictoDeVersion(pool, ordenId);
       if (!fresca) return res.status(404).json({ error: 'Orden no encontrada' });
       return res.status(409).json({ error: 'Esta orden fue modificada por otro usuario mientras la llenabas.', orden: fresca });
@@ -1645,32 +1662,38 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
     if (bloqueo) return res.status(400).json({ error: bloqueo, diaPagado: true });
 
     const ifVersion = bufferDeVersion(req.body.ifVersion);
-    const request = pool.request()
-      .input('id',    sql.BigInt, req.params.id)
-      .input('moto',  sql.Int,    id_motorizado)
-      .input('fasig', sql.Date,   fechaAsignacion)
-      .input('ahora', sql.VarChar(19), ahoraEnLima());
-    let whereVersion = '';
-    if (ifVersion) { request.input('ifVersion', sql.VarBinary(8), ifVersion); whereVersion = ' AND row_version = @ifVersion'; }
+    /* Asignar / desasignar / pasar a otro moto mueve el paquete: va
+       en la misma transacción que el movimiento del almacén */
+    const filas = await enTransaccion(pool, async (tx) => {
+      const request = new sql.Request(tx)
+        .input('id',    sql.BigInt, req.params.id)
+        .input('moto',  sql.Int,    id_motorizado)
+        .input('fasig', sql.Date,   fechaAsignacion)
+        .input('ahora', sql.VarChar(19), ahoraEnLima());
+      let whereVersion = '';
+      if (ifVersion) { request.input('ifVersion', sql.VarBinary(8), ifVersion); whereVersion = ' AND row_version = @ifVersion'; }
 
-    const result = await request.query(`
-      UPDATE ordenes
-      SET fecha_asignacion = @fasig,
-          id_motorizado    = @moto,
-          /* asignada_en (orden de las listas del motorizado, la última
-             arriba): desasignar la borra; asignarla o pasarla a OTRO
-             motorizado pone ahora (Lima); el mismo motorizado la
-             conserva, así cambiar solo la fecha de reparto o guardar
-             "Actualizar orden" no la sube al principio. (id_motorizado
-             a la derecha del = es el valor de antes del UPDATE.) */
-          asignada_en      = CASE
-                               WHEN @moto IS NULL THEN NULL
-                               WHEN id_motorizado = @moto THEN asignada_en
-                               ELSE CONVERT(datetime2(0), @ahora, 120)
-                             END
-      WHERE id = @id${whereVersion}
-    `);
-    if (ifVersion && result.rowsAffected[0] === 0) {
+      const result = await request.query(`
+        UPDATE ordenes
+        SET fecha_asignacion = @fasig,
+            id_motorizado    = @moto,
+            /* asignada_en (orden de las listas del motorizado, la última
+               arriba): desasignar la borra; asignarla o pasarla a OTRO
+               motorizado pone ahora (Lima); el mismo motorizado la
+               conserva, así cambiar solo la fecha de reparto o guardar
+               "Actualizar orden" no la sube al principio. (id_motorizado
+               a la derecha del = es el valor de antes del UPDATE.) */
+            asignada_en      = CASE
+                                 WHEN @moto IS NULL THEN NULL
+                                 WHEN id_motorizado = @moto THEN asignada_en
+                                 ELSE CONVERT(datetime2(0), @ahora, 120)
+                               END
+        WHERE id = @id${whereVersion}
+      `);
+      if (result.rowsAffected[0] > 0) await sincronizarCustodia(tx, [req.params.id], { idUsuario: req.usuario.id });
+      return result.rowsAffected[0];
+    });
+    if (ifVersion && filas === 0) {
       const fresca = await conflictoDeVersion(pool, req.params.id);
       if (!fresca) return res.status(404).json({ error: 'Orden no encontrada' });
       return res.status(409).json({ error: 'Esta orden fue modificada por otro usuario mientras la editabas.', orden: fresca });
@@ -1695,6 +1718,62 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
      "en almacén" pendiente de devolver a la tienda (ver
      PATCH /:id/devolver-tienda y la página "Devolución Tienda").
 ──────────────────────────────────────────────────────────── */
+/* Copia de una orden AUSENTE para reintentar la entrega (la usan
+   "Devuelto" y "Sin ingreso"). Va dentro de la transacción `tx` del
+   que la llama; el código C-n sale con insertarConCodigoNuevo (lee el
+   siguiente con `pool` y reintenta si otro lo tomó a la vez).
+   · Devuelto: sin motorizado ni día (vuelve a Asignación).
+   · Sin ingreso: con el MISMO moto (el paquete nunca pasó por el
+     almacén) y el día de reparto elegido. */
+async function crearReintentoAusente(pool, tx, orden, { idMotorizado, fechaAsignacion }) {
+  return insertarConCodigoNuevo(pool, async (codigo) => {
+    const insertRes = await new sql.Request(tx)
+      .input('codigo',       sql.NVarChar,      codigo)
+      .input('id_tienda',    sql.Int,           orden.id_tienda)
+      .input('id_origen',    sql.Int,           orden.id_origen)
+      .input('id_distrito',  sql.Int,           orden.id_distrito)
+      .input('id_moto',      sql.Int,           idMotorizado)
+      .input('fasig',        sql.Date,          fechaAsignacion)
+      .input('ahora',        sql.VarChar(19),   ahoraEnLima())
+      .input('dest_nombre',  sql.NVarChar,      orden.dest_nombre)
+      .input('dest_tel',     sql.NVarChar,      orden.dest_telefono)
+      .input('dest_tel2',    sql.NVarChar,      orden.dest_telefono_2)
+      .input('dest_dir',     sql.NVarChar,      orden.dest_direccion)
+      .input('metodo',       sql.NVarChar,      orden.metodo_pago)
+      /* El pre-pago (si lo había) se consumió en el intento que quedó
+         Ausente — la copia que sale de nuevo a reparto siempre nace
+         en Post pago (PENDIENTE), nunca hereda el PAGADO original */
+      .input('pago_velox',   sql.NVarChar,      'PENDIENTE')
+      .input('delivery',     sql.Decimal(10,2), orden.delivery_base)
+      .input('pago_moto',    sql.Decimal(10,2), orden.pago_moto_base)
+      .input('especial',     sql.Bit,           orden.producto_especial)
+      .input('obs',          sql.NVarChar,      orden.observaciones)
+      .input('reprog_de',    sql.BigInt,        orden.id)
+      /* Hoy en Lima: GETDATE() del servidor (UTC) daba el día
+         siguiente después de las 19:00 */
+      .input('hoy',          sql.Date,          hoyEnLima())
+      .query(`
+        INSERT INTO ordenes (
+          codigo, fecha, id_tienda, id_origen, id_distrito, id_motorizado,
+          fecha_asignacion, asignada_en,
+          dest_nombre, dest_telefono, dest_telefono_2, dest_direccion,
+          estado, metodo_pago, pago_velox,
+          delivery_base, pago_moto_base,
+          producto_especial, observaciones, reprogramado_de
+        ) VALUES (
+          @codigo, @hoy, @id_tienda, @id_origen, @id_distrito, @id_moto,
+          @fasig, CASE WHEN @id_moto IS NULL THEN NULL ELSE CONVERT(datetime2(0), @ahora, 120) END,
+          @dest_nombre, @dest_tel, @dest_tel2, @dest_dir,
+          'en-proceso', @metodo, @pago_velox,
+          @delivery, @pago_moto,
+          @especial, @obs, @reprog_de
+        );
+        SELECT SCOPE_IDENTITY() AS id;
+      `);
+    return insertRes.recordset[0].id;
+  });
+}
+
 const ESTADOS_VUELVE_A_PROCESO = ['reprogramado', 'no-entregado'];
 const ESTADOS_UNA_SOLA_VEZ     = ['ausente', 'cancelado']; /* no cambian de estado al confirmar */
 
@@ -1726,68 +1805,33 @@ router.patch('/:id/devolver', requireRol(...GESTORES), soloAdminSiAnulada, async
       });
     }
 
+    const opcAlmacen = { idUsuario: req.usuario.id };
+
     if (orden.estado === 'cancelado' || CONDICIONES_ESPECIALES.includes(orden.condicion_especial)) {
       /* No vuelve a salir a reparto: queda en almacén pendiente de
          devolver a la tienda, no se toca el estado ni se duplica */
-      await pool.request()
-        .input('id', sql.BigInt, ordenId)
-        .query(`UPDATE ordenes SET devuelto = devuelto + 1 WHERE id = @id`);
-
+      await enTransaccion(pool, async (tx) => {
+        await new sql.Request(tx)
+          .input('id', sql.BigInt, ordenId)
+          .query(`UPDATE ordenes SET devuelto = devuelto + 1 WHERE id = @id`);
+        await sincronizarCustodia(tx, [ordenId], opcAlmacen);
+      });
       return res.json({ ok: true, duplicada: false, almacen: true });
     }
 
     if (orden.estado === 'ausente') {
-      /* Se cobró el viaje: la original se queda tal cual (con su cobro), se crea una copia */
-      await pool.request()
-        .input('id', sql.BigInt, ordenId)
-        .query(`UPDATE ordenes SET devuelto = devuelto + 1 WHERE id = @id`);
-
-      const codRes = await pool.request().query(`
-        SELECT ISNULL(MAX(CAST(SUBSTRING(codigo,3,LEN(codigo)) AS INT)),0) + 1 AS siguiente
-        FROM ordenes WHERE codigo LIKE 'C-%'
-      `);
-      const nuevoCodigo = `C-${codRes.recordset[0].siguiente}`;
-
-      const insertRes = await pool.request()
-        .input('codigo',       sql.NVarChar,      nuevoCodigo)
-        .input('id_tienda',    sql.Int,           orden.id_tienda)
-        .input('id_origen',    sql.Int,           orden.id_origen)
-        .input('id_distrito',  sql.Int,           orden.id_distrito)
-        .input('dest_nombre',  sql.NVarChar,      orden.dest_nombre)
-        .input('dest_tel',     sql.NVarChar,      orden.dest_telefono)
-        .input('dest_tel2',    sql.NVarChar,      orden.dest_telefono_2)
-        .input('dest_dir',     sql.NVarChar,      orden.dest_direccion)
-        .input('metodo',       sql.NVarChar,      orden.metodo_pago)
-        /* El pre-pago (si lo había) se consumió en el intento que quedó
-           Ausente — la copia que sale de nuevo a reparto siempre nace
-           en Post pago (PENDIENTE), nunca hereda el PAGADO original */
-        .input('pago_velox',   sql.NVarChar,      'PENDIENTE')
-        .input('delivery',     sql.Decimal(10,2), orden.delivery_base)
-        .input('pago_moto',    sql.Decimal(10,2), orden.pago_moto_base)
-        .input('especial',     sql.Bit,           orden.producto_especial)
-        .input('obs',          sql.NVarChar,      orden.observaciones)
-        .input('reprog_de',    sql.BigInt,        orden.id)
-        /* Hoy en Lima: GETDATE() del servidor (UTC) daba el día
-           siguiente después de las 19:00 */
-        .input('hoy',          sql.Date,          hoyEnLima())
-        .query(`
-          INSERT INTO ordenes (
-            codigo, fecha, id_tienda, id_origen, id_distrito, id_motorizado,
-            dest_nombre, dest_telefono, dest_telefono_2, dest_direccion,
-            estado, metodo_pago, pago_velox,
-            delivery_base, pago_moto_base,
-            producto_especial, observaciones, reprogramado_de
-          ) VALUES (
-            @codigo, @hoy, @id_tienda, @id_origen, @id_distrito, NULL,
-            @dest_nombre, @dest_tel, @dest_tel2, @dest_dir,
-            'en-proceso', @metodo, @pago_velox,
-            @delivery, @pago_moto,
-            @especial, @obs, @reprog_de
-          );
-          SELECT SCOPE_IDENTITY() AS id;
-        `);
-
-      return res.json({ ok: true, duplicada: true, nuevoId: insertRes.recordset[0].id, nuevoCodigo });
+      /* Se cobró el viaje: la original se queda tal cual (con su cobro)
+         y se crea una copia para reintentar. El paquete pasa a la copia
+         (la original queda "traspasada" en el almacén). */
+      const copia = await enTransaccion(pool, async (tx) => {
+        await new sql.Request(tx)
+          .input('id', sql.BigInt, ordenId)
+          .query(`UPDATE ordenes SET devuelto = devuelto + 1 WHERE id = @id`);
+        const c = await crearReintentoAusente(pool, tx, orden, { idMotorizado: null, fechaAsignacion: null });
+        await sincronizarCustodia(tx, [ordenId, c.id], opcAlmacen);
+        return c;
+      });
+      return res.json({ ok: true, duplicada: true, nuevoId: copia.id, nuevoCodigo: copia.codigo });
     }
 
     /* Reprogramado / No entregado: no se devuelve a la tienda, se
@@ -1796,17 +1840,20 @@ router.patch('/:id/devolver', requireRol(...GESTORES), soloAdminSiAnulada, async
        vacía con el motorizado (como al desasignar): al reasignarla,
        /asignar le pone el día de la nueva asignación y el motorizado
        nuevo (o el mismo) la ve ese día. ordenes.fecha no cambia (Caja). */
-    await pool.request()
-      .input('id', sql.BigInt, ordenId)
-      .query(`
-        UPDATE ordenes
-        SET devuelto = devuelto + 1,
-            estado = 'en-proceso',
-            id_motorizado = NULL,
-            fecha_asignacion = NULL,
-            asignada_en = NULL
-        WHERE id = @id
-      `);
+    await enTransaccion(pool, async (tx) => {
+      await new sql.Request(tx)
+        .input('id', sql.BigInt, ordenId)
+        .query(`
+          UPDATE ordenes
+          SET devuelto = devuelto + 1,
+              estado = 'en-proceso',
+              id_motorizado = NULL,
+              fecha_asignacion = NULL,
+              asignada_en = NULL
+          WHERE id = @id
+        `);
+      await sincronizarCustodia(tx, [ordenId], opcAlmacen);
+    });
 
     res.json({ ok: true, duplicada: false, aAsignacion: true });
   } catch (err) {
@@ -1861,15 +1908,117 @@ router.patch('/:id/devolver-tienda', requireRol(...GESTORES), soloAdminSiAnulada
       }
     }
 
-    await pool.request()
-      .input('id', sql.BigInt, ordenId)
-      .input('estado', sql.NVarChar(20), pasaADevolucion ? 'devolucion' : orden.estado)
-      .query(`UPDATE ordenes SET devuelto_tienda = 1, estado = @estado WHERE id = @id`);
+    /* Sale del almacén: en la misma transacción que el cambio */
+    await enTransaccion(pool, async (tx) => {
+      await new sql.Request(tx)
+        .input('id', sql.BigInt, ordenId)
+        .input('estado', sql.NVarChar(20), pasaADevolucion ? 'devolucion' : orden.estado)
+        .query(`UPDATE ordenes SET devuelto_tienda = 1, estado = @estado WHERE id = @id`);
+      await sincronizarCustodia(tx, [ordenId], { idUsuario: req.usuario.id });
+    });
 
     res.json({ ok: true });
   } catch (err) {
     console.error('PATCH /ordenes/:id/devolver-tienda:', err.message);
     res.status(500).json({ error: 'Error al procesar la devolución a la tienda' });
+  }
+});
+
+/* ── PATCH /api/ordenes/:id/sin-ingreso — solo gestores ──────
+   "Sin ingreso" de Pendiente devolución: la oficina aprueba que el
+   paquete NO entre al almacén y se quede con el motorizado para el
+   próximo intento. Sale de Pendiente devolución (devuelto + 1) igual
+   que con "Devuelto", pero:
+   · Reprogramado / No entregado → vuelve a en-proceso con el MISMO
+     moto y el día de reparto elegido (body.fechaReparto).
+   · Ausente → la copia de reintento nace ya asignada a ese moto, ese
+     día (la original queda con su cobro, como siempre).
+   Solo esos tres: un cancelado o una condición especial tiene que
+   volver a la tienda, no puede quedarse con el moto. En el almacén
+   queda un movimiento "sin_ingreso" con quién lo aprobó y cuándo, y el
+   paquete sigue contando como "con el motorizado" (motivo sin_ingreso).
+   No toca la plata: ni reprogramado / no entregado ni en-proceso suman
+   en la Caja, y el ausente original no cambia. */
+const ESTADOS_SIN_INGRESO = ['reprogramado', 'no-entregado', 'ausente'];
+
+router.patch('/:id/sin-ingreso', requireRol(...GESTORES), soloAdminSiAnulada, async (req, res) => {
+  try {
+    const pool = await getPool();
+    const ordenId = req.params.id;
+    if (!/^\d+$/.test(String(ordenId))) return res.status(400).json({ error: 'Orden no válida' });
+
+    const r = await pool.request()
+      .input('id', sql.BigInt, ordenId)
+      .query(`SELECT o.*, m.nombre AS moto_nombre, m.activo AS moto_activo
+              FROM ordenes o LEFT JOIN motorizados m ON m.id = o.id_motorizado
+              WHERE o.id = @id`);
+    const orden = r.recordset[0];
+    if (!orden) return res.status(404).json({ error: 'Orden no encontrada' });
+
+    const enPendiente = ESTADOS_VUELVE_A_PROCESO.includes(orden.estado) ||
+      (orden.estado === 'ausente' && !orden.devuelto);
+    if (!ESTADOS_SIN_INGRESO.includes(orden.estado) || !enPendiente) {
+      return res.status(400).json({ error: 'Esta orden ya no está pendiente de devolución.' });
+    }
+    if (CONDICIONES_ESPECIALES.includes(orden.condicion_especial)) {
+      return res.status(400).json({ error: 'Una orden con condición especial tiene que volver a la tienda: confirmala con "Devuelto".' });
+    }
+    if (!orden.id_motorizado) {
+      return res.status(400).json({ error: 'Esta orden no tiene motorizado: no hay a quién dejarle el paquete.' });
+    }
+    if (!orden.moto_activo) {
+      return res.status(400).json({ error: `${orden.moto_nombre} está inactivo: confirmá la devolución con "Devuelto".` });
+    }
+
+    const hoy = hoyEnLima();
+    const limite = sumarDias(hoy, DIAS_REPARTO_ADELANTE);
+    const fecha = typeof req.body.fechaReparto === 'string' ? req.body.fechaReparto.trim() : '';
+    if (!REGEX_FECHA.test(fecha) || Number.isNaN(Date.parse(fecha))) {
+      return res.status(400).json({ error: 'Elegí una fecha de reparto válida.' });
+    }
+    /* Desde hoy (la creación de la orden nunca es posterior) hasta hoy + DIAS_REPARTO_ADELANTE */
+    const minima = hoy;
+    if (fecha < minima || fecha > limite) {
+      return res.status(400).json({ error: `La fecha de reparto tiene que estar entre el ${fechaDMY(minima)} y el ${fechaDMY(limite)}.` });
+    }
+
+    const opc = { idUsuario: req.usuario.id, tipo: 'sin_ingreso', motivo: 'sin_ingreso' };
+    const resultado = await enTransaccion(pool, async (tx) => {
+      if (orden.estado === 'ausente') {
+        const up = await new sql.Request(tx)
+          .input('id', sql.BigInt, ordenId)
+          .input('moto', sql.Int, orden.id_motorizado)
+          .query(`UPDATE ordenes SET devuelto = devuelto + 1
+                  WHERE id = @id AND estado = 'ausente' AND devuelto = 0 AND id_motorizado = @moto`);
+        if (up.rowsAffected[0] === 0) return null;
+        const c = await crearReintentoAusente(pool, tx, orden, { idMotorizado: orden.id_motorizado, fechaAsignacion: fecha });
+        await sincronizarCustodia(tx, [ordenId, c.id], opc);
+        return { codigo: c.codigo, nuevoId: c.id };
+      }
+      const up = await new sql.Request(tx)
+        .input('id', sql.BigInt, ordenId)
+        .input('moto', sql.Int, orden.id_motorizado)
+        .input('fasig', sql.Date, fecha)
+        .input('ahora', sql.VarChar(19), ahoraEnLima())
+        .query(`
+          UPDATE ordenes
+          SET devuelto = devuelto + 1,
+              estado = 'en-proceso',
+              fecha_asignacion = @fasig,
+              asignada_en = CONVERT(datetime2(0), @ahora, 120)
+          WHERE id = @id AND estado IN ('reprogramado', 'no-entregado') AND id_motorizado = @moto
+        `);
+      if (up.rowsAffected[0] === 0) return null;
+      await sincronizarCustodia(tx, [ordenId], opc);
+      return { codigo: orden.codigo };
+    });
+    if (!resultado) {
+      return res.status(409).json({ error: 'Otro usuario ya cambió esta orden: se actualizó la lista.' });
+    }
+    res.json({ ok: true, motorizado: orden.moto_nombre, fechaReparto: fecha, ...resultado });
+  } catch (err) {
+    console.error('PATCH /ordenes/:id/sin-ingreso:', err.message);
+    res.status(500).json({ error: 'Error al aprobar el pedido sin ingreso' });
   }
 });
 

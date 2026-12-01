@@ -12,6 +12,73 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 1 de diciembre de 2026.
 
+- **Libro ALMACÉN, partes 1 y 2: migración + servidor (1/12, commit en local, SIN push). CON
+  MIGRACIÓN `velox_agregar_almacen.sql` (aplicada en local el 1/12, dio OK; en esta PC:
+  `D:\courier-veloxelox_agregar_almacen.sql`, gitignored). En producción va ANTES del `git
+  pull`, con `sa` y `sqlcmd -I -f 65001` (sin `-f 65001` los acentos del resumen salen rotos): sin
+  las columnas, crear / asignar / cerrar / devolver órdenes da 500. Toca el servidor: `pm2
+  restart velox`.** Faltan la parte 3 (Pendiente devolución: columna "Sin ingreso") y la 4 (página
+  Almacén). `server/almacen.js` (nuevo), `server/routes/almacen.js` (nuevo), `server/routes/ordenes.js`,
+  `server/routes/reasignaciones.js`, `server/routes/motorizados.js`, `server/server.js`.
+  - **Migración:** en `ordenes`, `custodia` (`almacen` / `moto` / `cliente` / `tienda` /
+    `traspasada` / `sin_paquete` / `anulada`, con CHECK), `custodia_motivo` (sin_asignar, asignado,
+    reprogramado, no_entregado, ausente, cancelado, cambio, recojo, escoge_talla, sin_ingreso,
+    ausente_sin_reintento, devuelto, recojo_pendiente), `custodia_desde` (DATETIME2(0), hora de Lima;
+    NULL = "sin dato") e `id_paquete` (BIGINT: la primera orden de la cadena `reprogramado_de`).
+    Tabla `almacen_movimientos` (id_paquete, id_orden FK, creado_en, tipo `carga_inicial` /
+    `entrada` / `salida` / `cambio_moto` / `sin_ingreso` / `traspaso` / `correccion`, de, a, motivo,
+    id_motorizado FK, id_usuario FK **ON DELETE SET NULL** + `usuario_nombre` (el nombre queda si se
+    borra el usuario), nota) e índice filtrado `ix_ordenes_custodia_activa`. **Carga inicial** (solo
+    filas con `custodia` NULL): la custodia se deduce del estado de hoy, `custodia_desde` queda NULL
+    y solo lo que está en almacén o con un moto lleva UN movimiento `carga_inicial`; no se inventa
+    historia. Apaga el trigger `trg_ordenes_update` durante la carga (si no, todas las órdenes
+    quedarían "editadas hoy") dentro de la transacción. Al final imprime 4 resúmenes (paquetes por
+    custodia, órdenes por custodia y motivo, paquetes por moto, movimientos). Una segunda corrida no
+    hace nada. Local: 25 paquetes en almacén (23 sin asignar + C-1095 y C-1240, ausentes sin
+    reintento), 47 con motos, 3 traspasadas, 72 movimientos. **Correrla otra vez también carga las
+    órdenes que hayan quedado sin custodia** (ej. después del importador de Excel, que no la llena).
+  - **Un paquete, no una orden:** el reintento de un ausente hereda el `id_paquete` de la original y
+    la original pasa a `traspasada` (se le sigue cobrando, pero ya no es paquete). La página cuenta
+    `id_paquete` distintos.
+  - **Regla única (`server/almacen.js`):** `SQL_CUSTODIA_CALCULADA` (la misma regla que la carga
+    inicial de la migración: si se cambia una, se cambia la otra) calcula la custodia desde el estado
+    de la orden; `sincronizarCustodia(tx, ids, {idUsuario, tipo, motivo, nota})` la compara con la
+    guardada y, si el paquete cambió de manos, escribe el movimiento (el cambio de moto sin cambio de
+    custodia se detecta con el moto del último movimiento → `cambio_moto` con "Antes con X"); volver
+    de algo cerrado (desanular, corregir un estado) = `correccion`. **Siempre en la misma
+    transacción que el cambio de la orden** (`enTransaccion(pool, fn)`): si una falla, no se guarda
+    ninguna. Lo llaman `POST /ordenes`, `/rafaga`, `/estado`, `/resolver`, `/asignar`, `/devolver`,
+    `/devolver-tienda`, `/sin-ingreso` y aceptar una reasignación. **Una ruta nueva que cambie
+    estado, motorizado, `devuelto` o condición especial hace lo mismo.** `DIAS_ALERTA_ALMACEN = 3`.
+  - **Reglas de custodia:** sin asignar → almacén; asignada → moto; entregada → cliente (sale);
+    reprogramado / no entregado / ausente / cancelado → siguen con el moto hasta "Devuelto";
+    cancelado devuelto → almacén hasta Devolución Tienda (→ tienda, sale); cambio / escoge-talla
+    entregado → el moto trae lo devuelto (moto), "Devuelto" → almacén, Devolución Tienda → sale;
+    recojo en reparto → `sin_paquete` aunque esté asignado, entregado → moto; anulada → sale.
+  - **`PATCH /ordenes/:id/sin-ingreso {fechaReparto}`** (admin / operador): solo reprogramado, no
+    entregado y ausente sin devolver, con moto activo y sin condición especial (cancelado y
+    condiciones → 400: tienen que volver a la tienda). Fecha entre hoy y hoy + 7. Reprogramado / no
+    entregado → `en-proceso` con el MISMO moto, ese día, `devuelto + 1`; ausente → la copia de
+    reintento (`crearReintentoAusente`, la misma que usa "Devuelto") nace asignada a ese moto ese
+    día. La condición de "sigue pendiente" va en el WHERE del UPDATE (dos a la vez → 409). Movimiento
+    `sin_ingreso` con quién y cuándo; el motivo `sin_ingreso` se mantiene mientras la orden siga en
+    reparto con un moto; `custodia_desde` NO cambia (el moto lo tiene desde antes). No toca la plata.
+  - **`GET /api/almacen`** (admin / operador): un renglón por paquete en almacén o con un moto (con
+    `codigo_original` si es un reintento, días desde `custodia_desde`, motorizado solo si lo tiene un
+    moto) + `dias_alerta`. **`GET /api/almacen/paquetes/:id/historial`**: sus órdenes y movimientos.
+    Sin plata. Visor, tienda y moto: 403.
+  - Borrar un motorizado para siempre ahora revisa también `almacen_movimientos`. Borrar un usuario,
+    no (FK con SET NULL). `limpiar_ordenes_y_caja.sql` ya alcanza a `almacen_movimientos` (saca los
+    dependientes por FK).
+  - **Probado el 1/12** (3001; órdenes "TST ALM *" y usuarios de prueba, borrados; la tienda y el moto
+    PRUEBA CAJA se activaron durante la prueba y volvieron a inactivos): 56 de 56 en la API (crear,
+    asignar, mismo moto sin movimiento, cambio de moto, reasignación aceptada, reprogramado → Devuelto,
+    ausente + sin ingreso = un paquete con la copia en el mismo moto mañana, no entregado + sin ingreso,
+    validaciones de fecha, permisos, cancelado / cambio / recojo, ausente + Devuelto, anular y volver,
+    **rollback**: con un trigger de prueba que hace fallar el movimiento, `/asignar` y `/sin-ingreso`
+    dan 500 y la orden queda igual, sin copia; GET y historial). La plata, igual: siguen 36, 32, 8, 40,
+    43, 47 y 50, y c12 / c13 con los 11 días de c18 (29 y 44); el cuadre de las cajas, CUADRA 815.50.
+
 - **"Autoasignar todos" al final de Asignación y con confirmación (1/12, commit en local, SIN push;
   solo frontend, sin servidor ni migración: basta recargar la app).** `pages/asignacion.html`,
   `js/asignacion.js`.
@@ -1747,6 +1814,11 @@ Roles: `admin`, `operador`, `visor`, `tienda`, `motorizado`. `GESTORES = ['admin
 
 ## Migraciones pendientes de aplicar en producción
 
+- **`velox_agregar_almacen.sql`** (1/12/2026; libro ALMACÉN: columnas `ordenes.custodia`,
+  `custodia_motivo`, `custodia_desde`, `id_paquete`, tabla `almacen_movimientos` y la carga inicial
+  con su resumen). Aplicada en local el 1/12 (OK; una segunda corrida no hace nada). **En
+  producción, con `sa`, `sqlcmd -I -f 65001` y ANTES del `git pull` que traiga el almacén**, después
+  de la de sesiones si todavía no se aplicó. Revisar en el resumen que los números tengan sentido.
 - **`velox_agregar_sesiones_password.sql`** (29/11/2026; columnas `usuarios.token_version INT NOT
   NULL DEFAULT 0` y `usuarios.password_cambiado_en DATETIME2(0) NULL`; "Cambiar contraseña").
   Aplicada en local el 29/11 (OK, y una segunda corrida no hace nada). **En producción, con `sa` y

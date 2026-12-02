@@ -466,19 +466,28 @@ function _almPintarSalidas() {
     var listas = ps.filter(function(p) { return p.etapa === 'por_liberar'; });
     var faltan = ps.length - listas.length;
     var pasado = f < _almDatos.hoy;
+    /* Una salida se libera recién el día que sale (el servidor lo vuelve
+       a revisar): antes, la orden se ve con el botón apagado */
+    var llego = f <= _almDatos.hoy;
+    var saleEl = 'Sale el ' + _almEsc(fechaCortaDia(f));
     return '<div class="alm-dia' + (pasado ? ' alm-dia-pasado' : '') + '">' +
       '<div class="alm-dia-cab">' +
         '<div><strong>' + _almEsc(_almDia(f)) + '</strong>' + (pasado ? ' <span class="alm-alerta-roja">ya pasó</span>' : '') +
           '<div class="alm-sub">' + ps.length + (ps.length === 1 ? ' orden' : ' órdenes') +
-            (listas.length ? ' · ' + listas.length + ' para liberar' : '') +
+            (listas.length ? ' · ' + listas.length + (llego ? ' para liberar' : (listas.length === 1 ? ' ya recibida' : ' ya recibidas')) : '') +
             (faltan ? ' · <span style="color:var(--color-amber-text)">' + faltan + ' sin recibir</span>' : '') + '</div></div>' +
-        (listas.length ? '<button type="button" class="btn btn-sm" onclick="liberarDiaAlmacen(\'' + f + '\', ' + listas.length + ', this)">' +
+        (listas.length ? '<button type="button" class="btn btn-sm"' +
+          (llego ? ' onclick="liberarDiaAlmacen(\'' + f + '\', ' + listas.length + ', this)"'
+                 : ' disabled title="' + saleEl + ': se libera ese día"') + '>' +
           '<i class="ti ti-truck-delivery"></i> Liberar todas (' + listas.length + ')</button>' : '') +
       '</div>' +
       ps.map(function(p) {
-        var accion = p.etapa === 'por_liberar'
+        var accion = p.etapa !== 'por_liberar'
+          ? '<span class="alm-motivo alm-motivo-ambar" title="Lo trae ' + _almEsc(p.motorizado) + '">Falta recibir</span>'
+          : llego
           ? '<button type="button" class="btn btn-sm btn-primary" onclick="liberarSalidaAlmacen(' + Number(p.id) + ', this)">Liberar</button>'
-          : '<span class="alm-motivo alm-motivo-ambar" title="Lo trae ' + _almEsc(p.motorizado) + '">Falta recibir</span>';
+          : '<div class="alm-sale-el">' + saleEl + '</div>' +
+            '<button type="button" class="btn btn-sm btn-primary" disabled title="Se libera ese día">Liberar</button>';
         return '<div class="alm-linea">' +
           '<div class="alm-linea-datos">' + _almTituloLinea(p) + '<div class="alm-sub">' +
             _almEsc(p.distrito || '—') + ' · ' + _almEsc(p.tienda) + '</div></div>' +

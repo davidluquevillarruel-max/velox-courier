@@ -1438,6 +1438,10 @@ function _seccionFotosOrdenHTML(fotos, motivo, codigo) {
     '</div>';
 }
 
+/* Hasta cuántos días después de hoy puede ser la nueva salida de un
+   "Devuelto" (el mismo número que DIAS_NUEVA_SALIDA_ADELANTE del servidor) */
+var _DIAS_NUEVA_SALIDA_ADELANTE = 30;
+
 /* ── Confirmar que el motorizado devolvió el producto — acción aparte,
    separada del botón "Guardar" porque dispara un cambio importante
    (cambia el estado, o crea una orden nueva) ──
@@ -1471,7 +1475,7 @@ window.confirmarDevolucionOrden = function(ordenId, btnEl) {
   var cuerpo = vuelve
     ? '<label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--color-text-secondary)">' +
         'Fecha de la nueva salida' +
-        '<input type="date" class="search-box devuelto-fecha" style="width:auto" value="' + sugerida + '" min="' + hoyLima(0) + '" max="' + hoyLima(7) + '" />' +
+        '<input type="date" class="search-box devuelto-fecha" style="width:auto" value="' + sugerida + '" min="' + hoyLima(0) + '" max="' + hoyLima(_DIAS_NUEVA_SALIDA_ADELANTE) + '" />' +
       '</label>' +
       '<div style="font-size:12px;color:var(--color-text-tertiary);margin-top:8px">Hasta que almacén lo reciba y libere su salida, no aparece en Asignación.</div>'
     : '<div>No vuelve a salir: cuando almacén lo reciba, queda para devolverlo a la tienda (página "Devolución Tienda").</div>';
@@ -1504,6 +1508,11 @@ window.confirmarDevolucionOrden = function(ordenId, btnEl) {
       if (typeof _recargarTablaDevolucionTienda === 'function') _recargarTablaDevolucionTienda();
       if (typeof _refrescarCajaActual === 'function') _refrescarCajaActual();
       if (!r.ok) return { cerrar: true, aviso: data.error || 'La orden ya cambió' };
+      /* Un servidor sin reiniciar (de antes de las etapas del almacén)
+         contesta sin "etapa" y manda la orden directo a Asignación */
+      if (!('etapa' in data)) {
+        return { cerrar: true, aviso: 'Ojo: el servidor no está actualizado (hay que reiniciarlo). La orden fue a Asignación sin pasar por el almacén.' };
+      }
 
       var cod = '#' + (d.codigo || '');
       var aviso = !vuelve

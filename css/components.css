@@ -1814,5 +1814,9 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
 .alm-linea:nth-child(even) { background: var(--color-bg-secondary); }
 .alm-linea-datos { min-width: 0; }
 .alm-linea-accion { flex-shrink: 0; }
+.alm-linea-accion:has(.alm-sale-el) { display: flex; align-items: center; gap: 8px; }
+.alm-sale-el { font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
+/* Liberar antes del día de la salida: apagado (y que se note) */
+.alm-dia .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .alm-hora { font-variant-numeric: tabular-nums; color: var(--color-text-secondary); font-weight: 500; }
 

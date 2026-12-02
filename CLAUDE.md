@@ -10,7 +10,46 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 1 de diciembre de 2026.
+Última actualización: 2 de diciembre de 2026.
+
+- **Almacén con ETAPAS, parte 5: "Devuelto" mandaba la orden a Asignación + Liberar recién el día de
+  la salida (2/12, commit en local, SIN push; toca el servidor).** `server/routes/ordenes.js`,
+  `js/motorizados.js`, `js/almacen.js`, `css/components.css`.
+  - **La causa del bug (visto por el usuario el 2/12 en local):** el servidor del 3000 seguía corriendo
+    el código de ANTES de las etapas (arrancado el 1/12 a las 15:56; la parte 1 se escribió después y
+    nunca se reinició). La pantalla nueva mandaba la fecha, pero el `/devolver` viejo la ignoraba y
+    dejaba la orden en proceso, sin moto y sin fecha: directo a Asignación. En la base quedó la marca:
+    movimientos `entrada` (el viejo) en vez de `por_recibir`, `fecha_asignacion` NULL y sin etapa, en
+    **7 órdenes reales de la base local** (C-1070, C-1092, C-1110, C-1135, C-1183, C-1194 y C-1220,
+    del 2/12 entre 15:34 y 15:38); no se tocaron. El código nuevo hacía lo correcto (probado otra vez
+    de punta a punta). **En producción: `pm2 restart velox` después del `git pull` (y la migración
+    antes) es obligatorio.**
+  - **Guardia en la pantalla:** si `/devolver` contesta bien pero sin `etapa` (= servidor sin
+    reiniciar), "Devuelto" avisa "Ojo: el servidor no está actualizado (hay que reiniciarlo). La orden
+    fue a Asignación sin pasar por el almacén." en vez del aviso de éxito.
+  - **Todos los caminos que confirman una devolución** (botón blanco de Pendiente devolución, la columna
+    de "Todos los pedidos" y "Confirmar devolución" de Actualizar orden) llaman a la MISMA
+    `confirmarDevolucionOrden` → `PATCH /devolver`. `/asignar` rechaza `por_recibir` y `por_liberar`
+    (400) y `SQL_ASIGNABLE` exige `almacen_etapa IS NULL` (Asignación, autoasignar y el moto).
+  - **Liberar recién el día de la salida:** `liberarSalidas` solo toca las `por_liberar` con
+    `fecha_reparto <= hoy` (Lima). `PATCH /:id/liberar` antes de la fecha → 400 "Sale el dd/mm: se
+    libera ese día." (`saleEl`); `POST /liberar-dia` con una fecha futura → 400. En "Salidas por
+    fecha" (que ya mostraba todos los días que vienen, cada uno con sus órdenes) un día que no llegó
+    muestra "N ya recibidas", "Sale el mié 16/12" al lado de cada orden y los dos botones apagados
+    (`.alm-dia .btn:disabled`, opacidad 0.4).
+  - **Fecha de la nueva salida hasta hoy + 30** (`DIAS_NUEVA_SALIDA_ADELANTE` en el servidor,
+    `_DIAS_NUEVA_SALIDA_ADELANTE` en `js/motorizados.js`; antes hoy + 7, y el usuario necesita 2
+    semanas). Asignar sigue con hoy + 7 (`DIAS_REPARTO_ADELANTE`).
+  - **Probado el 2/12** (3001; datos y usuarios de prueba borrados, PRUEBA CAJA otra vez inactiva): suite
+    del almacén 101 de 101, con una sección nueva de punta a punta con salida hoy, mañana y en 14
+    días (por recibir y no asignable; Recibido → por liberar, en almacén, no asignable; liberar
+    mañana / 14 días → 400 y siguen; liberar-dia de mañana 400 y el de hoy no toca las otras; hoy
+    liberada → asignable con su fecha; "llegado el día" → se liberan y van a Asignación). A 375 px
+    con toques reales: blanco de C-1316 con el 16/12 → "almacén espera el paquete de PRUEBA CAJA; sale
+    el mié 16/12", no está en Asignación; Recibido (cámara y cola reemplazadas solo en la prueba) →
+    "Salidas por fecha": hoy (Liberar activo), mañana (Falta recibir), mié 16/12 ("Sale el mié 16/12",
+    botones apagados: tocarlos no hace nada); Liberar el de hoy → aparece en Asignación y el del 16/12
+    no. La plata, igual: 36, 32, 8, 40, 25, 38, 43, 47 y 50, y CUADRA 815.50.
 
 - **Almacén con ETAPAS, parte 4: rol "almacenero" (1/12, commit en local, SIN push; usa el rol que
   agrega `velox_agregar_almacen_etapas.sql`; toca el servidor).** `server/middleware/auth.js`,
@@ -121,7 +160,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     MOTO: almacén lo va a esperar como pendiente de recepción." (sin moto: "El paquete ya está en la
     oficina."; ausente: "A esta orden ya se le cobró el viaje: se crea la orden de reintento para la
     nueva salida.") · si vuelve a salir: "Fecha de la nueva salida" (sugiere la de reparto + 1, nunca
-    antes de hoy; de hoy a hoy + 7) y "Hasta que almacén lo reciba y libere su salida, no aparece en
+    antes de hoy; de hoy a hoy + 30, ver la parte 5) y "Hasta que almacén lo reciba y libere su salida, no aparece en
     Asignación."; cancelado / condición: "No vuelve a salir: cuando almacén lo reciba, queda para
     devolverlo a la tienda (página "Devolución Tienda")." · Aceptar / Cancelar. Avisos: "#C-x: almacén
     espera el paquete de MOTO; sale el mié 02/12", "#C-x: se creó la orden de reintento #C-y, sale el
@@ -163,7 +202,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     Asignación; con `true`, `etapaOrdenNueva` las deja "por_liberar" al crearlas sin moto) y
     `DIAS_ESPERA_RECEPCION = 1`.
   - **`PATCH /ordenes/:id/devolver {fechaReparto}`** (botón BLANCO, ya sin foto): reprogramado / no
-    entregado → en proceso, sin moto, con la fecha de la nueva salida (hoy … hoy + 7) en
+    entregado → en proceso, sin moto, con la fecha de la nueva salida (hoy … hoy + 30 desde la parte 5) en
     `fecha_asignacion` y etapa `por_recibir` (movimiento `por_recibir`, "Nueva salida el dd/mm");
     ausente → el reintento nace con esa fecha y `por_recibir` (la original traspasada: un paquete);
     cancelado / condición especial → sin fecha, `por_recibir` ("Vuelve para devolverlo a la

@@ -1838,10 +1838,13 @@ function fechaSalidaSiguiente(fechaReparto) {
 }
 
 /* Fecha de la nueva salida que manda la pantalla en "Devuelto": entre
-   hoy y hoy + DIAS_REPARTO_ADELANTE. Devuelve el error o null. */
+   hoy y hoy + DIAS_NUEVA_SALIDA_ADELANTE (más que al asignar: el paquete
+   espera en el almacén, no en la calle; el mismo número en
+   js/motorizados.js). Devuelve el error o null. */
+const DIAS_NUEVA_SALIDA_ADELANTE = 30;
 function errorFechaSalida(fecha) {
   const hoy = hoyEnLima();
-  const limite = sumarDias(hoy, DIAS_REPARTO_ADELANTE);
+  const limite = sumarDias(hoy, DIAS_NUEVA_SALIDA_ADELANTE);
   if (!REGEX_FECHA.test(fecha || '') || Number.isNaN(Date.parse(fecha))) {
     return 'Elegí la fecha de la nueva salida.';
   }
@@ -2009,20 +2012,24 @@ router.patch('/:id/recibir', requireRol(...ROLES_ALMACEN), soloAdminSiAnulada, a
   }
 });
 
-/* Libera la salida de las órdenes `ids` que estén "por_liberar", en una
-   transacción; devuelve cuántas liberó. Recién ahí van a Asignación. */
+/* Libera la salida de las órdenes `ids` que estén "por_liberar" y cuya
+   salida ya llegó (fecha de reparto hoy o antes, hora de Lima), en una
+   transacción; devuelve cuántas liberó. Recién ahí van a Asignación.
+   Una salida de un día que todavía no llegó no se libera: si no, la
+   orden aparecería en Asignación antes de tiempo. */
 async function liberarSalidas(pool, ids, idUsuario) {
   if (!ids.length) return 0;
+  const hoy = hoyEnLima();
   return enTransaccion(pool, async (tx) => {
     const lista = ids.map(Number).filter((n) => Number.isInteger(n) && n > 0);
     let liberadas = [];
     for (let i = 0; i < lista.length; i += 500) {
       const tanda = lista.slice(i, i + 500);
-      const up = await new sql.Request(tx).query(`
+      const up = await new sql.Request(tx).input('hoy', sql.Date, hoy).query(`
         DECLARE @lib TABLE (id BIGINT);
         UPDATE ordenes SET almacen_etapa = NULL, almacen_etapa_desde = NULL
         OUTPUT inserted.id INTO @lib
-        WHERE id IN (${tanda.join(',')}) AND almacen_etapa = '${ETAPA_POR_LIBERAR}';
+        WHERE id IN (${tanda.join(',')}) AND almacen_etapa = '${ETAPA_POR_LIBERAR}' AND fecha_reparto <= @hoy;
         SELECT id FROM @lib;`);
       liberadas = liberadas.concat(up.recordset.map((x) => Number(x.id)));
     }
@@ -2037,7 +2044,16 @@ router.patch('/:id/liberar', requireRol(...ROLES_ALMACEN), soloAdminSiAnulada, a
     if (!/^\d+$/.test(String(req.params.id))) return res.status(400).json({ error: 'Orden no válida' });
     const pool = await getPool();
     const n = await liberarSalidas(pool, [req.params.id], req.usuario.id);
-    if (!n) return res.status(409).json({ error: 'Esta orden ya no está esperando que liberen su salida: se actualizó la lista.' });
+    if (!n) {
+      /* ¿No se liberó porque su salida todavía no llegó? */
+      const r = await pool.request().input('id', sql.BigInt, req.params.id)
+        .query(`SELECT almacen_etapa, CONVERT(varchar(10), fecha_reparto, 23) AS f FROM ordenes WHERE id = @id`);
+      const o = r.recordset[0];
+      if (o && o.almacen_etapa === ETAPA_POR_LIBERAR && o.f > hoyEnLima()) {
+        return res.status(400).json({ error: `Sale el ${fechaDMY(o.f)}: se libera ese día.`, saleEl: o.f });
+      }
+      return res.status(409).json({ error: 'Esta orden ya no está esperando que liberen su salida: se actualizó la lista.' });
+    }
     res.json({ ok: true, liberadas: n });
   } catch (err) {
     console.error('PATCH /ordenes/:id/liberar:', err.message);
@@ -2052,6 +2068,9 @@ router.post('/liberar-dia', requireRol(...ROLES_ALMACEN), async (req, res) => {
   try {
     const fecha = typeof req.body.fecha === 'string' ? req.body.fecha.trim() : '';
     if (!REGEX_FECHA.test(fecha)) return res.status(400).json({ error: 'Fecha no válida' });
+    if (fecha > hoyEnLima()) {
+      return res.status(400).json({ error: `Las salidas del ${fechaDMY(fecha)} se liberan ese día.` });
+    }
     const pool = await getPool();
     const r = await pool.request().input('f', sql.Date, fecha)
       .query(`SELECT id FROM ordenes WHERE almacen_etapa = '${ETAPA_POR_LIBERAR}' AND fecha_reparto = @f AND estado <> '${ESTADO_ANULADO}'`);

@@ -46,7 +46,10 @@ function dibujarReporteMoto(datos, generadoEn) {
                 ['Cancelados', r.cancelados], ['En proceso', r.en_proceso]].filter(function(x) { return x[1] > 0; });
   if (extras.length) altoResumen += 36;
   var altoLista = 70 + Math.max(pedidos.length, 1) * _REP_ALTO_FILA_MOTO + 16;
-  var altoTotales = 420, altoPie = 80;
+  /* Órdenes pagadas una por una (botón NO / SÍ de Caja → Motorizados):
+     debajo del neto, lo ya pagado y lo PENDIENTE del día */
+  var nPagadas = parseInt(tot.ordenes_pagadas, 10) || 0;
+  var altoTotales = 420 + (nPagadas ? 110 : 0), altoPie = 80;
   var H = altoHeader + altoLiq + altoResumen + altoLista + altoTotales + altoPie + 3 * 24;
 
   var canvas = document.createElement('canvas');
@@ -134,6 +137,8 @@ function dibujarReporteMoto(datos, generadoEn) {
     var anchoBadge = ctx.measureText(e[0]).width + 26;
     _repRect(ctx, col.estado, top + 26, anchoBadge, 32, 16, e[2]);
     _repTexto(ctx, e[0], col.estado + 13, top + 48, 17, e[1], 700);
+    /* Pagada sola: debajo del estado */
+    if (p.pagado_orden) _repTexto(ctx, '✔ pagado ' + _repDiaMes(p.pagado_orden.fecha_pago), col.estado, abajo + 6, 15, c.verde, 700);
 
     /* Cobró: monto + tag (Efectivo / Yape), o "—" con su nota */
     var cb = _repCobroMoto(p);
@@ -193,6 +198,18 @@ function dibujarReporteMoto(datos, generadoEn) {
   _repRect(ctx, M + 20, yb + 172, ancho - 40, 70, 14, c.grisFondo);
   ctx.font = '700 26px ' + _REP_FUENTE;
   _repTexto(ctx, _repRecortar(ctx, textoNeto, ancho - 88), M + 44, yb + 216, 26, c.texto, 700);
+
+  if (nPagadas) {
+    var py = yb + 242 + 46;
+    var pag = parseFloat(tot.pagado_por_orden) || 0, pend = parseFloat(tot.pendiente) || 0;
+    _repTexto(ctx, 'Ya pagado orden por orden (' + nPagadas + (nPagadas === 1 ? ' orden)' : ' órdenes)'), M + 28, py, 22, c.verde, 600);
+    _repTexto(ctx, (pag > 0.004 ? 'entregaste ' : pag < -0.004 ? 'Velox te pagó ' : '') + _repSoles(pag), M + ancho - 28, py, 24, c.verde, 700, 'right');
+    py += 48;
+    var colorPend = pend > 0.004 ? c.ambar : pend < -0.004 ? c.verde : c.tenue;
+    _repTexto(ctx, pend > 0.004 ? 'PENDIENTE: ENTREGÁS A VELOX' : pend < -0.004 ? 'PENDIENTE: VELOX TE PAGA' : 'PENDIENTE DEL DÍA',
+      M + 28, py, 24, colorPend, 800);
+    _repTexto(ctx, _repSoles(Math.abs(pend)), M + ancho - 28, py, 30, colorPend, 800, 'right');
+  }
 
   /* Pie */
   _repTexto(ctx, 'Generado el ' + _repAhoraLima(generadoEn) + '  ·  Velox Courier', W / 2, H - 36, 20, c.tenue, 400, 'center');

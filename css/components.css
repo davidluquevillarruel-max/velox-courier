@@ -1832,6 +1832,10 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
   font-size: 12px; font-weight: 700; cursor: pointer;
 }
 .pago-orden-no:hover { filter: brightness(0.95); }
+/* Solo lectura (Mi cuenta, Gestión / Motorizado): la marca, sin botón */
+.pago-orden-no.solo-lectura { display: inline-block; min-height: 0; padding: 3px 10px; cursor: default; }
+.pago-orden-no.solo-lectura:hover { filter: none; }
+.pago-orden-celda { margin-top: 4px; }
 .pago-orden-si {
   display: inline-block; padding: 3px 10px; border-radius: 8px;
   background: var(--color-green-bg); color: var(--color-green-text);

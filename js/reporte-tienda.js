@@ -165,7 +165,10 @@ function dibujarReporteTienda(datos, generadoEn) {
                 ['Cancelados', r.cancelados], ['En proceso', r.en_proceso]].filter(function(x) { return x[1] > 0; });
   if (extras.length) altoResumen += 36;
   var altoLista = 70 + Math.max(pedidos.length, 1) * _REP_ALTO_FILA_TIENDA + 16;
-  var altoTotales = 340 + (deliveryPrepagado > 0 ? 44 : 0), altoPie = 80;
+  /* Órdenes pagadas una por una (botón NO / SÍ de la Caja): debajo del
+     saldo, lo ya pagado y lo PENDIENTE del día */
+  var nPagadas = parseInt(tot.ordenes_pagadas, 10) || 0;
+  var altoTotales = 340 + (deliveryPrepagado > 0 ? 44 : 0) + (nPagadas ? 110 : 0), altoPie = 80;
   var H = altoHeader + altoLiq + altoResumen + altoLista + altoTotales + altoPie + 3 * 24;
 
   var canvas = document.createElement('canvas');
@@ -286,7 +289,8 @@ function dibujarReporteTienda(datos, generadoEn) {
     /* Saldo = Delivery − Cobrado */
     var t = _repTonoSaldo(p.saldo);
     _repTexto(ctx, (p.saldo < -0.004 ? '− ' : '') + _repSoles(p.saldo), col.saldo, arriba, 23, t[0], 700, 'right');
-    if (t[2]) _repTexto(ctx, t[2], col.saldo, abajo, 16, t[0], 500, 'right');
+    if (p.pagado_orden) _repTexto(ctx, '✔ pagado ' + _repDiaMes(p.pagado_orden.fecha_pago), col.saldo, abajo, 16, c.verde, 700, 'right');
+    else if (t[2]) _repTexto(ctx, t[2], col.saldo, abajo, 16, t[0], 500, 'right');
   });
   y += altoLista + 24;
 
@@ -313,6 +317,17 @@ function dibujarReporteTienda(datos, generadoEn) {
   var leyenda = tot.saldo > 0.004 ? 'La tienda nos debe' : tot.saldo < -0.004 ? 'Le debemos a la tienda' : 'Saldo en cero';
   _repTexto(ctx, leyenda, M + 48, by + 88, 26, ts[0], 500);
   _repTexto(ctx, _repSoles(tot.saldo), M + ancho - 48, by + 96, 64, ts[0], 800, 'right');
+  if (nPagadas) {
+    var py = by + 128 + 46;
+    var pag = parseFloat(tot.pagado_por_orden) || 0, pend = parseFloat(tot.pendiente) || 0;
+    _repTexto(ctx, 'Ya pagado orden por orden (' + nPagadas + (nPagadas === 1 ? ' orden)' : ' órdenes)'), M + 28, py, 22, c.verde, 600);
+    _repTexto(ctx, (pag > 0.004 ? 'nos pagaste ' : pag < -0.004 ? 'te pagamos ' : '') + _repSoles(pag), M + ancho - 28, py, 24, c.verde, 700, 'right');
+    py += 48;
+    var tp = _repTonoSaldo(pend);
+    _repTexto(ctx, pend > 0.004 ? 'PENDIENTE: LA TIENDA NOS DEBE' : pend < -0.004 ? 'PENDIENTE: LE DEBEMOS A LA TIENDA' : 'PENDIENTE DEL DÍA',
+      M + 28, py, 24, tp[0], 800);
+    _repTexto(ctx, _repSoles(pend), M + ancho - 28, py, 30, tp[0], 800, 'right');
+  }
   y += altoTotales;
 
   /* Pie */

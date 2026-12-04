@@ -178,6 +178,8 @@ function _gmLineaOrdenWA(p) {
   } else {
     linea += ' · tu pago —';
   }
+  /* Pagada sola (botón NO / SÍ de Caja → Motorizados) */
+  if (p.pagado_orden) linea += ' · ✔️ pagado ' + _fechaDisplayM(p.pagado_orden.fecha_pago);
   return linea;
 }
 
@@ -198,6 +200,15 @@ function _gmMensajeWA(nombre, fecha, t, url, pedidos) {
   msg += (neto > 0 ? '🟢 Neto a entregar: *' + _gmSoles(neto) + '*'
         : neto < 0 ? '🟠 Velox te debe: *' + _gmSoles(Math.abs(neto)) + '*'
         : '⚪ Saldo en cero') + '\n';
+  /* Órdenes pagadas una por una (botón NO / SÍ de Caja → Motorizados) */
+  var nPag = parseInt(t.ordenes_pagadas, 10) || 0;
+  if (nPag) {
+    var pag = parseFloat(t.pagado_por_orden) || 0, pend = parseFloat(t.pendiente) || 0;
+    msg += '✔️ Ya pagado orden por orden (' + nPag + (nPag === 1 ? ' orden' : ' órdenes') + '): ' +
+      (pag > 0 ? 'entregaste ' : pag < 0 ? 'Velox te pagó ' : '') + _gmSoles(Math.abs(pag)) + '\n';
+    msg += '📌 *PENDIENTE DEL DÍA:* ' + (pend > 0 ? 'entregás *' + _gmSoles(pend) + '*'
+      : pend < 0 ? 'Velox te debe *' + _gmSoles(Math.abs(pend)) + '*' : 'nada') + '\n';
+  }
   return msg;
 }
 
@@ -552,6 +563,20 @@ async function _gmPintarDetalle(silencioso) {
 }
 
 /* Cuadros + resumen de un día o de un período (mismos datos de armarDiaMoto) */
+/* Órdenes pagadas una por una (botón NO / SÍ de Caja → Motorizados): lo
+   ya pagado y lo que queda pendiente (> 0 el moto entrega, < 0 Velox le
+   debe) */
+function _gmPagadoPorOrdenHTML(t) {
+  var n = parseInt(t.ordenes_pagadas, 10) || 0;
+  if (!n) return '';
+  var pag = parseFloat(t.pagado_por_orden) || 0, pend = parseFloat(t.pendiente) || 0;
+  return '<div style="font-size:12px;color:var(--color-green-text);margin-top:4px"><i class="ti ti-receipt"></i> ' +
+      'Ya pagado orden por orden (' + n + (n === 1 ? ' orden' : ' órdenes') + '): ' +
+      (pag > 0 ? 'el moto entregó ' : pag < 0 ? 'Velox le pagó ' : '') + _gmSoles(Math.abs(pag)) + '</div>' +
+    '<div style="font-size:13px;font-weight:700;color:' + _colorDeudaMoto(pend) + ';margin-top:2px">Pendiente: ' +
+      (pend > 0 ? 'entrega a Velox ' + _gmSoles(pend) : pend < 0 ? 'Velox le debe ' + _gmSoles(Math.abs(pend)) : 'nada') + '</div>';
+}
+
 function _gmCuadrosHTML(rs, t, titulo) {
   var neto = parseFloat(t.neto) || 0;
   var colorNeto = _colorDeudaMoto(neto);
@@ -578,6 +603,7 @@ function _gmCuadrosHTML(rs, t, titulo) {
         '<div style="font-size:12px;color:var(--color-text-secondary);margin-top:2px">' +
           'Entrega a Velox: <strong>' + _gmSoles(t.a_entregar) + '</strong> (efectivo ' + _gmSoles(t.efectivo) +
           ' · Yape ' + _gmSoles(t.yape) + ') &nbsp;·&nbsp; Velox le paga: <strong>' + _gmSoles(t.pago_moto) + '</strong></div>' +
+        _gmPagadoPorOrdenHTML(t) +
       '</div>' +
     '</div>';
 }

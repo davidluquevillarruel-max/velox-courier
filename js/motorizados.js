@@ -330,6 +330,11 @@ function _renderTablaOrdenesDetalle(ordenes, opciones) {
       var deliveryStr = k.cobrable ? 'S/ ' + (k.delivery || 0).toFixed(2) : cero;
       var pagoMotoStr = k.pago_moto ? 'S/ ' + k.pago_moto.toFixed(2) : cero;
       var deudaStr    = k.cobrable ? _deudaMotoHTML(k.saldo_moto) : cero;
+      /* Pagada sola con el moto, con su día o pendiente (Caja →
+         Motorizados), de solo lectura (js/caja.js) */
+      var marcaPago = typeof pagoOrdenSoloLecturaHTML === 'function'
+        ? pagoOrdenSoloLecturaHTML(k, k.saldo_moto, 'Pago al motorizado · #' + o.codigo) : '';
+      if (marcaPago) deudaStr += '<div class="pago-orden-celda">' + marcaPago + '</div>';
 
       var especial = !o.producto_especial ? '—'
         : sinDelivery ? '<span style="color:var(--color-amber-text);font-weight:600">Sí</span>'

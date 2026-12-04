@@ -23,6 +23,7 @@ const { guardarFoto, rutaArchivo, existeFoto } = require('../almacenamiento-loca
 const {
   aCentimos, aSoles, filtroFecha, ordenesCaja, ordenesPrepagadas, cuadreCaja,
   calcularOrdenCaja, ESTADO_ANULADO,
+  SQL_PAGO_ORDEN_VIGENTE, SQL_COLS_PAGO_ORDEN, pagoOrdenParaPantalla,
 } = require('../caja-motor');
 const { ahoraLima } = require('../avisos');
 
@@ -348,9 +349,11 @@ router.get('/tiendas/:id/reporte', async (req, res) => {
       .query(`
         SELECT o.id, o.codigo, o.estado, o.metodo_pago, o.medio_pago, o.pago_velox, o.pago_velox_metodo,
                o.delivery_total, o.monto_adicional, o.pago_moto_total, o.monto_cobrado, o.id_motorizado,
-               o.dest_nombre, d.nombre AS distrito
+               o.dest_nombre, d.nombre AS distrito,
+               ${SQL_COLS_PAGO_ORDEN('pt')}
         FROM ordenes o
         LEFT JOIN distritos d ON d.id = o.id_distrito
+        OUTER APPLY (${SQL_PAGO_ORDEN_VIGENTE('tienda')}) pt
         WHERE o.id_tienda = @id_tienda AND o.fecha_reparto = @fecha AND o.estado <> '${ESTADO_ANULADO}'
         ORDER BY o.id`);
 
@@ -359,7 +362,11 @@ router.get('/tiendas/:id/reporte', async (req, res) => {
        delivery_prepagado = el que la tienda ya pagó en oficina. Así, en la
        imagen y en el WhatsApp, Delivery − Cobrado = Saldo fila por fila y
        en los totales, con la cuenta del motor (calcularOrdenCaja). */
-    const tot = { delivery: 0, delivery_por_cobrar: 0, delivery_prepagado: 0, retenido: 0, saldo: 0 };
+    /* pagado_por_orden = lo que se pagó orden por orden (lo guardado al
+       pagar, botón NO / SÍ de la Caja); pendiente = el saldo de las que NO
+       se pagaron solas (lo que queda para "Marcar pagado" del día) */
+    const tot = { delivery: 0, delivery_por_cobrar: 0, delivery_prepagado: 0, retenido: 0, saldo: 0,
+                  pagado_por_orden: 0, pendiente: 0, ordenes_pagadas: 0 };
     const resumen = { pedidos: 0, entregados: 0, ausentes: 0, devoluciones: 0,
                       reprogramados: 0, no_entregados: 0, cancelados: 0, en_proceso: 0 };
     const CLAVE_RESUMEN = { 'entregado': 'entregados', 'ausente': 'ausentes', 'devolucion': 'devoluciones',
@@ -370,6 +377,9 @@ router.get('/tiendas/:id/reporte', async (req, res) => {
       tot.delivery += c.delivery; tot.retenido += c.retenido; tot.saldo += c.saldo_tienda;
       tot.delivery_prepagado += c.prepago;
       tot.delivery_por_cobrar += c.delivery - c.prepago;
+      const pagadoOrden = pagoOrdenParaPantalla(o, 'pt');
+      if (pagadoOrden) { tot.pagado_por_orden += aCentimos(pagadoOrden.saldo); tot.ordenes_pagadas++; }
+      else tot.pendiente += c.saldo_tienda;
       resumen.pedidos++;
       if (CLAVE_RESUMEN[o.estado]) resumen[CLAVE_RESUMEN[o.estado]]++;
       return {
@@ -380,6 +390,8 @@ router.get('/tiendas/:id/reporte', async (req, res) => {
         /* La parte "adicional" de ese delivery (delivery_total = base +
            adicional), solo para mostrarla; los no cobrables, 0 */
         adicional: c.cobrable ? aSoles(aCentimos(o.monto_adicional)) : 0,
+        /* Pagada sola: { fecha_pago, saldo (el pagado), foto_url, foto_pendiente } */
+        pagado_orden: pagadoOrden,
       };
     });
 
@@ -395,7 +407,8 @@ router.get('/tiendas/:id/reporte', async (req, res) => {
     const liquidado = p ? {
       fecha_pago: p.fecha_pago,
       saldo_pagado: aSoles(aCentimos(p.monto_cobrar) - aCentimos(p.monto_devolver)),
-      difiere: aCentimos(p.monto_cobrar) - aCentimos(p.monto_devolver) !== tot.saldo,
+      /* El día guarda solo lo que no se pagó orden por orden */
+      difiere: aCentimos(p.monto_cobrar) - aCentimos(p.monto_devolver) !== tot.pendiente,
     } : null;
 
     res.json({
@@ -406,6 +419,8 @@ router.get('/tiendas/:id/reporte', async (req, res) => {
       totales: {
         delivery: aSoles(tot.delivery), retenido: aSoles(tot.retenido), saldo: aSoles(tot.saldo),
         delivery_por_cobrar: aSoles(tot.delivery_por_cobrar), delivery_prepagado: aSoles(tot.delivery_prepagado),
+        pagado_por_orden: aSoles(tot.pagado_por_orden), pendiente: aSoles(tot.pendiente),
+        ordenes_pagadas: tot.ordenes_pagadas,
       },
       liquidado,
       r2: r2Habilitado(),
@@ -462,7 +477,9 @@ async function leerMotoYFecha(req, res, pool, fechaCruda) {
    esa página, así no pueden dar distinto. `pagado` = su fila de
    caja_pagos_motorizados de ese día, si ya se liquidó. */
 function armarDiaMoto(ordenes, pagado) {
-  const tot = { efectivo: 0, yape: 0, pago_moto: 0, saldo: 0 };
+  /* pagado_por_orden / pendiente / ordenes_pagadas: como en el reporte de
+     la tienda, con el lado moto (botón NO / SÍ de Caja → Motorizados) */
+  const tot = { efectivo: 0, yape: 0, pago_moto: 0, saldo: 0, pagado_por_orden: 0, pendiente: 0, ordenes_pagadas: 0 };
   const resumen = { pedidos: 0, entregados: 0, ausentes: 0, devoluciones: 0,
                     reprogramados: 0, no_entregados: 0, cancelados: 0, en_proceso: 0 };
   const CLAVE_RESUMEN = { 'entregado': 'entregados', 'ausente': 'ausentes', 'devolucion': 'devoluciones',
@@ -472,6 +489,9 @@ function armarDiaMoto(ordenes, pagado) {
     const c = calcularOrdenCaja(o);
     tot.efectivo += c.en_mano_efectivo; tot.yape += c.en_mano_yape;
     tot.pago_moto += c.pago_moto; tot.saldo += c.saldo_moto;
+    const pagadoOrden = pagoOrdenParaPantalla(o, 'pm');
+    if (pagadoOrden) { tot.pagado_por_orden += aCentimos(pagadoOrden.saldo); tot.ordenes_pagadas++; }
+    else tot.pendiente += c.saldo_moto;
     resumen.pedidos++;
     if (CLAVE_RESUMEN[o.estado]) resumen[CLAVE_RESUMEN[o.estado]]++;
     return {
@@ -485,12 +505,15 @@ function armarDiaMoto(ordenes, pagado) {
          delivery de la tienda (D-027). */
       cobrable: c.cobrable,
       pago_adicional: (c.cobrable && o.id_motorizado) ? aSoles(aCentimos(o.pago_moto_adicional)) : 0,
+      /* Pagada sola (lado moto): { fecha_pago, saldo, foto_url, foto_pendiente } */
+      pagado_orden: pagadoOrden,
     };
   });
   const liquidado = pagado ? {
     fecha_pago: pagado.fecha_pago,
     saldo_pagado: aSoles(pagado.saldo),
-    difiere: pagado.saldo !== tot.saldo,
+    /* El día guarda solo lo que no se pagó orden por orden */
+    difiere: pagado.saldo !== tot.pendiente,
   } : null;
   return {
     resumen,
@@ -500,6 +523,9 @@ function armarDiaMoto(ordenes, pagado) {
       a_entregar: aSoles(tot.efectivo + tot.yape),
       pago_moto: aSoles(tot.pago_moto),
       neto: aSoles(tot.saldo),          /* > 0 entrega a Velox después de su pago; < 0 Velox le paga */
+      pagado_por_orden: aSoles(tot.pagado_por_orden),
+      pendiente: aSoles(tot.pendiente),
+      ordenes_pagadas: tot.ordenes_pagadas,
     },
     liquidado,
   };
@@ -524,10 +550,12 @@ async function ordenesMotosPeriodo(pool, { desde, hasta, idMoto } = {}) {
     SELECT o.id, o.codigo, o.estado, o.metodo_pago, o.medio_pago, o.pago_velox, o.pago_velox_metodo,
            o.delivery_total, o.pago_moto_total, o.pago_moto_adicional, o.monto_cobrado, o.id_motorizado,
            o.dest_nombre, d.nombre AS distrito, t.nombre AS tienda,
-           CONVERT(varchar, o.fecha_reparto, 23) AS dia
+           CONVERT(varchar, o.fecha_reparto, 23) AS dia,
+           ${SQL_COLS_PAGO_ORDEN('pm')}
     FROM ordenes o
     LEFT JOIN distritos d ON d.id = o.id_distrito
     LEFT JOIN tiendas t ON t.id = o.id_tienda
+    OUTER APPLY (${SQL_PAGO_ORDEN_VIGENTE('moto')}) pm
     WHERE o.estado <> '${ESTADO_ANULADO}' ${fFecha} ${fMoto}
     ORDER BY o.id`);
   return r.recordset;
@@ -559,7 +587,7 @@ function diasPorMoto(ordenes, pagados) {
    pagaron y si alguno difiere de lo pagado. */
 function sumarDiasMoto(dias) {
   const resumen = {};
-  const cent = { efectivo: 0, yape: 0, a_entregar: 0, pago_moto: 0, neto: 0 };
+  const cent = { efectivo: 0, yape: 0, a_entregar: 0, pago_moto: 0, neto: 0, pagado_por_orden: 0, pendiente: 0 };
   let liquidados = 0, difiere = false;
   for (const d of dias) {
     for (const [k, v] of Object.entries(d.resumen)) resumen[k] = (resumen[k] || 0) + v;
@@ -568,6 +596,7 @@ function sumarDiasMoto(dias) {
   }
   const totales = {};
   for (const k of Object.keys(cent)) totales[k] = aSoles(cent[k]);
+  totales.ordenes_pagadas = dias.reduce((n, d) => n + (d.totales.ordenes_pagadas || 0), 0);
   return { resumen, totales, dias: dias.length, dias_liquidados: liquidados, difiere };
 }
 

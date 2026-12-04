@@ -12,6 +12,43 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 4 de diciembre de 2026.
 
+- **Caja: pago ORDEN POR ORDEN, parte 4: Mi cuenta, Gestión / Motorizado, reportes en imagen y WhatsApp
+  (4/12, commit en local, SIN push; sin migración, usa la de la parte 1). Toca el servidor: hay que
+  reiniciarlo.** `server/caja-motor.js`, `server/routes/caja.js`, `server/routes/tiendas.js`,
+  `server/routes/motorizados.js`, `js/caja.js`, `js/clientes.js`, `js/gestion-motos.js`,
+  `js/motorizados.js`, `js/reporte-tienda.js`, `js/reporte-moto.js`, `css/components.css`.
+  - **Motor:** exporta `SQL_PAGO_ORDEN_VIGENTE`, `SQL_COLS_PAGO_ORDEN(pre)` (las columnas `pt_*` /
+    `pm_*`; `ordenesCaja` también las usa), `pagoOrdenDeFila`, `pagoOrdenParaPantalla(o, pre)` (`{fecha_pago,
+    saldo (soles, lo pagado), foto_url, foto_pendiente}` o null) y `sinColsPagoOrden` (no mandar las
+    `pt_*` / `pm_*` al navegador). **Cada pantalla recibe solo SU lado:** la tienda el de la tienda, el
+    moto el del moto.
+  - **`GET /tiendas/:id/ordenes`** (Mi cuenta): `caja.pago_orden` y `caja.fecha_pago` = su día liquidado
+    **solo si no se pagó sola**. **`GET /motorizados/:id/ordenes`** (Gestión): igual, lado moto
+    (`caja.pago_orden`, y ahora también `caja.fecha_pago` del día del moto, de `caja_pagos_motorizados`).
+  - **Reportes** (`/caja/tiendas/:id/reporte`, `/caja/motorizados/:id/reporte`, y `/dias` / `/gestion`
+    por `armarDiaMoto` / `sumarDiasMoto`): cada pedido trae `pagado_orden`; los totales,
+    `pagado_por_orden` (lo guardado), `pendiente` (el saldo de las que NO se pagaron solas) y
+    `ordenes_pagadas`. **Arreglo:** `liquidado.difiere` comparaba lo guardado del día con el saldo
+    entero; como "Marcar pagado" guarda solo lo pendiente, ahora compara con `pendiente` (si no, un
+    día con una orden pagada sola decía "Difiere" sin razón).
+  - **Pantallas:** `pagoOrdenSoloLecturaHTML(k, saldo, titulo)` (`js/caja.js`) = la marca de la Caja sin
+    botones: SÍ con la miniatura y "pagado dd/mm", SÍ "con el día dd/mm", o NO "pendiente"
+    (`.pago-orden-no.solo-lectura`). Va debajo del Saldo en Mi cuenta (`_filaOrdenDetalle`) y de la
+    Deuda moto en Gestión (`_renderTablaOrdenesDetalle`). El banner de cada día / período suma "Ya
+    pagado orden por orden (N): la tienda pagó / Velox pagó S/ x" y "Pendiente: …" (`_totalesCajaCli`,
+    `_gmPagadoPorOrdenHTML`). Imágenes: "✔ pagado dd/mm" debajo del saldo (tienda) o del estado (moto)
+    y, debajo del saldo / neto, "Ya pagado orden por orden" + "PENDIENTE: LE DEBEMOS A LA TIENDA /
+    ENTREGÁS A VELOX …" (más alto solo si hay pagadas). WhatsApp (`_cliMensajeWA`, `_gmMensajeWA`):
+    "· ✔️ pagado dd/mm" en la línea de la orden y "Ya pagado orden por orden (N): nos pagaste / te
+    pagamos / entregaste / Velox te pagó" + "*PENDIENTE DEL DÍA:*".
+  - **Probado el 4/12** (3001): suite nueva 46 de 46 (reportes, Mi cuenta y Gestión con un pago de cada
+    lado; pendiente = saldo − el de la pagada; cada lado sin el pago del otro ni columnas `pt_` / `pm_`;
+    el moto sin la foto del pago a la tienda ni delivery; Marcar pagado después → guarda solo el resto
+    y los reportes NO dicen "Difiere"). Siguen 56 (parte 1), 47, 50, 40, 36, 32, 25, 38 y 43, y CUADRA
+    815.50. A 375 px como tienda (Mi cuenta: SÍ con miniatura que abre el visor, NO, "con el día") y
+    como moto (Gestión, sin Delivery); las dos imágenes dibujadas en el navegador (no se subió nada) y
+    los textos del WhatsApp. Pagos y fotos de prueba borrados.
+
 - **Caja: pago ORDEN POR ORDEN, parte 3: comprobante obligatorio del prepago (4/12, commit en local, SIN
   push; solo frontend).** `js/camara-foto.js`, `js/motorizados.js`, `js/pedidos.js`,
   `pages/pedidos.html`, `js/exportar-pedidos.js`, `css/components.css`.

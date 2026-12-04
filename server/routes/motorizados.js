@@ -7,7 +7,9 @@ const express = require('express');
 const router  = express.Router();
 const { getPool, sql } = require('../db');
 const { requireAuth, requireRol } = require('../middleware/auth');
-const { calcularOrdenCaja, aSoles } = require('../caja-motor');
+const {
+  calcularOrdenCaja, aSoles, SQL_PAGO_ORDEN_VIGENTE, SQL_COLS_PAGO_ORDEN, pagoOrdenParaPantalla, sinColsPagoOrden,
+} = require('../caja-motor');
 const { sqlFotosDeOrdenes, agruparFotos } = require('../fotos-ordenes');
 
 router.use(requireAuth);
@@ -255,10 +257,15 @@ router.get('/:id/ordenes', async (req, res) => {
              /* Mismo cálculo que SELECT_ORDEN en routes/ordenes.js */
              CASE WHEN o.medio_pago IN ('pago-tienda', 'pago-empresa')
                    AND NOT EXISTS (SELECT 1 FROM ordenes_fotos WHERE id_orden = o.id AND tipo = 'evidencia_medio_pago')
-                  THEN 1 ELSE 0 END AS evidencia_pendiente
+                  THEN 1 ELSE 0 END AS evidencia_pendiente,
+             ${SQL_COLS_PAGO_ORDEN('pm')},
+             CONVERT(varchar, cm.fecha_pago, 23) AS dia_fecha_pago
       FROM ordenes o
       JOIN tiendas   t ON t.id = o.id_tienda
       JOIN distritos d ON d.id = o.id_distrito
+      LEFT JOIN caja_pagos_motorizados cm
+             ON cm.id_motorizado = o.id_motorizado AND cm.fecha_dia = o.fecha_reparto AND cm.pagado = 1
+      OUTER APPLY (${SQL_PAGO_ORDEN_VIGENTE('moto')}) pm
       WHERE ${where}
     `;
     /* Por día (el más reciente arriba) y, dentro del día, la última
@@ -291,8 +298,10 @@ router.get('/:id/ordenes', async (req, res) => {
          saldo_moto = en_mano − pago_moto: > 0 le debe a Velox, < 0 Velox le debe */
     res.json(result.recordset.map(o => {
       const c = calcularOrdenCaja(o);
+      const pagoOrden = pagoOrdenParaPantalla(o, 'pm');
+      const { dia_fecha_pago, ...fila } = sinColsPagoOrden(o, 'pm');
       return {
-        ...o,
+        ...fila,
         fotos: fotosDe.get(Number(o.id)) || [],
         caja: {
           cobrable: c.cobrable,
@@ -304,6 +313,13 @@ router.get('/:id/ordenes', async (req, res) => {
           pago_moto: aSoles(c.pago_moto),
           saldo_moto: aSoles(c.saldo_moto),
           medio_por_definir: c.medio_por_definir,
+          /* Se pagó sola con el moto (botón NO / SÍ de Caja → Motorizados):
+             { fecha_pago, saldo, foto_url, foto_pendiente }. Solo el lado
+             moto: el de la tienda no le llega. */
+          pago_orden: pagoOrden,
+          /* La liquidó su día ("Marcar pagado" de Caja → Motorizados), si
+             no se pagó sola: la fecha del pago, como en Mi cuenta */
+          fecha_pago: pagoOrden ? null : (dia_fecha_pago || null),
         },
       };
     }));

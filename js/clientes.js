@@ -137,13 +137,19 @@ function _diaCli(o) {
    y el WhatsApp. El navegador solo suma (en céntimos) y pinta. */
 function _cent(v) { return Math.round((parseFloat(v) || 0) * 100); }
 
+/* pagadoOrden = lo que se pagó orden por orden (lo guardado al pagar,
+   k.pago_orden.saldo) y nPagadas cuántas; pendiente = el saldo de las que
+   no se pagaron solas ni con su día liquidado */
 function _totalesCajaCli(ords) {
-  var c = { delivery: 0, retenido: 0, saldo: 0 };
+  var c = { delivery: 0, retenido: 0, saldo: 0, pagadoOrden: 0, pendiente: 0, nPagadas: 0 };
   ords.forEach(function(o) {
     var k = o.caja || {};
     c.delivery += _cent(k.delivery); c.retenido += _cent(k.retenido); c.saldo += _cent(k.saldo);
+    if (k.pago_orden) { c.pagadoOrden += _cent(k.pago_orden.saldo); c.nPagadas++; }
+    else if (!k.fecha_pago) c.pendiente += _cent(k.saldo);
   });
-  return { delivery: c.delivery / 100, retenido: c.retenido / 100, saldo: c.saldo / 100 };
+  return { delivery: c.delivery / 100, retenido: c.retenido / 100, saldo: c.saldo / 100,
+           pagadoOrden: c.pagadoOrden / 100, pendiente: c.pendiente / 100, nPagadas: c.nPagadas };
 }
 
 function _saldoTextoCli(saldo) {
@@ -507,6 +513,11 @@ function _filaOrdenDetalle(o, mostrarFecha) {
     : cero;
   var cStr = tieneCobro ? 'S/ '+(parseFloat(k.retenido)||0).toFixed(2) : cero;
   var sStr = tieneCobro ? _saldoHTMLCli(parseFloat(k.saldo) || 0) : cero;
+  /* Pagada sola (con su comprobante), con su día o pendiente: la marca de
+     la Caja, de solo lectura (js/caja.js) */
+  var marcaPago = typeof pagoOrdenSoloLecturaHTML === 'function'
+    ? pagoOrdenSoloLecturaHTML(k, k.saldo, 'Pago a la tienda · #' + o.codigo) : '';
+  if (marcaPago) sStr += '<div class="pago-orden-celda">' + marcaPago + '</div>';
   /* data-visor-grupo: todas las fotos de la orden en un juego de flechas.
      Los íconos (iconosFotosOrdenColumna, js/motorizados.js): producto en
      el Código, la del estado en Estado y la del pago en Cobrado */
@@ -536,6 +547,16 @@ function _bloqueResumenPeriodoDetalle(titulo, ords) {
   var liq = !dias.length ? ''
     : '<div style="font-size:12px;color:var(--color-green-text);margin-top:2px"><i class="ti ti-circle-check"></i> ' +
         (dias.length === 1 ? 'Día liquidado el ' + _fechaDisplayCli(pagos[dias[0]]) : dias.length + ' días liquidados') + '</div>';
+  /* Órdenes pagadas una por una (botón NO / SÍ de la Caja): lo pagado y
+     lo que todavía queda */
+  if (t.nPagadas) {
+    liq += '<div style="font-size:12px;color:var(--color-green-text);margin-top:2px"><i class="ti ti-receipt"></i> ' +
+        'Ya pagado orden por orden (' + t.nPagadas + (t.nPagadas === 1 ? ' orden' : ' órdenes') + '): ' +
+        (t.pagadoOrden > 0 ? 'la tienda pagó ' : t.pagadoOrden < 0 ? 'Velox pagó ' : '') + 'S/ ' + Math.abs(t.pagadoOrden).toFixed(2) + '</div>' +
+      '<div style="font-size:12px;font-weight:600;color:' + _saldoColorCli(t.pendiente) + ';margin-top:2px">' +
+        'Pendiente: ' + (t.pendiente > 0 ? 'la tienda debe S/ ' + t.pendiente.toFixed(2)
+          : t.pendiente < 0 ? 'Velox le debe a la tienda S/ ' + Math.abs(t.pendiente).toFixed(2) : 'nada') + '</div>';
+  }
   return '<div class="resumen-dia" style="grid-template-columns:repeat(5,1fr);margin-bottom:12px">' +
       '<div class="resumen-item"><div class="resumen-label">Total</div><div class="resumen-val blue">' + ords.length + '</div></div>' +
       '<div class="resumen-item"><div class="resumen-label">Entregados</div><div class="resumen-val green">' + ords.filter(function(o){return o.estado==='entregado';}).length + '</div></div>' +
@@ -856,6 +877,7 @@ function _cliMensajeWA(nombre, fecha, datos, url) {
       else linea += ' · cobrado —';
       var s = parseFloat(p.saldo) || 0;
       linea += ' · saldo ' + (s < 0 ? '−' : '') + _cliSolesWA(Math.abs(s));
+      if (p.pagado_orden) linea += ' · ✔️ pagado ' + _fechaDisplayCli(p.pagado_orden.fecha_pago);
     }
     msg += linea + '\n';
   });
@@ -868,6 +890,15 @@ function _cliMensajeWA(nombre, fecha, datos, url) {
   msg += (saldo > 0 ? '🟢 Saldo: nos debés *' + _cliSolesWA(saldo) + '*'
         : saldo < 0 ? '🟠 Saldo: te devolvemos *' + _cliSolesWA(Math.abs(saldo)) + '*'
         : '⚪ Saldo en cero') + '\n';
+  /* Órdenes pagadas una por una (botón NO / SÍ de la Caja) */
+  var nPag = parseInt(t.ordenes_pagadas, 10) || 0;
+  if (nPag) {
+    var pag = parseFloat(t.pagado_por_orden) || 0, pend = parseFloat(t.pendiente) || 0;
+    msg += '✔️ Ya pagado orden por orden (' + nPag + (nPag === 1 ? ' orden' : ' órdenes') + '): ' +
+      (pag > 0 ? 'nos pagaste ' : pag < 0 ? 'te pagamos ' : '') + _cliSolesWA(Math.abs(pag)) + '\n';
+    msg += '📌 *PENDIENTE DEL DÍA:* ' + (pend > 0 ? 'nos debés *' + _cliSolesWA(pend) + '*'
+      : pend < 0 ? 'te devolvemos *' + _cliSolesWA(Math.abs(pend)) + '*' : 'nada') + '\n';
+  }
   if (datos.liquidado) msg += '✔️ Día liquidado el ' + _fechaDisplayCli(datos.liquidado.fecha_pago) + '\n';
   return msg;
 }

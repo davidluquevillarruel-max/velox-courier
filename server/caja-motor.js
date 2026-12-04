@@ -111,6 +111,29 @@ function pagoOrdenDeFila(o, pre) {
   };
 }
 
+/* Las columnas de ese pago para un SELECT que hace
+   OUTER APPLY (SQL_PAGO_ORDEN_VIGENTE(lado)) <pre> (pre = 'pt' / 'pm') */
+const SQL_COLS_PAGO_ORDEN = (pre) =>
+  `${pre}.id AS ${pre}_id, ${pre}.saldo AS ${pre}_saldo, ${pre}.fecha_pago AS ${pre}_fecha_pago, ` +
+  `${pre}.usuario_nombre AS ${pre}_usuario, ${pre}.creado_en AS ${pre}_creado_en, ` +
+  `${pre}.id_subida_foto AS ${pre}_subida, ${pre}.foto_url AS ${pre}_foto_url`;
+
+/* Para las pantallas de la tienda y del moto (Mi cuenta, Gestión,
+   reportes, WhatsApp): solo lo que se muestra, en soles. null = no se
+   pagó sola. */
+function pagoOrdenParaPantalla(o, pre) {
+  const p = pagoOrdenDeFila(o, pre);
+  if (!p) return null;
+  return { fecha_pago: p.fecha_pago, saldo: aSoles(p.saldo), foto_url: p.foto_url, foto_pendiente: p.foto_pendiente };
+}
+
+/* Saca las columnas <pre>_* de una fila (para no mandarlas al navegador) */
+function sinColsPagoOrden(o, pre) {
+  const r = {};
+  for (const k of Object.keys(o)) if (!k.startsWith(pre + '_')) r[k] = o[k];
+  return r;
+}
+
 /* Órdenes cobrables del período, cada una con su cálculo (calc) y
    cómo quedó pagada, para la tienda y para el motorizado. Una orden
    queda pagada de UNA sola forma (nunca dos veces):
@@ -153,10 +176,8 @@ async function ordenesCaja(pool, { desde, hasta, idTienda, idMotorizado, idOrden
            ISNULL(cm.pagado, 0) AS dia_pagado_moto,
            CONVERT(varchar, cm.fecha_pago, 23) AS fecha_pago_moto,
            CASE WHEN cm.pagado = 1 AND cm.id_liquidacion IS NULL THEN 1 ELSE 0 END AS dia_moto_sin_liquidacion,
-           pt.id AS pt_id, pt.saldo AS pt_saldo, pt.fecha_pago AS pt_fecha_pago, pt.usuario_nombre AS pt_usuario,
-           pt.creado_en AS pt_creado_en, pt.id_subida_foto AS pt_subida, pt.foto_url AS pt_foto_url,
-           pm.id AS pm_id, pm.saldo AS pm_saldo, pm.fecha_pago AS pm_fecha_pago, pm.usuario_nombre AS pm_usuario,
-           pm.creado_en AS pm_creado_en, pm.id_subida_foto AS pm_subida, pm.foto_url AS pm_foto_url,
+           ${SQL_COLS_PAGO_ORDEN('pt')},
+           ${SQL_COLS_PAGO_ORDEN('pm')},
            (SELECT TOP 1 f.url FROM ordenes_fotos f
             WHERE f.id_orden = o.id AND f.tipo = '${TIPO_COMPROBANTE_PREPAGO}' AND f.url <> ''
             ORDER BY f.subido_en DESC, f.id DESC) AS comprobante_prepago_url
@@ -256,4 +277,5 @@ module.exports = {
   aCentimos, aSoles,
   calcularOrdenCaja, filtroFecha, ordenesCaja, ordenesPrepagadas, cuadreCaja,
   TIPO_COMPROBANTE_PREPAGO, TIPO_COMPROBANTE_PAGO_TIENDA, TIPO_COMPROBANTE_PAGO_MOTO,
+  SQL_PAGO_ORDEN_VIGENTE, SQL_COLS_PAGO_ORDEN, pagoOrdenDeFila, pagoOrdenParaPantalla, sinColsPagoOrden,
 };

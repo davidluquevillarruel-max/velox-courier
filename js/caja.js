@@ -1154,6 +1154,35 @@ function _celdaPagoOrdenHTML(p, lado, nombre) {
     'onclick="pagarOrdenCaja(\'' + _escCaja(String(p.id)) + '\',\'' + lado + '\',this)">NO</button>';
 }
 
+/* La misma marca, de SOLO LECTURA, para las pantallas de la tienda ("Mi
+   cuenta") y del moto ("Gestión / Motorizado"). k = el o.caja que manda el
+   servidor: { cobrable, pago_orden, fecha_pago (su día liquidado) } y el
+   saldo de ese lado. Sin botones: pagar es de la Caja. */
+function _ddmmCaja(f) {
+  f = String(f || '');
+  return f.length >= 10 ? f.slice(8, 10) + '/' + f.slice(5, 7) : '—';
+}
+
+function pagoOrdenSoloLecturaHTML(k, saldo, titulo) {
+  k = k || {};
+  if (k.pago_orden) {
+    var po = k.pago_orden;
+    return '<div class="pago-orden">' +
+        '<span class="pago-orden-si">SÍ</span>' +
+        (po.foto_url ? _miniComprobanteHTML(po.foto_url, (titulo || 'Comprobante') + ' · ' + _ddmmCaja(po.fecha_pago))
+          : po.foto_pendiente ? '<span class="pago-orden-subiendo" title="La foto del comprobante todavía se está subiendo"><i class="ti ti-cloud-upload"></i></span>' : '') +
+      '</div>' +
+      '<div class="pago-orden-quien">pagado ' + _ddmmCaja(po.fecha_pago) + '</div>';
+  }
+  if (k.fecha_pago) {
+    return '<span class="pago-orden-si">SÍ</span>' +
+      '<div class="pago-orden-quien">con el día ' + _ddmmCaja(k.fecha_pago) + '</div>';
+  }
+  if (!k.cobrable || !(parseFloat(saldo) || 0)) return '';
+  return '<span class="pago-orden-no solo-lectura" title="Todavía no se pagó">NO</span>' +
+    '<div class="pago-orden-quien">pendiente</div>';
+}
+
 /* Columna Delivery del detalle de la tienda: el prepago, en verde y
    con su comprobante */
 function _deliveryTiendaCajaHTML(p) {

@@ -7,7 +7,9 @@ const express = require('express');
 const router  = express.Router();
 const { getPool, sql } = require('../db');
 const { requireAuth, requireRol } = require('../middleware/auth');
-const { calcularOrdenCaja, aSoles } = require('../caja-motor');
+const {
+  calcularOrdenCaja, aSoles, SQL_PAGO_ORDEN_VIGENTE, SQL_COLS_PAGO_ORDEN, pagoOrdenParaPantalla, sinColsPagoOrden,
+} = require('../caja-motor');
 const { sqlFotosDeOrdenes, agruparFotos } = require('../fotos-ordenes');
 
 router.use(requireAuth);
@@ -320,10 +322,12 @@ router.get('/:id/ordenes', async (req, res) => {
              d.nombre AS distrito, m.nombre AS motorizado,
              o.dest_nombre, o.estado, o.metodo_pago, o.medio_pago, o.pago_velox, o.pago_velox_metodo,
              o.delivery_total, o.monto_adicional, o.monto_cobrado, o.monto_producto,
-             o.pago_moto_total, o.producto_especial, o.id_motorizado
+             o.pago_moto_total, o.producto_especial, o.id_motorizado,
+             ${SQL_COLS_PAGO_ORDEN('pt')}
       FROM ordenes o
       JOIN distritos d ON d.id = o.id_distrito
       LEFT JOIN motorizados m ON m.id = o.id_motorizado
+      OUTER APPLY (${SQL_PAGO_ORDEN_VIGENTE('tienda')}) pt
       WHERE ${where}
       ORDER BY o.fecha_reparto DESC, o.id`;
     const [result, pagados, fotos] = await Promise.all([
@@ -338,11 +342,14 @@ router.get('/:id/ordenes', async (req, res) => {
     const fotosDe = agruparFotos(fotos.recordset);
     /* La plata de cada orden, del motor de la Caja (lo mismo que Caja →
        Tienda, el reporte en imagen y el WhatsApp): el navegador solo suma
-       y pinta. caja.fecha_pago = el día de esa orden ya se liquidó. */
+       y pinta. Una orden queda pagada de UNA forma: caja.pago_orden = se
+       pagó sola (botón NO / SÍ de la Caja: fecha, saldo pagado, foto) o
+       caja.fecha_pago = la liquidó su día ("Marcar pagado"). */
     const pagoDe = new Map(pagados.recordset.map(p => [p.dia, p.fecha_pago]));
     res.json(result.recordset.map(o => {
       const c = calcularOrdenCaja(o);
-      const { medio_pago, pago_velox, pago_velox_metodo, id_motorizado, ...resto } = o;
+      const pagoOrden = pagoOrdenParaPantalla(o, 'pt');
+      const { medio_pago, pago_velox, pago_velox_metodo, id_motorizado, ...resto } = sinColsPagoOrden(o, 'pt');
       const deEsta = fotosDe.get(Number(o.id)) || [];
       const producto = deEsta.filter(f => f.tipo === 'foto_producto').pop();
       return {
@@ -353,7 +360,8 @@ router.get('/:id/ordenes', async (req, res) => {
         caja: {
           cobrable: c.cobrable, prepago: c.es_prepago,
           delivery: aSoles(c.delivery), retenido: aSoles(c.retenido), saldo: aSoles(c.saldo_tienda),
-          fecha_pago: pagoDe.get(o.fecha_reparto) || null,
+          fecha_pago: pagoOrden ? null : (pagoDe.get(o.fecha_reparto) || null),
+          pago_orden: pagoOrden,
         },
       };
     }));

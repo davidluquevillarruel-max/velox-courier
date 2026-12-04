@@ -7,7 +7,9 @@
 const express = require('express');
 const router  = express.Router();
 const { getPool, sql } = require('../db');
-const { sumaEnCajaTienda, sumaEnCajaMoto, ESTADO_ANULADO } = require('../caja-motor');
+const { sumaEnCajaTienda, sumaEnCajaMoto, ESTADO_ANULADO,
+        TIPO_COMPROBANTE_PREPAGO, TIPO_COMPROBANTE_PAGO_TIENDA, TIPO_COMPROBANTE_PAGO_MOTO } = require('../caja-motor');
+const { sqlTiposOcultos, fotoVisiblePara } = require('../fotos-ordenes');
 const { requireAuth, requireRol } = require('../middleware/auth');
 const { r2Habilitado, generarUrlSubidaEvidencia, esUrlDeOrden } = require('../r2');
 const { guardarFoto, rutaArchivo, existeFoto } = require('../almacenamiento-local');
@@ -245,7 +247,14 @@ const TIPO_FOTO_ENTREGA      = 'foto_entrega';
 const TIPO_FOTO_CAMBIO       = 'foto_cambio';
 const TIPOS_FOTO_INTENTO     = ['foto_reprogramado', 'foto_ausente', 'foto_cancelado', 'foto_no_entregado'];
 const TIPOS_FOTO_MOTORIZADO  = [TIPO_FOTO_ENTREGA, TIPO_FOTO_CAMBIO, ...TIPOS_FOTO_INTENTO];
-const TIPOS_FOTO = [TIPO_FOTO_PRODUCTO, TIPO_FOTO_EVIDENCIA, ...TIPOS_FOTO_DEVOLUCION, ...TIPOS_FOTO_MOTORIZADO];
+/* Comprobantes de plata (4/12): el del prepago (Actualizar orden / Nueva
+   orden) y los del pago orden por orden de la Caja (caja_pagos_ordenes
+   enlaza el suyo por id_subida). Solo los suben los gestores; quién los
+   ve: TIPOS_FOTO_OCULTOS en server/fotos-ordenes.js. */
+const TIPOS_FOTO_COMPROBANTE = [TIPO_COMPROBANTE_PREPAGO, TIPO_COMPROBANTE_PAGO_TIENDA, TIPO_COMPROBANTE_PAGO_MOTO];
+const MAX_FOTOS_COMPROBANTE_POR_TIPO = 10;
+const TIPOS_FOTO = [TIPO_FOTO_PRODUCTO, TIPO_FOTO_EVIDENCIA, ...TIPOS_FOTO_DEVOLUCION, ...TIPOS_FOTO_MOTORIZADO,
+  ...TIPOS_FOTO_COMPROBANTE];
 const MAX_FOTOS_DEVOLUCION = 5;
 /* Tope de seguridad por tipo y por orden para las del motorizado: una
    orden puede salir varias veces (cada intento suma las suyas), esto
@@ -262,6 +271,7 @@ const CARPETA_POR_TIPO = {
   [TIPO_FOTO_ENTREGA]:           'entregas',
   [TIPO_FOTO_CAMBIO]:            'cambios',
   ...Object.fromEntries(TIPOS_FOTO_INTENTO.map((t) => [t, 'intentos'])),
+  ...Object.fromEntries(TIPOS_FOTO_COMPROBANTE.map((t) => [t, 'comprobantes'])),
 };
 
 /* Id único que el celular le pone a cada foto de la cola (ver
@@ -572,7 +582,7 @@ router.post('/fotos-export', async (req, res) => {
         `SELECT f.id_orden, f.tipo, f.url
          FROM ordenes_fotos f
          JOIN ordenes o ON o.id = f.id_orden
-         WHERE f.id_orden IN (${params.join(',')}) AND f.url <> '' ${filtroPorRol(req.usuario, request).sql}
+         WHERE f.id_orden IN (${params.join(',')}) AND f.url <> '' ${filtroPorRol(req.usuario, request).sql}${sqlTiposOcultos(req.usuario.rol)}
          ORDER BY f.id_orden, f.subido_en, f.id`
       );
       r.recordset.forEach((f) => {
@@ -608,8 +618,8 @@ router.get('/:id', async (req, res) => {
     const fotos = await pool.request()
       .input('id', sql.BigInt, req.params.id)
       .query(`SELECT id, tipo, url, CONVERT(varchar(16), subido_en, 120) AS subido_en
-              FROM ordenes_fotos
-              WHERE id_orden = @id AND url <> ''
+              FROM ordenes_fotos f
+              WHERE id_orden = @id AND url <> ''${sqlTiposOcultos(req.usuario.rol)}
               ORDER BY subido_en, id`);
     orden.fotos = fotos.recordset;
     res.json(orden);
@@ -2414,6 +2424,12 @@ async function rechazoPorTipoFoto(pool, usuario, ordenId, tipo) {
     if (tipo !== TIPO_FOTO_DEVOLUCION) return null;
     tope = MAX_FOTOS_DEVOLUCION;
     mensaje = `Esta orden ya tiene ${MAX_FOTOS_DEVOLUCION} fotos de devolución`;
+  } else if (TIPOS_FOTO_COMPROBANTE.includes(tipo)) {
+    if (!GESTORES.includes(usuario.rol)) {
+      return { status: 403, error: 'Solo un administrador u operador puede subir comprobantes de pago' };
+    }
+    tope = MAX_FOTOS_COMPROBANTE_POR_TIPO;
+    mensaje = `Esta orden ya tiene ${MAX_FOTOS_COMPROBANTE_POR_TIPO} comprobantes de este tipo`;
   } else if (TIPOS_FOTO_MOTORIZADO.includes(tipo)) {
     tope = MAX_FOTOS_MOTORIZADO_POR_TIPO;
     mensaje = `Esta orden ya tiene ${MAX_FOTOS_MOTORIZADO_POR_TIPO} fotos de este tipo`;
@@ -2590,6 +2606,7 @@ router.post('/:id/foto/local',
    El id sale de la sesión y el de la orden, de la BD: nada viene del
    cliente. "tipo" ya no cambia el permiso (queda por compatibilidad). */
 async function puedeVerFotoOrden(usuario, ordenId, tipo, pool) {
+  if (tipo && !fotoVisiblePara(usuario.rol, tipo)) return false;
   const request = pool.request().input('id', sql.BigInt, ordenId);
   const r = await request.query(
     `SELECT 1 AS ok FROM ordenes o WHERE o.id = @id ${filtroPorRol(usuario, request).sql}`);

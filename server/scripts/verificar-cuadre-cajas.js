@@ -70,9 +70,11 @@ function diferencias(filas, saldoPorDia) {
   /* Días ya pagados: guardado contra lo que da hoy */
   const porTienda = new Map(), porMoto = new Map();
   const sumar = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
+  /* Las pagadas solas (pago orden por orden) no son parte de lo que
+     guardó su día */
   for (const o of ordenes) {
-    sumar(porTienda, `${o.id_tienda}|${o.fecha}`, o.calc.saldo_tienda);
-    if (o.id_motorizado) sumar(porMoto, `${o.id_motorizado}|${o.fecha}`, o.calc.saldo_moto);
+    if (!o.pago_orden) sumar(porTienda, `${o.id_tienda}|${o.fecha}`, o.calc.saldo_tienda);
+    if (o.id_motorizado && !o.pago_orden_moto) sumar(porMoto, `${o.id_motorizado}|${o.fecha}`, o.calc.saldo_moto);
   }
 
   const reqT = pool.request();

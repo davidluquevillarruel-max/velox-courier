@@ -57,7 +57,7 @@ const TIPOS_PERMITIDOS = {
 };
 
 /* Carpetas del bucket, una por clase de foto */
-const CARPETAS = ['productos', 'evidencias', 'devoluciones', 'devoluciones-tienda', 'entregas', 'cambios', 'intentos'];
+const CARPETAS = ['productos', 'evidencias', 'devoluciones', 'devoluciones-tienda', 'entregas', 'cambios', 'intentos', 'comprobantes'];
 
 /* Genera una URL firmada de subida (PUT) válida por 5 minutos, y la
    URL pública final donde va a quedar la foto una vez subida.

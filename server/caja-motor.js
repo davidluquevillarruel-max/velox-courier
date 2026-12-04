@@ -85,15 +85,55 @@ function filtroFecha(request, desde, hasta, columna = 'o.fecha_reparto') {
   return '';
 }
 
-/* Órdenes cobrables del período, cada una con su cálculo (calc) y si
-   su día ya está marcado pagado para la tienda (dia_pagado) y para el
-   motorizado (dia_pagado_moto). dia_moto_sin_liquidacion = día del
-   moto pagado antes de las liquidaciones: su monto guardado salió de
-   la regla vieja, que sumaba toda la plata cobrada. */
-async function ordenesCaja(pool, { desde, hasta, idTienda, idMotorizado } = {}) {
+/* Pago orden por orden (caja_pagos_ordenes): el vigente de un lado,
+   con la URL de su comprobante (ordenes_fotos por id_subida; NULL
+   mientras la foto está en la cola del celular que la tomó). */
+const TIPO_COMPROBANTE_PREPAGO     = 'comprobante_prepago';
+const TIPO_COMPROBANTE_PAGO_TIENDA = 'comprobante_pago_tienda';
+const TIPO_COMPROBANTE_PAGO_MOTO   = 'comprobante_pago_moto';
+const SQL_PAGO_ORDEN_VIGENTE = (lado) => `
+      SELECT TOP 1 p.id, p.saldo, CONVERT(varchar, p.fecha_pago, 23) AS fecha_pago, p.usuario_nombre,
+             CONVERT(varchar(16), p.creado_en, 120) AS creado_en, p.id_subida_foto,
+             (SELECT TOP 1 f.url FROM ordenes_fotos f WHERE f.id_subida = p.id_subida_foto AND f.url <> '') AS foto_url
+      FROM caja_pagos_ordenes p
+      WHERE p.id_orden = o.id AND p.lado = '${lado}' AND p.anulado_en IS NULL`;
+
+function pagoOrdenDeFila(o, pre) {
+  if (!o[pre + '_id']) return null;
+  return {
+    id: Number(o[pre + '_id']),
+    saldo: aCentimos(o[pre + '_saldo']),
+    fecha_pago: o[pre + '_fecha_pago'],
+    usuario: o[pre + '_usuario'] || '',
+    creado_en: o[pre + '_creado_en'],
+    foto_url: o[pre + '_foto_url'] || null,
+    foto_pendiente: !!o[pre + '_subida'] && !o[pre + '_foto_url'],
+  };
+}
+
+/* Órdenes cobrables del período, cada una con su cálculo (calc) y
+   cómo quedó pagada, para la tienda y para el motorizado. Una orden
+   queda pagada de UNA sola forma (nunca dos veces):
+   · pago_orden / pago_orden_moto: se pagó sola (botón NO / SÍ del
+     detalle, tabla caja_pagos_ordenes, ver velox_agregar_pago_por_orden.sql):
+     { id, saldo (céntimos, el guardado), fecha_pago, usuario, creado_en,
+       foto_url, foto_pendiente }. Manda sobre el día.
+   · dia_pagado / dia_pagado_moto: la cubre la liquidación de su día
+     ("Marcar pagado") y NO se pagó sola. dia_pagado_raw / _moto_raw:
+     el día está liquidado, se haya pagado sola o no.
+   · pagado_tienda / pagado_moto: cualquiera de las dos.
+   dia_moto_sin_liquidacion = día del moto pagado antes de las
+   liquidaciones: su monto guardado salió de la regla vieja, que sumaba
+   toda la plata cobrada.
+   comprobante_prepago_url: la última foto del comprobante del prepago. */
+async function ordenesCaja(pool, { desde, hasta, idTienda, idMotorizado, idOrden } = {}) {
   const request = pool.request();
   const fFecha = filtroFecha(request, desde, hasta);
   let filtros = '';
+  if (idOrden) {
+    request.input('id_orden', sql.BigInt, idOrden);
+    filtros += ' AND o.id = @id_orden';
+  }
   if (idTienda) {
     request.input('id_tienda', sql.Int, idTienda);
     filtros += ' AND o.id_tienda = @id_tienda';
@@ -112,7 +152,14 @@ async function ordenesCaja(pool, { desde, hasta, idTienda, idMotorizado } = {}) 
            CONVERT(varchar, cp.fecha_pago, 23) AS fecha_pago,
            ISNULL(cm.pagado, 0) AS dia_pagado_moto,
            CONVERT(varchar, cm.fecha_pago, 23) AS fecha_pago_moto,
-           CASE WHEN cm.pagado = 1 AND cm.id_liquidacion IS NULL THEN 1 ELSE 0 END AS dia_moto_sin_liquidacion
+           CASE WHEN cm.pagado = 1 AND cm.id_liquidacion IS NULL THEN 1 ELSE 0 END AS dia_moto_sin_liquidacion,
+           pt.id AS pt_id, pt.saldo AS pt_saldo, pt.fecha_pago AS pt_fecha_pago, pt.usuario_nombre AS pt_usuario,
+           pt.creado_en AS pt_creado_en, pt.id_subida_foto AS pt_subida, pt.foto_url AS pt_foto_url,
+           pm.id AS pm_id, pm.saldo AS pm_saldo, pm.fecha_pago AS pm_fecha_pago, pm.usuario_nombre AS pm_usuario,
+           pm.creado_en AS pm_creado_en, pm.id_subida_foto AS pm_subida, pm.foto_url AS pm_foto_url,
+           (SELECT TOP 1 f.url FROM ordenes_fotos f
+            WHERE f.id_orden = o.id AND f.tipo = '${TIPO_COMPROBANTE_PREPAGO}' AND f.url <> ''
+            ORDER BY f.subido_en DESC, f.id DESC) AS comprobante_prepago_url
     FROM ordenes o
     JOIN tiendas t ON t.id = o.id_tienda
     LEFT JOIN motorizados m ON m.id = o.id_motorizado
@@ -121,17 +168,30 @@ async function ordenesCaja(pool, { desde, hasta, idTienda, idMotorizado } = {}) 
     OUTER APPLY (SELECT TOP 1 c.pagado, c.fecha_pago FROM caja_pagos_tiendas c
                  WHERE c.id_tienda = o.id_tienda AND c.fecha_ciclo = o.fecha_reparto
                  ORDER BY c.pagado DESC) cp
+    OUTER APPLY (${SQL_PAGO_ORDEN_VIGENTE('tienda')}) pt
+    OUTER APPLY (${SQL_PAGO_ORDEN_VIGENTE('moto')}) pm
     WHERE o.estado IN (${ESTADOS_COBRABLES.map(e => `'${e}'`).join(',')})
       ${fFecha} ${filtros}
     ORDER BY t.nombre, o.fecha_reparto DESC, o.id DESC
   `);
-  return r.recordset.map(o => ({
-    ...o,
-    dia_pagado: !!o.dia_pagado,
-    dia_pagado_moto: !!o.dia_pagado_moto,
-    dia_moto_sin_liquidacion: !!o.dia_moto_sin_liquidacion,
-    calc: calcularOrdenCaja(o),
-  }));
+  return r.recordset.map(o => {
+    const pago_orden      = pagoOrdenDeFila(o, 'pt');
+    const pago_orden_moto = pagoOrdenDeFila(o, 'pm');
+    const dia_pagado      = !!o.dia_pagado && !pago_orden;
+    const dia_pagado_moto = !!o.dia_pagado_moto && !pago_orden_moto;
+    const limpia = { ...o };
+    for (const k of Object.keys(limpia)) if (/^p[tm]_/.test(k)) delete limpia[k];
+    return {
+      ...limpia,
+      dia_pagado_raw: !!o.dia_pagado, dia_pagado_moto_raw: !!o.dia_pagado_moto,
+      dia_pagado, dia_pagado_moto,
+      pago_orden, pago_orden_moto,
+      pagado_tienda: dia_pagado || !!pago_orden,
+      pagado_moto: dia_pagado_moto || !!pago_orden_moto,
+      dia_moto_sin_liquidacion: !!o.dia_moto_sin_liquidacion,
+      calc: calcularOrdenCaja(o),
+    };
+  });
 }
 
 /* Órdenes prepagadas del período, de CUALQUIER estado, por su fecha de
@@ -195,4 +255,5 @@ module.exports = {
   ESTADOS_COBRABLES, ESTADO_ANULADO, sumaEnCajaTienda, sumaEnCajaMoto,
   aCentimos, aSoles,
   calcularOrdenCaja, filtroFecha, ordenesCaja, ordenesPrepagadas, cuadreCaja,
+  TIPO_COMPROBANTE_PREPAGO, TIPO_COMPROBANTE_PAGO_TIENDA, TIPO_COMPROBANTE_PAGO_MOTO,
 };

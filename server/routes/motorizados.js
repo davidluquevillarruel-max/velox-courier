@@ -278,7 +278,7 @@ router.get('/:id/ordenes', async (req, res) => {
        WHERE (server/fotos-ordenes.js) */
     const [result, fotos] = await Promise.all([
       nuevoRequest().query(query),
-      nuevoRequest().query(sqlFotosDeOrdenes(where)),
+      nuevoRequest().query(sqlFotosDeOrdenes(where, req.usuario.rol)),
     ]);
     const fotosDe = agruparFotos(fotos.recordset);
     /* La plata de cada orden sale del motor de la Caja (calcularOrdenCaja),

@@ -333,7 +333,7 @@ router.get('/:id/ordenes', async (req, res) => {
         FROM caja_pagos_tiendas WHERE id_tienda = @id AND pagado = 1`),
       /* Todas las fotos de estas órdenes, en UNA consulta y con el mismo
          WHERE (server/fotos-ordenes.js) */
-      nuevoRequest().query(sqlFotosDeOrdenes(where)),
+      nuevoRequest().query(sqlFotosDeOrdenes(where, req.usuario.rol)),
     ]);
     const fotosDe = agruparFotos(fotos.recordset);
     /* La plata de cada orden, del motor de la Caja (lo mismo que Caja →

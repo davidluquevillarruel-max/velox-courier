@@ -10,7 +10,65 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 2 de diciembre de 2026.
+Última actualización: 4 de diciembre de 2026.
+
+- **Caja: pago ORDEN POR ORDEN + comprobante del prepago, parte 1: migración + servidor (4/12, commit
+  en local, SIN push). CON MIGRACIÓN NUEVA `velox_agregar_pago_por_orden.sql` (en esta PC:
+  `D:\courier-veloxelox_agregar_pago_por_orden.sql`, gitignored; aplicada en local el 4/12, dio OK y
+  una segunda corrida no hace nada). En producción, con `sa`, `sqlcmd -I -f 65001` y ANTES del `git
+  pull`: sin la tabla, TODA la Caja da 500 (`ordenesCaja` la lee). Toca el servidor.** Faltan: parte 2
+  (botón NO / SÍ en Caja → Tiendas y → Motorizados, prepago con "Le debemos"), parte 3 (comprobante
+  del prepago en Actualizar orden y Nueva orden) y parte 4 (Mi cuenta, Gestión, reportes y WhatsApp).
+  `server/caja-motor.js`, `server/routes/caja.js`, `server/routes/ordenes.js`, `server/fotos-ordenes.js`,
+  `server/r2.js`, `server/routes/tiendas.js`, `server/routes/motorizados.js`,
+  `server/scripts/verificar-cuadre-cajas.js`.
+  - **Migración** (no toca datos): tabla `caja_pagos_ordenes` = un pago de UNA orden y un `lado`
+    (`tienda` / `moto`): copia de la orden (`id_tienda`, `id_motorizado`, `fecha_ciclo` = su fecha de
+    reparto), lo pagado con el motor (`saldo`, `delivery`, `retenido`, `en_mano_efectivo`,
+    `en_mano_yape`, `pago_moto`, todo `DECIMAL(10,2)`), `fecha_pago` (Lima), `creado_en`, `id_usuario`
+    (FK SET NULL) + `usuario_nombre`, `id_subida_foto` (el comprobante: `ordenes_fotos.id_subida`) y,
+    si se deshizo, `anulado_en`, `id_usuario_anula`, `anulado_por`, `motivo_anulacion` (la fila NO se
+    borra). Índice único filtrado `ux_cpo_orden_lado_vigente (id_orden, lado) WHERE anulado_en IS
+    NULL` (un pago vigente por orden y lado: dos toques a la vez → 409) e `ix_cpo_fecha_pago` (Caja
+    real). Imprime el resumen (pagos por orden, días ya liquidados, prepagos).
+  - **Una orden queda pagada de UNA sola forma, por lado** (`ordenesCaja`, nuevo `idOrden`): sola
+    (`pago_orden` / `pago_orden_moto`: `{id, saldo (céntimos, el guardado), fecha_pago, usuario,
+    creado_en, foto_url, foto_pendiente}`), que manda sobre el día; o con su día (`dia_pagado` /
+    `dia_pagado_moto` = el día liquidado Y no pagada sola; `dia_pagado_raw` / `_moto_raw` = el día,
+    sin más). `pagado_tienda` / `pagado_moto` = cualquiera. Trae también `comprobante_prepago_url`.
+    **Ojo: `dia_pagado` cambió de significado**; `filtrarPorPago` usa `pagado_tienda` / `pagado_moto`.
+  - **Listas, detalle e indicadores:** "pendiente" = ni pagada sola ni su día. En "Pagados" / "Todos" una
+    pagada sola suma su saldo GUARDADO (`saldoListaTienda` / `saldoListaMoto`) y el día, el suyo (que ya
+    no la incluye). `saldoVivoPorDia` (el "Difiere" del día) no cuenta las pagadas solas. Cada pedido
+    del detalle trae `pago` (PAGADO = ya saldada, sola o con su día; **un prepago con lo cobrado al
+    cliente ya NO sale PAGADO**: Velox le debe lo retenido) y `pago_detalle` (`forma` orden / dia /
+    null, fecha, quién, foto, `saldo_pagado`, `difiere`); el de tiendas, `comprobante_prepago_url`.
+  - **"Marcar pagado"** (tiendas y motos) liquida solo lo pendiente, así el día guarda el resto; y dentro
+    de su transacción `sinPagosPorOrdenNuevos` revisa (con bloqueo) que ninguna de esas órdenes se haya
+    pagado sola mientras tanto (→ 409 "Mientras tanto se pagó sola la orden #…").
+  - **`POST /api/caja/ordenes/:id/pagar {lado, idSubida}`** (admin y operador): `idSubida` (UUID) es
+    obligatorio = el id con que la pantalla encola después la foto del comprobante
+    (`comprobante_pago_tienda` / `_moto`). 400: no suma en la Caja, sin moto, saldo 0 ("no hay nada que
+    pagar"), su día ya liquidado, día del moto con órdenes en proceso; 409: ya pagada. Dentro de la
+    transacción vuelve a mirar el día con `UPDLOCK, HOLDLOCK` (`diaLiquidadoEnTx`).
+    **`POST /api/caja/ordenes/:id/deshacer-pago {lado, motivo}`**: solo admin, motivo de 3 a 300; 409 sin
+    pago vigente; **400 si el día (en el que se pagó o en el que está hoy la orden) ya se liquidó**.
+    **`GET /api/caja/ordenes/:id/pagos`**: el historial (vigentes y deshechos, con la foto).
+  - **Caja real** suma los pagos por orden por su `fecha_pago`, con lo guardado: tiendas el `saldo`; motos
+    efectivo + Yape − su pago, y efectivo / Yape a las vías. Liquidez no cambia (es teórica).
+    `verificar-cuadre-cajas.js`: el control de los días ya no cuenta las pagadas solas.
+  - **Fotos:** tipos nuevos de `ordenes_fotos` `comprobante_prepago`, `comprobante_pago_tienda` y
+    `comprobante_pago_moto` (constantes en `caja-motor.js`), carpeta R2 `comprobantes/`; solo los suben
+    los gestores (`rechazoPorTipoFoto`, tope 10 por tipo). **Excepción a D-030** (un solo lugar,
+    `TIPOS_FOTO_OCULTOS` en `server/fotos-ordenes.js`): la tienda no ve el comprobante del pago al
+    moto; el moto no ve ni el del prepago ni el del pago a la tienda. Lo aplican `sqlFotosDeOrdenes`
+    (Mi cuenta y Gestión), `GET /ordenes/:id`, `/fotos-export` y `puedeVerFotoOrden`.
+  - **Probado el 4/12** (3001; usuarios de prueba; todo lo creado se borró al terminar): suite nueva
+    56 de 56 sobre el 01/10 de PRUEBA CAJA (validaciones y permisos, pagar, doble toque = un pago,
+    pendientes / KPIs / totales, foto que llega por id_subida, prepago con retenido pendiente, deshacer
+    con motivo e historial, volver a pagar, Caja real, Marcar pagado que guarda solo el resto y no
+    "Difiere", freno de deshacer, lado moto aparte con su Marcar pagado, quién ve cada comprobante).
+    La plata, igual: 36, 32, 8, 40, 25, 38, 43, 47, 50 y 101, y CUADRA 815.50.
 
 - **Almacén con ETAPAS, parte 5: "Devuelto" mandaba la orden a Asignación + Liberar recién el día de
   la salida (2/12, commit en local, SIN push; toca el servidor).** `server/routes/ordenes.js`,
@@ -2147,6 +2205,10 @@ Roles: `admin`, `operador`, `visor`, `tienda`, `motorizado`. `GESTORES = ['admin
 
 ## Migraciones pendientes de aplicar en producción
 
+- **`velox_agregar_pago_por_orden.sql`** (4/12/2026; pago orden por orden en la Caja: tabla
+  `caja_pagos_ordenes` con sus dos índices). Aplicada en local el 4/12 (OK). **En producción, con `sa`,
+  `sqlcmd -I -f 65001` y ANTES del `git pull` que la traiga** (sin la tabla la Caja da 500). No toca
+  datos: en el resumen, 0 pagos por orden y los días liquidados de siempre.
 - **`velox_agregar_almacen_etapas.sql`** (1/12/2026; etapas de almacén y rol almacenero: columnas
   `ordenes.almacen_etapa`, `almacen_etapa_desde`, `id_motorizado_devuelve`, tipos nuevos en
   `almacen_movimientos` y `almacenero` en `usuarios.rol`). Aplicada en local el 1/12 (OK). **En

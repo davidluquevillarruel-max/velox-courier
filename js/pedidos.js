@@ -440,6 +440,8 @@ window.abrirModalOrden = function(modoRapido) {
   if (fPrepagado) fPrepagado.checked = false;
   if (fPrepagadoLbl) fPrepagadoLbl.textContent = 'Post pago';
   if (fPrepagadoMetodo) { fPrepagadoMetodo.value = ''; fPrepagadoMetodo.disabled = true; }
+  var fCompPrepago = document.getElementById('comp-prepago-nueva-wrap');
+  if (fCompPrepago) fCompPrepago.innerHTML = comprobantePrepagoHTML('comp-prepago-nueva', [], false);
 
   var errEl = document.getElementById('orden-modal-error');
   if (errEl) errEl.style.display = 'none';
@@ -468,6 +470,7 @@ window.onTogglePrepagado = function() {
     sel.disabled = !chk.checked;
     if (!chk.checked) sel.value = '';
   }
+  mostrarComprobantePrepago('comp-prepago-nueva', chk.checked);
 };
 
 window.onDistritoChange = function() {
@@ -1208,6 +1211,13 @@ window.guardarOrden = async function() {
   ];
   if (!ejecutarValidaciones(validaciones, errEl)) return;
 
+  /* Prepago: con la foto del comprobante (sube a la cola al guardar) */
+  if (pagoVelox === 'pre-pagado' && !tieneComprobantePrepago('comp-prepago-nueva')) {
+    errEl.textContent = 'Para marcar el delivery como pre pagado, tomá o subí la foto del comprobante.';
+    errEl.style.display = 'block';
+    return;
+  }
+
   try {
     var r = await fetch(API + '/ordenes', {
       method: 'POST',
@@ -1258,6 +1268,8 @@ window.guardarOrden = async function() {
         avisoFoto = ' · la orden se guardó, pero la foto no: ' + (errFoto.message || 'error al procesarla');
       }
     }
+
+    if (pagoVelox === 'pre-pagado') avisoFoto += await encolarComprobantePrepago('comp-prepago-nueva', data.id, data.codigo);
 
     cerrarModalOrden();
     renderPedidos();

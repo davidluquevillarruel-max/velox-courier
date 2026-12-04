@@ -237,3 +237,109 @@ window._repetirPedirFoto = function() {
 window._cancelarPedirFoto = function() {
   _terminarPedirFoto(null);
 };
+
+/* ════════════════════════════════════════════
+   COMPROBANTE DEL PREPAGO ("Pago del delivery en oficina")
+   Un recuadro que comparten "Nueva orden" (js/pedidos.js) y "Actualizar
+   orden" (js/motorizados.js). La foto se toma con pedirFoto (cámara o
+   galería: una captura de Yape o un voucher) y queda en memoria; la
+   pantalla la manda a la cola (tipo comprobante_prepago) recién cuando
+   la orden se guardó bien, como la evidencia del pago.
+   slotId = el id del recuadro; cada pantalla tiene el suyo.
+════════════════════════════════════════════ */
+var _comprobantesPrepago = {};   /* slotId → { blob, previas: [url], enCola } */
+
+/* previas = URLs de los comprobantes que la orden ya tiene */
+function comprobantePrepagoHTML(slotId, previas, visible) {
+  _comprobantesPrepago[slotId] = { blob: null, previas: previas || [], enCola: false };
+  return '<div id="' + slotId + '" class="comprobante-prepago"' + (visible ? '' : ' style="display:none"') + '>' +
+    '<div class="comprobante-prepago-estado" id="' + slotId + '-estado"></div>' +
+    '<button type="button" class="btn btn-sm" onclick="tomarComprobantePrepago(\'' + slotId + '\')">' +
+      '<i class="ti ti-camera"></i> <span id="' + slotId + '-texto-btn">Comprobante</span>' +
+    '</button>' +
+  '</div>';
+}
+
+/* Pinta el estado del recuadro (después de armarlo, de tomar la foto o
+   de leer la cola) */
+function pintarComprobantePrepago(slotId) {
+  var s = _comprobantesPrepago[slotId];
+  var el = document.getElementById(slotId + '-estado');
+  var btn = document.getElementById(slotId + '-texto-btn');
+  if (!s || !el) return;
+  var html;
+  if (s.blob) {
+    html = '<i class="ti ti-circle-check" style="color:var(--color-green-text)"></i> Comprobante listo: se sube al guardar';
+  } else if (s.previas.length) {
+    html = '<i class="ti ti-receipt" style="color:var(--color-green-text)"></i> ' +
+      s.previas.map(function(url, i) {
+        return '<a href="' + escHTML(url) + '" target="_blank" rel="noopener"' +
+          (typeof atributosVisor === 'function' ? atributosVisor(url, 'Comprobante del prepago') : '') + '>' +
+          (s.previas.length > 1 ? 'Comprobante ' + (i + 1) : 'Ver comprobante') + '</a>';
+      }).join(' · ');
+  } else if (s.enCola) {
+    html = '<i class="ti ti-cloud-upload" style="color:var(--color-amber)"></i> El comprobante está en la cola de este teléfono';
+  } else {
+    html = '<i class="ti ti-alert-triangle" style="color:var(--color-amber)"></i> Falta el comprobante del prepago';
+  }
+  el.innerHTML = html;
+  if (btn) btn.textContent = (s.blob || s.previas.length || s.enCola) ? 'Otro comprobante' : 'Tomar / subir comprobante';
+}
+
+function mostrarComprobantePrepago(slotId, visible) {
+  var el = document.getElementById(slotId);
+  if (el) el.style.display = visible ? '' : 'none';
+  if (visible) pintarComprobantePrepago(slotId);
+}
+
+window.tomarComprobantePrepago = async function(slotId) {
+  var blob = await pedirFoto({ titulo: 'Comprobante del prepago', textoOk: 'Usar comprobante', galeria: true });
+  var s = _comprobantesPrepago[slotId];
+  /* La ventana pudo cerrarse mientras se tomaba la foto */
+  if (!blob || !s || !document.getElementById(slotId)) return;
+  s.blob = blob;
+  pintarComprobantePrepago(slotId);
+};
+
+/* ¿Tiene comprobante (nuevo, ya subido o esperando en la cola)? */
+function tieneComprobantePrepago(slotId) {
+  var s = _comprobantesPrepago[slotId];
+  return !!(s && (s.blob || s.previas.length || s.enCola));
+}
+
+function blobComprobantePrepago(slotId) {
+  var s = _comprobantesPrepago[slotId];
+  return s ? s.blob : null;
+}
+
+/* Revisa si en la cola de ESTE teléfono hay un comprobante de esa orden
+   que todavía no subió (así no se vuelve a pedir) */
+async function revisarComprobantePrepagoEnCola(slotId, ordenId) {
+  if (typeof obtenerColaFotos !== 'function') return;
+  try {
+    var cola = await obtenerColaFotos();
+    var hay = cola.some(function(it) {
+      return it.ordenId === parseInt(ordenId, 10) && it.tipo === 'comprobante_prepago' && it.estado === 'pendiente';
+    });
+    var s = _comprobantesPrepago[slotId];
+    if (hay && s) { s.enCola = true; pintarComprobantePrepago(slotId); }
+  } catch (err) {
+    console.error('Comprobante en cola:', err);
+  }
+}
+
+/* Después de guardar la orden: el comprobante nuevo entra a la cola.
+   Devuelve el texto para el aviso ('' si no había comprobante nuevo). */
+async function encolarComprobantePrepago(slotId, ordenId, codigo) {
+  var s = _comprobantesPrepago[slotId];
+  if (!s || !s.blob) return '';
+  try {
+    var enCola = await encolarFoto(ordenId, 'comprobante_prepago', s.blob, codigo);
+    s.blob = null;
+    return enCola.persistente
+      ? ' · el comprobante se sube en segundo plano'
+      : ' · el comprobante no se pudo guardar en el teléfono: no cierres Velox hasta que suba';
+  } catch (err) {
+    return ' · la orden se guardó, pero el comprobante no: ' + (err.message || 'error al procesarlo');
+  }
+}

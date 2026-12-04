@@ -650,6 +650,9 @@ var _ordenActualizarRecibidoRequerido  = false;
 var _ordenActualizarRecibidoConfirmado = false;
 
 var _ordenActualizarEstadoOriginal = '';
+/* ¿La orden ya era pre pagada al abrir el modal? El comprobante se exige
+   solo al MARCAR el prepago (ver guardarActualizarEstadoOrden) */
+var _ordenActualizarEraPrepago = false;
 
 var _ESTADOS_ORDEN = [
   { value: 'entregado',    label: 'Entregado' },
@@ -951,6 +954,7 @@ function _renderModalActualizarOrden(orden, tiendas, distritos, motorizados) {
               '<option value="yape"' + (orden.pago_velox_metodo==='yape'?' selected':'') + '>Yape</option>' +
             '</select>' +
           '</div>' +
+          comprobantePrepagoHTML('comp-prepago-update', _urlsComprobantePrepago(orden), orden.pago_velox === 'PAGADO') +
         '</div>' +
 
         contadorDevueltoHTML +
@@ -1075,6 +1079,9 @@ function _renderModalActualizarOrden(orden, tiendas, distritos, motorizados) {
     statusEvidencia.innerHTML = '<i class="ti ti-clock" style="color:var(--color-amber)"></i> Evidencia pendiente de subir.';
   }
   _revisarEvidenciaEnCola(orden.id);
+  _ordenActualizarEraPrepago = orden.pago_velox === 'PAGADO';
+  pintarComprobantePrepago('comp-prepago-update');
+  revisarComprobantePrepagoEnCola('comp-prepago-update', orden.id);
 
   /* Orden anulada: solo el admin la cambia a otro estado */
   _ordenActualizarEstadoOriginal = orden.estado;
@@ -1273,7 +1280,14 @@ window.onTogglePrepagadoUpdate = function() {
     sel.disabled = !chk.checked;
     if (!chk.checked) sel.value = '';
   }
+  mostrarComprobantePrepago('comp-prepago-update', chk.checked);
 };
+
+/* Comprobantes del prepago que la orden ya tiene (orden.fotos de GET /:id) */
+function _urlsComprobantePrepago(orden) {
+  return (orden.fotos || []).filter(function(f) { return f.tipo === 'comprobante_prepago' && f.url; })
+    .map(function(f) { return f.url; });
+}
 
 /* ── Fotos de la orden en "Actualizar orden" ──
    Vienen de GET /ordenes/:id (orden.fotos, ya filtradas por rol). Cada
@@ -1356,6 +1370,9 @@ var _GRUPOS_FOTOS_ORDEN = [
   { tipo: 'foto_no_entregado',      label: 'No entregado',      titulo: 'Foto de no entregado',           columna: 'estado' },
   { tipo: 'foto_devolucion',        label: 'Devolución',        titulo: 'Foto de devolución',             columna: 'estado' },
   { tipo: 'foto_devolucion_tienda', label: 'Devolución tienda', titulo: 'Foto de la entrega a la tienda', columna: 'estado' },
+  { tipo: 'comprobante_prepago',     label: 'Comprobante prepago', titulo: 'Comprobante del prepago',        columna: 'cobrado' },
+  { tipo: 'comprobante_pago_tienda', label: 'Pago a la tienda',    titulo: 'Comprobante del pago a la tienda', columna: 'cobrado' },
+  { tipo: 'comprobante_pago_moto',   label: 'Pago al motorizado',  titulo: 'Comprobante del pago al motorizado', columna: 'cobrado' },
 ];
 
 /* En la columna Estado, primero la foto del estado en que está la orden
@@ -1658,6 +1675,16 @@ window.guardarActualizarEstadoOrden = async function() {
     return;
   }
 
+  /* Comprobante del prepago: obligatorio al MARCAR el prepago. Un
+     prepago de antes sin comprobante se puede guardar igual (dice "Falta
+     el comprobante" y se le puede sumar). */
+  if (prepagado === 'pre-pagado' && !_ordenActualizarEraPrepago && !_esSesionMotorizado() &&
+      !tieneComprobantePrepago('comp-prepago-update')) {
+    errEl.textContent = 'Para marcar el delivery como pre pagado, tomá o subí la foto del comprobante.';
+    errEl.style.display = 'block';
+    return;
+  }
+
   if (_ordenActualizarRecibidoRequerido && !_ordenActualizarRecibidoConfirmado) {
     errEl.textContent = 'Confirma "Recibido" antes de guardar esta orden.';
     errEl.style.display = 'block';
@@ -1711,6 +1738,12 @@ window.guardarActualizarEstadoOrden = async function() {
       } catch (errFoto) {
         avisoEvidencia = ' · la orden se guardó, pero la evidencia no: ' + (errFoto.message || 'error al procesarla');
       }
+    }
+
+    /* El comprobante del prepago, igual: a la cola recién con la orden
+       guardada, y solo si quedó como pre pagada */
+    if (prepagado === 'pre-pagado' && !_esSesionMotorizado()) {
+      avisoEvidencia += await encolarComprobantePrepago('comp-prepago-update', _ordenActualizarId, _ordenActualizarCodigo);
     }
 
     /* Guardar = revisada: los avisos de "Notificaciones" de esta orden se

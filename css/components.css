@@ -1860,3 +1860,21 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
 .pago-orden-ledebemos small { display: block; font-weight: 500; }
 .btn-pagar-orden { background: var(--color-green); color: #fff; border-color: var(--color-green); }
 .btn-pagar-orden:disabled { opacity: 0.6; }
+
+/* Comprobante del prepago ("Nueva orden" y "Actualizar orden"; js/camara-foto.js) */
+.comprobante-prepago {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px dashed var(--color-border-secondary);
+  border-radius: var(--radius-md);
+}
+.comprobante-prepago-estado {
+  flex: 1 1 180px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.comprobante-prepago-estado a { color: var(--color-blue); }

@@ -36,6 +36,9 @@ var _EXPORT_COLUMNAS_FOTOS = [
   { tipo: 'foto_no_entregado',      titulo: 'Foto intento no entregado (URL)' },
   { tipo: 'foto_devolucion',        titulo: 'Foto devolución (URL)' },
   { tipo: 'foto_devolucion_tienda', titulo: 'Foto devolución tienda (URL)' },
+  { tipo: 'comprobante_prepago',     titulo: 'Comprobante prepago (URL)' },
+  { tipo: 'comprobante_pago_tienda', titulo: 'Comprobante pago a la tienda (URL)' },
+  { tipo: 'comprobante_pago_moto',   titulo: 'Comprobante pago al motorizado (URL)' },
   { tipo: null,                     titulo: 'Fotos otros tipos (URL)' }
 ];
 var _EXPORT_SEPARADOR_FOTOS = ' | ';

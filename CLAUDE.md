@@ -12,6 +12,33 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 4 de diciembre de 2026.
 
+- **Caja: pago ORDEN POR ORDEN, parte 3: comprobante obligatorio del prepago (4/12, commit en local, SIN
+  push; solo frontend).** `js/camara-foto.js`, `js/motorizados.js`, `js/pedidos.js`,
+  `pages/pedidos.html`, `js/exportar-pedidos.js`, `css/components.css`.
+  - **Un recuadro compartido** (`js/camara-foto.js`): `comprobantePrepagoHTML(slotId, previas,
+    visible)`, `pintarComprobantePrepago`, `mostrarComprobantePrepago`, `tomarComprobantePrepago`
+    (`pedirFoto` con galería: captura de Yape o voucher), `tieneComprobantePrepago`,
+    `revisarComprobantePrepagoEnCola` y `encolarComprobantePrepago` (a la cola, tipo
+    `comprobante_prepago`). Aparece debajo de "Pago del delivery en oficina" solo con "Pre pagado"
+    prendido: "Falta el comprobante del prepago" / "Comprobante listo: se sube al guardar" / "Ver
+    comprobante" (abre el visor) / "está en la cola de este teléfono". Estilo `.comprobante-prepago`.
+  - **Nueva orden** (`comp-prepago-nueva`, dentro de `#comp-prepago-nueva-wrap`): pre pagado sin
+    comprobante → "Para marcar el delivery como pre pagado, tomá o subí la foto del comprobante." y no
+    se crea; con él, `POST /ordenes` y recién con la orden creada el comprobante va a la cola. La
+    ráfaga no tiene prepago.
+  - **Actualizar orden** (`comp-prepago-update`): se exige solo al MARCAR el prepago
+    (`_ordenActualizarEraPrepago`); un prepago de antes sin comprobante se guarda igual (dice "Falta el
+    comprobante" y se le puede sumar). Va a la cola después de los PATCH, si quedó pre pagada. El moto
+    no ve el bloque (como antes).
+  - Los 3 tipos nuevos en `_GRUPOS_FOTOS_ORDEN` (columna Cobrado) y en `_EXPORT_COLUMNAS_FOTOS`
+    ("Comprobante prepago / pago a la tienda / pago al motorizado (URL)").
+  - **Probado el 4/12** (3001, a 375 px; cámara y cola reemplazadas solo en la prueba): Nueva orden
+    pre pagada sin comprobante → el aviso; con él y toque real en "Registrar orden" → PAGADO / Yape y
+    a la cola `comprobante_prepago` con el id nuevo; Actualizar orden de esa orden (ya pre pagada, sin
+    foto) → se guarda; con la foto registrada → "Ver comprobante" abre el visor; orden post pago que
+    pasa a pre pagada → frena sin foto y con foto guarda PAGADO / efectivo y encola. Órdenes de
+    prueba borradas.
+
 - **Caja: pago ORDEN POR ORDEN, parte 2: botón NO / SÍ en Caja → Tiendas y → Motorizados (4/12, commit
   en local, SIN push; solo frontend, usa las rutas de la parte 1).** `js/caja.js`, `js/cola-fotos.js`,
   `js/camara-foto.js`, `css/components.css`.

@@ -389,13 +389,22 @@ async function procesarColaFotos(opciones) {
  * @param {Blob}   blob    - JPEG ya comprimido (comprimirImagenJPEG).
  * @param {string} [codigoOrden] - Código visible (ej. "C-1234"), solo para
  *   mostrarlo en el indicador (js/indicador-fotos.js). Opcional.
+ * @param {string} [idSubida] - Opcional: el id de la foto elegido antes
+ *   (nuevoIdSubidaFoto). Lo usa el pago orden por orden de la Caja: el
+ *   servidor guarda ese id en el pago y así enlaza su comprobante.
  * @returns {Promise<{idSubida: string, persistente: boolean}>}
  *   persistente = false si no se pudo guardar en el teléfono (solo
  *   quedó en memoria: si se cierra la app antes de subir, se pierde).
  */
-async function encolarFoto(ordenId, tipo, blob, codigoOrden) {
+async function encolarFoto(ordenId, tipo, blob, codigoOrden, idSubida) {
   var item = await _colaNuevoItem(ordenId, tipo, blob, codigoOrden);
+  if (idSubida) item.idSubida = String(idSubida).toLowerCase();
   return _colaAgregar(item);
+}
+
+/* Un id de foto nuevo, para pedirlo antes de encolarla (ver encolarFoto) */
+function nuevoIdSubidaFoto() {
+  return _colaNuevoId();
 }
 
 /**

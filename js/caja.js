@@ -207,11 +207,11 @@ function _detalleTiendaHTML(idTienda, nombre) {
       '<td style="white-space:nowrap">' + _fechaDisplayCaja(p.fecha) + '</td>' +
       '<td><span class="caja-estado ' + _escCaja(p.estado) + '">' + _escCaja(_ESTADO_CAJA_LABEL[p.estado] || p.estado) + '</span></td>' +
       '<td>' + _medioPagoCajaHTML(p) + '</td>' +
-      '<td>' + _solesCaja(p.delivery) + '</td>' +
-      '<td>' + (p.retenido ? _solesCaja(p.retenido) : '<span class="caja-tenue">S/ 0.00</span>') + '</td>' +
+      '<td>' + _deliveryTiendaCajaHTML(p) + '</td>' +
+      '<td>' + _retenidoTiendaCajaHTML(p) + '</td>' +
       '<td>' + _saldoCajaHTML(p.saldo, false) + '</td>' +
       '<td>' + (p.pago_oficina === 'pre' ? 'Prepago' : 'Postpago') + '</td>' +
-      '<td><span class="caja-chip ' + (p.pago === 'PAGADO' ? 'pagado">PAGADO' : 'pendiente">Pendiente') + '</span></td>' +
+      '<td>' + _celdaPagoOrdenHTML(p, 'tienda', nombre) + '</td>' +
       '<td><button class="btn btn-sm" title="Editar orden" onclick="editarOrdenDesdeCaja(' + p.id + ',' + (p.dia_pagado ? 1 : 0) + ',\'' + p.fecha + '\')">' +
         '<i class="ti ti-pencil"></i> Editar orden</button></td>' +
     '</tr>';
@@ -809,7 +809,7 @@ function _detalleMotoHTML(idMoto, nombre) {
       '<td>' + (p.en_mano ? _solesCaja(p.en_mano) : '<span class="caja-tenue">S/ 0.00</span>') + '</td>' +
       '<td>' + _solesCaja(p.pago_moto) + '</td>' +
       '<td>' + _saldoCajaHTML(p.saldo, false) + '</td>' +
-      '<td><span class="caja-chip ' + (p.dia_pagado ? 'pagado">PAGADO' : 'pendiente">Pendiente') + '</span></td>' +
+      '<td>' + _celdaPagoOrdenHTML(p, 'moto', nombre) + '</td>' +
       '<td><button class="btn btn-sm" title="Editar orden" onclick="editarOrdenDesdeCaja(' + p.id + ',' + (p.dia_pagado ? 1 : 0) + ',\'' + p.fecha + '\',\'moto\')">' +
         '<i class="ti ti-pencil"></i> Editar orden</button></td>' +
     '</tr>';
@@ -1078,3 +1078,192 @@ window._refrescarCajaActual = function() {
   if (typeof renderLiquidez    === 'function') renderLiquidez();
   /* renderTiendasCaja y renderMotosCaja ya recargan los detalles abiertos */
 };
+/* ════════════════════════════════════════════
+   PAGO ORDEN POR ORDEN (botón NO / SÍ del detalle)
+   Caja → Tiendas y Caja → Motorizados. NO (rojo) = el saldo de la
+   orden sigue pendiente; al tocarlo: foto del comprobante (cámara o
+   galería, obligatoria) → confirmación → POST /caja/ordenes/:id/pagar
+   con el idSubida de la foto → recién ahí la foto entra a la cola
+   (encolarFoto con ese mismo id: así el servidor la enlaza al pago).
+   SÍ (verde) = pagada sola (con su miniatura, fecha y quién) o con su
+   día ("Marcar pagado"). Deshacer: solo admin, con motivo.
+   Prepago: el delivery ya pagado en verde con su comprobante; si Velox
+   además cobró al cliente, "Le debemos" aparte (la orden sigue en NO).
+════════════════════════════════════════════ */
+function _esAdminCaja() {
+  try { return (JSON.parse(localStorage.getItem('velox_usuario') || '{}').rol) === 'admin'; }
+  catch (e) { return false; }
+}
+
+function _montoSignoCaja(v) {
+  v = parseFloat(v) || 0;
+  return (v < 0 ? '− ' : '') + _solesCaja(v);
+}
+
+function _miniComprobanteHTML(url, titulo) {
+  return '<img class="pago-orden-mini" src="' + _escCaja(url) + '" loading="lazy" alt="Comprobante"' +
+    atributosVisor(url, titulo) + ' />';
+}
+
+/* La orden del detalle abierto, por id (para el botón) */
+function _pedidoDetalleCaja(idOrden, lado) {
+  var mapa = lado === 'moto' ? _motoDetalles : _cajaDetallesTienda;
+  for (var k in mapa) {
+    var d = mapa[k];
+    if (!d || !d.pedidos) continue;
+    for (var i = 0; i < d.pedidos.length; i++) {
+      if (String(d.pedidos[i].id) === String(idOrden)) return { p: d.pedidos[i], idDuenio: k };
+    }
+  }
+  return null;
+}
+
+/* Quién le paga a quién, con el saldo de la orden (> 0 nos deben) */
+function _sentidoPagoOrdenCaja(saldo, lado) {
+  saldo = parseFloat(saldo) || 0;
+  if (lado === 'moto') {
+    return saldo > 0 ? 'El motorizado le entrega a Velox ' + _solesCaja(saldo)
+                     : 'Velox le paga al motorizado ' + _solesCaja(saldo);
+  }
+  return saldo > 0 ? 'La tienda le paga a Velox ' + _solesCaja(saldo)
+                   : 'Velox le paga a la tienda ' + _solesCaja(saldo);
+}
+
+/* Celda "Pago" de una orden. nombre = la tienda o el moto (para el visor) */
+function _celdaPagoOrdenHTML(p, lado, nombre) {
+  var pd = p.pago_detalle || { forma: null };
+  if (pd.forma === 'orden') {
+    var titulo = 'Comprobante · #' + p.codigo + ' · ' + (lado === 'moto' ? 'Pago al motorizado' : 'Pago a tienda') +
+      (nombre ? ' · ' + nombre : '') + ' · ' + _fechaDisplayCaja(pd.fecha_pago);
+    return '<div class="pago-orden">' +
+        '<span class="pago-orden-si">SÍ</span>' +
+        (pd.foto_url ? _miniComprobanteHTML(pd.foto_url, titulo)
+          : pd.foto_pendiente ? '<span class="pago-orden-subiendo" title="La foto del comprobante todavía se está subiendo"><i class="ti ti-cloud-upload"></i></span>' : '') +
+      '</div>' +
+      '<div class="pago-orden-quien">' + _fechaDisplayCaja(pd.fecha_pago) + (pd.usuario ? ' · ' + _escCaja(pd.usuario) : '') + '</div>' +
+      (pd.difiere ? '<div class="caja-difiere">Difiere: se pagó ' + _montoSignoCaja(pd.saldo_pagado) + '</div>' : '') +
+      (_esAdminCaja() ? '<button type="button" class="pago-orden-deshacer" onclick="deshacerPagoOrdenCaja(\'' +
+        _escCaja(String(p.id)) + '\',\'' + lado + '\')">Deshacer</button>' : '');
+  }
+  if (pd.forma === 'dia') {
+    return '<span class="pago-orden-si">SÍ</span>' +
+      '<div class="pago-orden-quien">día liquidado' + (pd.fecha_pago ? ' ' + _fechaDisplayCaja(pd.fecha_pago) : '') + '</div>';
+  }
+  if (!(parseFloat(p.saldo) || 0)) return '<span class="caja-tenue" title="Esta orden no tiene saldo">—</span>';
+  return '<button type="button" class="pago-orden-no" title="Pagar esta orden (pide el comprobante)" ' +
+    'onclick="pagarOrdenCaja(\'' + _escCaja(String(p.id)) + '\',\'' + lado + '\',this)">NO</button>';
+}
+
+/* Columna Delivery del detalle de la tienda: el prepago, en verde y
+   con su comprobante */
+function _deliveryTiendaCajaHTML(p) {
+  var html = _solesCaja(p.delivery);
+  if (p.pago_oficina !== 'pre') return html;
+  return html + '<div class="pago-orden-prepago"><i class="ti ti-circle-check"></i> Pagado (prepago)' +
+      (p.comprobante_prepago_url ? ' ' + _miniComprobanteHTML(p.comprobante_prepago_url, 'Comprobante del prepago · #' + p.codigo) : '') +
+    '</div>' +
+    (p.comprobante_prepago_url ? '' : '<div class="caja-medio-falta" style="font-size:11px">sin comprobante</div>');
+}
+
+/* Columna Retenido: en un prepago, lo cobrado al cliente es lo que
+   Velox todavía le debe a la tienda (aparte, así no parece saldada) */
+function _retenidoTiendaCajaHTML(p) {
+  var ret = parseFloat(p.retenido) || 0;
+  var html = ret ? _solesCaja(ret) : '<span class="caja-tenue">S/ 0.00</span>';
+  if (p.pago_oficina !== 'pre' || !ret) return html;
+  return html + '<div class="pago-orden-ledebemos">Le debemos ' + _solesCaja(ret) +
+    '<small>cobrado al cliente</small></div>';
+}
+
+function _refrescarCajaLado(lado) {
+  if (lado === 'moto') { if (typeof renderMotosCaja === 'function') renderMotosCaja(); }
+  else if (typeof renderTiendasCaja === 'function') renderTiendasCaja();
+}
+
+window.pagarOrdenCaja = async function(idOrden, lado, btn) {
+  var hallada = _pedidoDetalleCaja(idOrden, lado);
+  if (!hallada || typeof pedirFoto !== 'function') return;
+  var p = hallada.p;
+  var blob = await pedirFoto({ titulo: 'Comprobante del pago · #' + p.codigo, textoOk: 'Usar comprobante', galeria: true });
+  if (!blob) return;  /* sin comprobante no se paga */
+
+  var idSubida = nuevoIdSubidaFoto();
+  var urlVista = URL.createObjectURL(blob);
+  var duenio = lado === 'moto' ? (p.tienda ? 'Tienda ' + p.tienda : '') : '';
+  abrirVentanaConfirmar({
+    titulo: 'Pagar la orden #' + p.codigo,
+    icono: 'ti-cash',
+    infoHTML: '#' + escHTML(p.codigo) + ' · ' + escHTML(p.dest_nombre || '—') + (duenio ? ' · ' + escHTML(duenio) : '') +
+      ' · ' + _fechaDisplayCaja(p.fecha),
+    cuerpoHTML:
+      '<div style="font-weight:600;margin-bottom:8px">' + escHTML(_sentidoPagoOrdenCaja(p.saldo, lado)) + '</div>' +
+      '<img src="' + urlVista + '" alt="Comprobante" style="display:block;max-width:100%;max-height:200px;border-radius:var(--radius-md);margin-bottom:8px" />' +
+      '<div style="font-size:12px;color:var(--color-text-secondary)">La orden queda en <strong>SÍ</strong>, con este comprobante, tu nombre y la fecha de hoy. ' +
+      '"Marcar pagado" ya no la vuelve a pagar.</div>',
+    textoConfirmar: 'Confirmar pago',
+    claseConfirmar: 'btn-pagar-orden',
+    textoEnCurso: 'Pagando…',
+    botonOrigen: btn,
+    onCancelar: function() { URL.revokeObjectURL(urlVista); },
+    onConfirmar: async function() {
+      var r = await fetch(API + '/caja/ordenes/' + encodeURIComponent(idOrden) + '/pagar', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lado: lado, idSubida: idSubida }),
+      });
+      var json = await r.json().catch(function() { return {}; });
+      if (r.status === 409) { _refrescarCajaLado(lado); return { cerrar: true, aviso: json.error || 'Esta orden ya estaba pagada.' }; }
+      if (!r.ok) return { error: json.error || 'No se pudo registrar el pago.' };
+      /* El pago ya existe: el comprobante entra a la cola con su id */
+      var aviso = '#' + p.codigo + ': pagada (SÍ)';
+      try {
+        await encolarFoto(idOrden, lado === 'moto' ? 'comprobante_pago_moto' : 'comprobante_pago_tienda', blob, p.codigo, idSubida);
+      } catch (errCola) {
+        console.error('Cola de fotos (comprobante):', errCola);
+        aviso += ', pero el comprobante no se pudo guardar en este teléfono';
+      }
+      URL.revokeObjectURL(urlVista);
+      _refrescarCajaLado(lado);
+      return { cerrar: true, aviso: aviso };
+    },
+  });
+};
+
+window.deshacerPagoOrdenCaja = function(idOrden, lado) {
+  var hallada = _pedidoDetalleCaja(idOrden, lado);
+  if (!hallada) return;
+  var p = hallada.p, pd = p.pago_detalle || {};
+  abrirVentanaConfirmar({
+    titulo: 'Deshacer el pago de #' + p.codigo,
+    icono: 'ti-arrow-back-up',
+    infoHTML: '#' + escHTML(p.codigo) + ' · pagada el ' + _fechaDisplayCaja(pd.fecha_pago) + (pd.usuario ? ' por ' + escHTML(pd.usuario) : ''),
+    cuerpoHTML:
+      '<div style="margin-bottom:8px">La orden vuelve a <strong>NO</strong> (pendiente). El pago no se borra: queda en el historial con tu nombre y el motivo.</div>' +
+      '<label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px" for="deshacer-pago-motivo">Motivo</label>' +
+      '<textarea id="deshacer-pago-motivo" maxlength="300" rows="3" style="width:100%;box-sizing:border-box" placeholder="Ej.: se marcó la orden equivocada"></textarea>',
+    textoConfirmar: 'Deshacer pago',
+    claseConfirmar: 'btn-danger',
+    textoEnCurso: 'Deshaciendo…',
+    onConfirmar: async function(el) {
+      var motivo = (el.querySelector('#deshacer-pago-motivo').value || '').trim();
+      if (motivo.length < 3) return { error: 'Escribí el motivo para deshacer el pago.' };
+      var r = await fetch(API + '/caja/ordenes/' + encodeURIComponent(idOrden) + '/deshacer-pago', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lado: lado, motivo: motivo }),
+      });
+      var json = await r.json().catch(function() { return {}; });
+      if (!r.ok) {
+        if (r.status === 409) { _refrescarCajaLado(lado); return { cerrar: true, aviso: json.error }; }
+        return { error: json.error || 'No se pudo deshacer el pago.' };
+      }
+      _refrescarCajaLado(lado);
+      return { cerrar: true, aviso: '#' + p.codigo + ': el pago se deshizo (vuelve a NO)' };
+    },
+  });
+};
+
+/* Cuando llega una foto de comprobante, se repinta para mostrar la miniatura */
+window.addEventListener('velox:foto-subida', function(e) {
+  var t = e.detail && e.detail.tipo;
+  if (t === 'comprobante_pago_tienda' || t === 'comprobante_prepago') _refrescarCajaLado('tienda');
+  if (t === 'comprobante_pago_moto') _refrescarCajaLado('moto');
+});

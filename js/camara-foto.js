@@ -20,6 +20,7 @@ var _pfStream   = null;
 var _pfBlob     = null;
 var _pfUrl      = null;
 var _pfResolver = null;
+var _pfGaleria  = false;  /* opciones.galeria: botón "Subir imagen" */
 
 /* El overlay se arma una sola vez y se reutiliza */
 function _overlayPedirFoto() {
@@ -44,6 +45,9 @@ function _overlayPedirFoto() {
         '<button type="button" class="btn btn-primary" id="pedir-foto-btn-archivo" onclick="_elegirArchivoPedirFoto()">' +
           '<i class="ti ti-photo"></i> Elegir foto' +
         '</button>' +
+        '<button type="button" class="btn btn-primary" id="pedir-foto-btn-galeria" onclick="_elegirGaleriaPedirFoto()" style="display:none">' +
+          '<i class="ti ti-upload"></i> Subir imagen' +
+        '</button>' +
         '<button type="button" class="btn btn-primary" id="pedir-foto-btn-ok" onclick="_aceptarPedirFoto()">' +
           '<i class="ti ti-check"></i> <span id="pedir-foto-texto-ok">Usar foto</span>' +
         '</button>' +
@@ -56,6 +60,9 @@ function _overlayPedirFoto() {
         '</button>' +
       '</div>' +
       '<input type="file" id="pedir-foto-input" accept="image/*" capture="environment" ' +
+             'style="display:none" onchange="_onArchivoPedirFoto(this)">' +
+      /* Sin capture: en el celular abre la galería (captura de Yape, voucher) */
+      '<input type="file" id="pedir-foto-input-galeria" accept="image/*" ' +
              'style="display:none" onchange="_onArchivoPedirFoto(this)">' +
     '</div>';
   document.body.appendChild(overlay);
@@ -76,6 +83,7 @@ function _pasoPedirFoto(paso, aviso) {
   mostrar('pedir-foto-img',         paso === 'vista');
   mostrar('pedir-foto-btn-ok',      paso === 'vista');
   mostrar('pedir-foto-btn-repetir', paso === 'vista');
+  mostrar('pedir-foto-btn-galeria', _pfGaleria && paso !== 'vista');
 
   var elAviso = document.getElementById('pedir-foto-aviso');
   if (elAviso) {
@@ -151,6 +159,8 @@ function _terminarPedirFoto(blob) {
  * @param {Object} [opciones]
  * @param {string} [opciones.titulo] - Texto arriba de la cámara.
  * @param {string} [opciones.textoOk] - Texto del botón que acepta la foto.
+ * @param {boolean} [opciones.galeria] - Suma "Subir imagen" (galería),
+ *   para comprobantes: una captura de Yape o un voucher.
  * @returns {Promise<Blob|null>} El JPEG comprimido, o null si se canceló.
  */
 window.pedirFoto = function(opciones) {
@@ -158,6 +168,7 @@ window.pedirFoto = function(opciones) {
   /* Si quedó otro pedido abierto, se da por cancelado */
   if (_pfResolver) _terminarPedirFoto(null);
 
+  _pfGaleria = !!opciones.galeria;
   var overlay = _overlayPedirFoto();
   document.getElementById('pedir-foto-titulo').textContent = opciones.titulo || 'Toma la foto';
   document.getElementById('pedir-foto-texto-ok').textContent = opciones.textoOk || 'Usar foto';
@@ -192,6 +203,11 @@ window._capturarPedirFoto = function() {
 
 window._elegirArchivoPedirFoto = function() {
   var input = document.getElementById('pedir-foto-input');
+  if (input) input.click();
+};
+
+window._elegirGaleriaPedirFoto = function() {
+  var input = document.getElementById('pedir-foto-input-galeria');
   if (input) input.click();
 };
 

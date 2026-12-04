@@ -1820,3 +1820,43 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
 .alm-dia .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .alm-hora { font-variant-numeric: tabular-nums; color: var(--color-text-secondary); font-weight: 500; }
 
+
+/* ── Pago orden por orden (Caja → Tiendas / Motorizados, Mi cuenta,
+   Gestión): NO en rojo (botón), SÍ en verde con la miniatura del
+   comprobante; prepago en verde; "Le debemos" en ámbar ── */
+.pago-orden { display: flex; align-items: center; gap: 6px; }
+.pago-orden-no {
+  min-width: 44px; min-height: 30px; padding: 4px 12px;
+  border-radius: 8px; border: 1px solid var(--color-red-text);
+  background: var(--color-red-bg); color: var(--color-red-text);
+  font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.pago-orden-no:hover { filter: brightness(0.95); }
+.pago-orden-si {
+  display: inline-block; padding: 3px 10px; border-radius: 8px;
+  background: var(--color-green-bg); color: var(--color-green-text);
+  font-size: 12px; font-weight: 700;
+}
+.pago-orden-mini {
+  width: 32px; height: 32px; object-fit: cover; border-radius: 6px;
+  border: 1px solid var(--color-border-secondary); cursor: zoom-in; vertical-align: middle;
+}
+.pago-orden-subiendo { color: var(--color-amber-text); font-size: 16px; }
+.pago-orden-quien { font-size: 11px; color: var(--color-text-tertiary); margin-top: 3px; white-space: nowrap; }
+.pago-orden-deshacer {
+  margin-top: 3px; padding: 0; border: none; background: none; cursor: pointer;
+  font-size: 11px; color: var(--color-text-secondary); text-decoration: underline;
+}
+.pago-orden-prepago {
+  display: flex; align-items: center; gap: 4px; margin-top: 3px; max-width: 120px;
+  font-size: 11px; font-weight: 600; color: var(--color-green-text); line-height: 1.25;
+}
+.pago-orden-prepago .pago-orden-mini { width: 26px; height: 26px; }
+.pago-orden-ledebemos {
+  margin-top: 3px; padding: 3px 7px; border-radius: 6px; max-width: 110px;
+  background: var(--color-amber-bg); color: var(--color-amber-text);
+  font-size: 11px; font-weight: 700; line-height: 1.25;
+}
+.pago-orden-ledebemos small { display: block; font-weight: 500; }
+.btn-pagar-orden { background: var(--color-green); color: #fff; border-color: var(--color-green); }
+.btn-pagar-orden:disabled { opacity: 0.6; }

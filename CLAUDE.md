@@ -12,9 +12,36 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 4 de diciembre de 2026.
 
+- **Caja: pago ORDEN POR ORDEN, parte 2: botón NO / SÍ en Caja → Tiendas y → Motorizados (4/12, commit
+  en local, SIN push; solo frontend, usa las rutas de la parte 1).** `js/caja.js`, `js/cola-fotos.js`,
+  `js/camara-foto.js`, `css/components.css`.
+  - **Detalle de cada tienda / moto** (el ojito): columna de pago por pedido (`_celdaPagoOrdenHTML(p,
+    lado, nombre)`): **NO** rojo (botón `.btn-pagar-orden`, solo si suma en la Caja y tiene saldo) o
+    **SÍ** verde con la miniatura del comprobante (abre el visor), "dd/mm · quién" y, para el admin,
+    "Deshacer". Pagada con su día: "SÍ · con el día dd/mm". Sin saldo: "—".
+  - **Pagar** (`pagarOrdenCaja(idOrden, lado, btn)`): `pedirFoto({galeria: true})` (cámara o "Subir
+    imagen") → ventana `abrirVentanaConfirmar` ("Pagar #C-x a la tienda / al moto: S/ y, a favor de …")
+    → `POST /caja/ordenes/:id/pagar {lado, idSubida}` → recién con la respuesta bien,
+    `encolarFoto(id, comprobante_pago_tienda|_moto, blob, código, idSubida)`. El `idSubida` se elige
+    antes (`nuevoIdSubidaFoto()`), así el pago ya sabe cuál es su foto aunque suba después ("Comprobante
+    subiendo…" hasta `velox:foto-subida`). Doble toque = un pago (botón desactivado + 409 del índice).
+  - **Deshacer** (`deshacerPagoOrdenCaja`, solo admin): ventana con motivo obligatorio (3 a 300,
+    `#deshacer-pago-motivo`); error del servidor (día ya liquidado) en rojo dentro de la ventana.
+  - **Prepago en Caja → Tiendas:** el delivery dice "Prepagado" (con el comprobante si hay, o "sin
+    comprobante") y, si Velox cobró al cliente, el retenido sale aparte como **"Le debemos S/ x"** (la
+    regla de saldo de `caja-motor.js` no cambió: saldo = − retenido). Ya no sale "PAGADO" solo por
+    ser prepago.
+  - `encolarFoto(ordenId, tipo, blob, codigoOrden, idSubida)` acepta un `idSubida` elegido de antes;
+    `pedirFoto({galeria: true})` suma "Subir imagen" (input sin `capture`).
+  - **Probado el 4/12** (3001, a 375 px; cámara y cola reemplazadas solo en la prueba): NO → ventana →
+    SÍ con su miniatura (abre el visor), KPI por cobrar 180 → 90; Deshacer sin motivo → error, con
+    motivo → vuelve a NO y queda el historial; moto: Cancelar no paga, doble toque = 1 pago, KPI 114 →
+    70; prepago con "Le debemos" que entra a 375 px. Sin errores en consola. Capturas aprobadas por
+    el usuario.
+
 - **Caja: pago ORDEN POR ORDEN + comprobante del prepago, parte 1: migración + servidor (4/12, commit
   en local, SIN push). CON MIGRACIÓN NUEVA `velox_agregar_pago_por_orden.sql` (en esta PC:
-  `D:\courier-veloxelox_agregar_pago_por_orden.sql`, gitignored; aplicada en local el 4/12, dio OK y
+  `D:\courier-velox\velox_agregar_pago_por_orden.sql`, gitignored; aplicada en local el 4/12, dio OK y
   una segunda corrida no hace nada). En producción, con `sa`, `sqlcmd -I -f 65001` y ANTES del `git
   pull`: sin la tabla, TODA la Caja da 500 (`ordenesCaja` la lee). Toca el servidor.** Faltan: parte 2
   (botón NO / SÍ en Caja → Tiendas y → Motorizados, prepago con "Le debemos"), parte 3 (comprobante

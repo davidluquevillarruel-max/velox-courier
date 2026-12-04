@@ -899,7 +899,7 @@ guarda igual, pero no llega ningún aviso.
 
 ## D-024 · "Gestión / Motorizado": una página por pregunta, y un período es la suma de sus días
 
-**Estado:** subido a `origin/main` el 25/11/2026, falta el deploy (commits `040aa95`, `16e1b62`,
+**Estado:** subido a `origin/main` el 25/11/2026, en producción desde el 1/12/2026 (deploy hasta `2ce096d`) (commits `040aa95`, `16e1b62`,
 `2e2137a`). Sin migración.
 
 **Problema.** La página Motorizados mezclaba "quiénes son" (alta, edición, accesos) con "qué hicieron
@@ -920,7 +920,7 @@ y cuánto", y la plata del día de un moto se calculaba en varios lugares.
 
 ## D-025 · Las imágenes se ven dentro del sistema, nunca en otra pestaña
 
-**Estado:** subido el 25/11/2026, falta el deploy (`37df5bb`). Solo frontend.
+**Estado:** subido el 25/11/2026, en producción desde el 1/12/2026 (deploy hasta `2ce096d`) (`37df5bb`). Solo frontend.
 
 **Decisión.** Un solo visor (`js/visor-imagen.js`) para todas las fotos y reportes: se abre encima,
 lo de atrás no se pierde (un modal con datos escritos sigue igual), se cierra con ✕, Esc, tocando
@@ -931,7 +931,7 @@ a la fila de atrás. Se borraron los tres visores viejos. No se tocaron WhatsApp
 
 ## D-026 · El motorizado ve su propia gestión; cada rol recibe solo lo suyo, por id
 
-**Estado:** subido el 25/11/2026, falta el deploy (`d481b61`, `b138c92`, `6d3ab30`). Sin migración.
+**Estado:** subido el 25/11/2026, en producción desde el 1/12/2026 (deploy hasta `2ce096d`) (`d481b61`, `b138c92`, `6d3ab30`). Sin migración.
 
 **Decisión.**
 - **El moto entra a "Gestión / Motorizado" directo a SU detalle** (días, período, cuadros, órdenes),
@@ -950,7 +950,7 @@ a la fila de atrás. Se borraron los tres visores viejos. No se tocaron WhatsApp
 
 ## D-027 · Ni la tienda ni el motorizado pueden calcular el margen de Velox
 
-**Estado:** subido el 25/11/2026, falta el deploy (`fa7fb17`, `b3a30a2`). Sin migración.
+**Estado:** subido el 25/11/2026, en producción desde el 1/12/2026 (deploy hasta `2ce096d`) (`fa7fb17`, `b3a30a2`). Sin migración.
 
 **Decisión.** Margen = lo que paga la tienda − lo que se le paga al moto. Ninguno de los dos recibe
 la mitad que le falta:
@@ -966,7 +966,7 @@ la mitad que le falta:
 
 ## D-029 · Clientes / Tiendas y su WhatsApp leen la plata del motor de la Caja
 
-**Estado:** subido el 25/11/2026, falta el deploy (`b0b53cc` y `624077b`).
+**Estado:** subido el 25/11/2026, en producción desde el 1/12/2026 (deploy hasta `2ce096d`) (`b0b53cc` y `624077b`).
 Sin migración.
 
 **Problema.** Clientes / Tiendas calculaba la plata en el navegador (y `/tiendas/resumen` en SQL)
@@ -994,7 +994,7 @@ vacío el encabezado del detalle de la tienda para todos los roles, y con él el
 
 ## D-030 · Si ves la orden, ves todas sus fotos
 
-**Estado:** subido el 25/11/2026 (`b053e95`), falta el deploy. Sin migración. Toca el servidor.
+**Estado:** subido el 25/11/2026 (`b053e95`), en producción desde el 1/12/2026 (deploy hasta `2ce096d`). Sin migración. Toca el servidor.
 
 **Problema.** Las tablas de órdenes de Clientes / Tiendas y de Gestión / Motorizado no mostraban
 fotos (solo la del producto en Clientes), y cada lugar del servidor tenía su propia regla de qué
@@ -1017,7 +1017,7 @@ gestores, y la exportación con otra lista más.
 
 ## D-031 · La tienda entra a "Mi cuenta"; los cuadros entran en el celular
 
-**Estado:** subido el 25/11/2026 (`b2f2019`, `99642c2`), falta el deploy. Solo frontend.
+**Estado:** subido el 25/11/2026 (`b2f2019`, `99642c2`), en producción desde el 1/12/2026 (deploy hasta `2ce096d`). Solo frontend.
 
 **Decisión.**
 - **"Mi cuenta":** la tienda ya no pasa por la lista "Balance por tienda cliente" (una fila, o "Sin
@@ -1032,7 +1032,7 @@ gestores, y la exportación con otra lista más.
 
 ## D-032 · Cambiar contraseña cierra las otras sesiones; freno de intentos; recuperación por SSH
 
-**Estado:** subido el 29/11/2026 (`e413eb3`, `7253fa3`), falta el deploy. **Con migración**
+**Estado:** subido el 29/11/2026 (`e413eb3`, `7253fa3`), en producción desde el 1/12/2026 (deploy hasta `2ce096d`). **Con migración**
 (`velox_agregar_sesiones_password.sql`, con `sa` y ANTES del `git pull`: el control de sesión de
 cada pedido lee la columna nueva; sin ella nadie puede usar el sistema).
 
@@ -1067,7 +1067,7 @@ login" (D-007) sigue sin hacer.
 
 ## D-033 · Los reportes en imagen muestran la cuenta de cada fila
 
-**Estado:** subido el 1/12/2026 (`f115590`, `a554422`), falta el deploy. Sin migración.
+**Estado:** subido el 1/12/2026 (`f115590`, `a554422`), en producción desde el 1/12/2026 (deploy hasta `2ce096d`). Sin migración.
 
 **Problema.** El reporte de la tienda solo mostraba el saldo de cada pedido: la tienda no podía ver
 de dónde salía (qué delivery se le cobra y qué cobró Velox por ella). El del motorizado mostraba lo
@@ -1087,7 +1087,7 @@ que cobró, pero no lo que Velox le paga por cada orden; solo el total.
 
 ## D-034 · "Autoasignar todos" lejos de la mano y con confirmación
 
-**Estado:** subido el 1/12/2026 (`d288318`), falta el deploy. Sin migración ni servidor.
+**Estado:** subido el 1/12/2026 (`d288318`), en producción desde el 1/12/2026 (deploy hasta `2ce096d`). Sin migración ni servidor.
 
 **Problema.** El botón estaba al lado del título, donde se toca seguido, y asignaba todo de un toque:
 un toque sin querer repartía todas las órdenes sin asignar.
@@ -1100,7 +1100,7 @@ mismo patrón de ventana se usa después para "Sin ingreso" (D-035).
 
 ## D-035 · Libro ALMACÉN: dónde está cada paquete, y "Sin ingreso"
 
-**Estado:** subido el 1/12/2026 (`f2fa605`, `ef297a4`, `af930df`, `f3c4d77`), falta el deploy. **Con
+**Estado:** subido el 1/12/2026 (`f2fa605`, `ef297a4`, `af930df`, `f3c4d77`), en producción desde el 1/12/2026 (deploy hasta `2ce096d`). **Con
 migración** (`velox_agregar_almacen.sql`, con `sa` y ANTES del `git pull`: sin sus columnas, crear,
 asignar, cerrar y devolver órdenes da 500).
 
@@ -1141,9 +1141,95 @@ paquete.
 **Queda:** probarla con los datos de producción después del deploy (revisar el resumen que imprime la
 migración) y en el celular real.
 
+## D-036 · Almacén con etapas: el paquete se recibe y su salida se libera; rol "almacenero"
+
+**Estado:** subido el 4/12/2026 (`4b52462`, `d01da23`, `25cce75`, `b69eb2e`, `7109679`, `0819d13`),
+**falta el deploy. Con migración** `velox_agregar_almacen_etapas.sql` (con `sa`, `sqlcmd -I -f 65001`,
+ANTES del `git pull`; no toca datos: todas las órdenes que ya existen quedan sin etapa = libres).
+
+**Problema.** Con el libro de D-035, "Devuelto" mandaba la orden directo a Asignación aunque el paquete
+todavía estuviera con el motorizado: se podía volver a asignar algo que la oficina no tenía. Tampoco
+había un lugar para que el que recibe en el almacén marque lo que entra y decida qué sale cada día, y
+para eso había que darle acceso de operador (con toda la plata a la vista).
+
+**Decisión.**
+- **Dos etapas encima de la custodia** (`ordenes.almacen_etapa`): `por_recibir` (el almacén espera el
+  paquete; lo sigue teniendo el moto que lo trae, `id_motorizado_devuelve`) y `por_liberar` (ya está
+  en el almacén, esperando su día de salida). **Una orden con etapa no es asignable**; recién sin etapa
+  vuelve a Asignación. La regla de custodia de D-035 no cambió: la etapa va encima.
+- **Pendiente devolución, dos botones:**
+  - **Amarillo "Sin ingreso"** (sin foto, sin elegir fecha): el paquete sigue con el mismo moto y sale
+    el día siguiente a su fecha de reparto (**reparto + 1, nunca antes de hoy**: si ese día ya pasó,
+    sale hoy y la ventana lo avisa en ámbar). La fecha la calcula el servidor.
+  - **Blanco "Devuelto"** (sin foto): pide la **fecha de la nueva salida** (de hoy a **hoy + 30**;
+    sugiere reparto + 1) y la orden queda **por recibir**. Un ausente crea su reintento con esa fecha
+    (un solo paquete). Un cancelado o con condición especial no vuelve a salir: queda por recibir para
+    devolverlo a la tienda. Sin moto (el paquete ya está en la oficina) pasa directo a por liberar.
+- **Página Almacén con listas de tareas:** cuadros (por recibir con atrasadas, por liberar, en almacén,
+  con motorizados) y pestañas **Por recibir** (botón **Recibido**: pide antes la foto de devolución, la
+  sube por la cola después de marcarlo; atrasadas primero), **Salidas por fecha** (un bloque por día,
+  "Liberar" por orden y "Liberar todas"), **Salieron con motorizado**, **Sin ingreso**, **Para la
+  tienda** e **Inventario**.
+- **Liberar recién el día de la salida:** antes de su fecha, "Sale el dd/mm: se libera ese día" (400) y
+  los botones de ese día salen apagados. Las que todavía no volvieron no se liberan: siguen esperando.
+- **Rol "almacenero":** entra directo a Almacén y solo ve esa página. En el servidor, una **lista blanca
+  de rutas** en `requireAuth` (no basta con esconder el menú: `filtroPorRol` trata a un rol desconocido
+  como gestor y le devolvería todas las órdenes). Puede recibir, liberar, devolver a la tienda, subir
+  SOLO las fotos de devolución y cambiar su contraseña; todo lo demás, 403. No recibe ningún monto.
+
+**Queda:** probarlo en el celular real con el almacén trabajando.
+
+## D-037 · Pago orden por orden en la Caja, y el prepago con comprobante
+
+**Estado:** subido el 4/12/2026 (`0d220d6`, `c34a79c`, `72edca9`, `de7d576`), **falta el deploy. Con
+migración** `velox_agregar_pago_por_orden.sql` (con `sa`, `sqlcmd -I -f 65001`, ANTES del `git pull`:
+sin la tabla `caja_pagos_ordenes`, toda la Caja da 500). No toca datos.
+
+**Problema.** La Caja solo se saldaba por día ("Marcar pagado"): si a una tienda o a un moto se le
+pagaba una orden suelta (un adelanto, una devolución urgente), no había dónde registrarlo ni con qué
+comprobante, y el día después se liquidaba entero, pagándola dos veces. El prepago de la tienda
+("Pago del delivery en oficina") se marcaba sin ninguna prueba.
+
+**Decisión.**
+- **Una orden queda pagada de UNA sola forma por lado** (tienda / moto): sola (botón NO / SÍ del
+  detalle de la Caja) o con su día. La pagada sola manda: "Marcar pagado" del día liquida solo lo
+  pendiente y guarda solo eso, y dentro de su transacción revisa que nadie haya pagado una sola
+  mientras tanto (409). Un pago vigente por orden y lado (índice único: dos toques = un pago).
+- **Pagar una orden pide el comprobante** (cámara o galería) y la confirmación. El id de la foto se
+  elige antes, así el pago queda atado a su foto aunque suba después por la cola. Se guarda lo pagado
+  (con el motor de la Caja), quién y cuándo (hora de Lima). Si después se edita la orden, se ve
+  "Difiere".
+- **Deshacer: solo el admin, con motivo** (3 a 300 caracteres). La fila no se borra: queda en el
+  historial con quién, cuándo y por qué. **Freno:** no se deshace si el día (en el que se pagó o en el
+  que está hoy la orden) ya se liquidó; tampoco se paga sola una orden de un día ya liquidado.
+- **Prepago con comprobante obligatorio** al marcarlo (Nueva orden y Actualizar orden). Los prepagos
+  de antes quedan "sin comprobante" y se les puede sumar. La regla del saldo no cambió (prepago: saldo
+  = − lo cobrado al cliente): por eso un prepago con cobro **no sale PAGADO**, sale aparte como "Le
+  debemos S/ x".
+- **Caja real** suma los pagos por orden por su fecha de pago, con lo guardado. Los reportes y
+  pantallas muestran "Ya pagado orden por orden" y **PENDIENTE DEL DÍA**; el "Difiere" de un día
+  liquidado compara contra lo pendiente (no contra el día entero).
+
+**Lo que ve cada rol:**
+
+| | Pagar / deshacer | Marca SÍ / NO | Comprobante del prepago | Del pago a la tienda | Del pago al moto |
+| --- | --- | --- | --- | --- | --- |
+| Admin | pagar y deshacer | Caja (con botones) | sí | sí | sí |
+| Operador | solo pagar | Caja (con botones) | sí | sí | sí |
+| Tienda | no | Mi cuenta, su lado, solo lectura | sí | sí | **no** |
+| Motorizado | no | Gestión, su lado, solo lectura | **no** | **no** | sí |
+| Almacenero | no | no ve la Caja | no | no | no |
+
+Es la única excepción a D-030 ("si ves la orden, ves sus fotos"), y está en un solo lugar
+(`TIPOS_FOTO_OCULTOS` en `server/fotos-ordenes.js`). Cada pantalla de la tienda o del moto recibe
+solo el pago de su lado (la tienda no sabe qué se le pagó al moto ni al revés). Las fotos las suben
+solo los gestores.
+
+**Queda:** probarlo en el celular real (cámara y galería del comprobante).
+
 ## D-028 · El servidor publica solo el frontend; contraseñas fuera del código
 
-**Estado:** subido el 25/11/2026, falta el deploy (`17d9c1b` y el commit que saca los scripts con
+**Estado:** subido el 25/11/2026, en producción desde el 1/12/2026 (deploy hasta `2ce096d`) (`17d9c1b` y el commit que saca los scripts con
 contraseñas). Sin migración. **Rotación de contraseñas: PENDIENTE.**
 
 **Problema.** `server.js` servía toda la carpeta del proyecto: sin sesión se podían bajar el código
@@ -1241,7 +1327,7 @@ downtime). El dominio se traspasa aparte en Namecheap.
       - La foto del pago solo con Pago Velox / Pago tienda (D-021, `f00c168`).
       - Las observaciones para el moto con su protección (D-022, `711a08d`, `69b5b1e`).
       - El aviso "X agregó una observación" y el botón ✓ (D-023, `48270a4`).
-- [ ] **Lote del 19 al 25/11/2026: subido a `origin/main` el 25/11, falta el deploy** (sin
+- [x] **Lote del 19 al 25/11/2026: en producción desde el 1/12/2026** (deploy hasta `2ce096d`; sin
       migración; `git pull` + `pm2 restart velox`; antes, revisar que el `.env` del servidor tenga
       `DB_PASSWORD`). Entra:
       - Ráfaga: "Terminar" vuelve a "Todos los pedidos" con una confirmación (tienda + órdenes
@@ -1259,14 +1345,18 @@ downtime). El dominio se traspasa aparte en Namecheap.
         WhatsApp del reporte a las tiendas (`b0b53cc`), y Clientes / Tiendas con el motor (D-029).
 
       Los motorizados y las tiendas con la app abierta tienen que recargarla.
-- [ ] **Subido a `origin/main` el 1/12/2026, falta el deploy** (se suma al lote del 19 al 25/11 y a
-      D-032, que tampoco se desplegaron). Entra: reportes con Delivery / Cobrado y "Tu pago"
-      (D-033), Autoasignar con confirmación (D-034), el libro ALMACÉN con "Sin ingreso", el
-      importador con custodia y `sincronizar-custodia.js` (D-035) y "Hora asig." como HH:mm (antes
-      salía "1970-01-01T16:56:00.000"). **Dos migraciones, en orden y ANTES del `git pull`, con `sa`
-      y `sqlcmd -I -f 65001`:** `velox_agregar_sesiones_password.sql` (D-032) y
-      `velox_agregar_almacen.sql` (D-035). Después `git pull` + `pm2 restart velox`. Pasos en
-      `CLAUDE.md` → "DEPLOY PENDIENTE".
+- [x] **Deploy del 1/12/2026 (madrugada): HECHO en producción** hasta `2ce096d` (confirmado por el
+      usuario: las dos migraciones dieron OK, 1848 movimientos de carga inicial). Entró, junto con el
+      lote del 19 al 25/11 y D-032: reportes con Delivery / Cobrado y "Tu pago" (D-033), Autoasignar
+      con confirmación (D-034), el libro ALMACÉN con "Sin ingreso", el importador con custodia y
+      `sincronizar-custodia.js` (D-035) y "Hora asig." como HH:mm. Migraciones aplicadas, en orden:
+      `velox_agregar_sesiones_password.sql` (D-032) y `velox_agregar_almacen.sql` (D-035).
+- [ ] **DEPLOY PENDIENTE — subido a `origin/main` el 4/12/2026** (de `4b52462` a `de7d576` + la
+      documentación): almacén con etapas y rol almacenero (D-036), pago orden por orden y comprobante
+      del prepago (D-037). **Dos migraciones, en este orden y ANTES del `git pull`, con `sa` y
+      `sqlcmd -I -f 65001`:** 1) `velox_agregar_almacen_etapas.sql`, 2) `velox_agregar_pago_por_orden.sql`.
+      Después `git pull` + **`pm2 restart velox` (obligatorio:** con el servidor viejo, "Devuelto" manda
+      la orden a Asignación). Pasos y comprobaciones en `CLAUDE.md` → "DEPLOY PENDIENTE".
 - [ ] **Control de concurrencia (409) roto desde el 14/10** (commit `f47d676`). `SELECT_ORDEN`
       devuelve la versión con `CONVERT(varchar(20), o.row_version, 1)`, que con `rowversion` da los
       bytes crudos y no `0x…`; `bufferDeVersion` la descarta y ningún guardado con `ifVersion` da

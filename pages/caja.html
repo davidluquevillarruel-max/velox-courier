@@ -23,33 +23,10 @@
   <div class="page-title" style="margin-bottom:4px">Saldos con tiendas</div>
   <div class="page-sub">Por pedido, en su fecha de reparto: entregado, ausente y devolución. Verde = la tienda nos debe · Ámbar = le debemos</div>
 
-  <!-- Filtro de fechas -->
-  <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;padding:12px 16px;background:var(--color-bg-primary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--radius-md)">
-    <span style="font-size:13px;font-weight:500;color:var(--color-text-secondary)">
-      <i class="ti ti-calendar"></i> Filtrar por período:
-    </span>
-    <button class="btn btn-sm" id="btn-semana-tiendas" onclick="filtroRapidoTiendas('semana')">Por semana</button>
-    <button class="btn btn-sm" id="btn-semana-pasada-tiendas" onclick="filtroRapidoTiendas('semana-pasada')">Semana pasada</button>
-    <button class="btn btn-sm" id="btn-mes-tiendas" onclick="filtroRapidoTiendas('mes')">Por mes</button>
-    <button class="btn btn-sm" id="btn-mes-pasado-tiendas" onclick="filtroRapidoTiendas('mes-pasado')">Mes pasado</button>
-    <div style="display:flex;align-items:center;gap:6px">
-      <label style="font-size:12px;color:var(--color-text-secondary)">Desde</label>
-      <input type="date" id="filtro-desde" class="filter-select" style="font-size:13px" />
-    </div>
-    <div style="display:flex;align-items:center;gap:6px">
-      <label style="font-size:12px;color:var(--color-text-secondary)">Hasta</label>
-      <input type="date" id="filtro-hasta" class="filter-select" style="font-size:13px" />
-    </div>
-    <button class="btn btn-primary btn-sm" onclick="aplicarFiltroTiendas()">
-      <i class="ti ti-filter"></i> Aplicar
-    </button>
-    <button class="btn btn-sm" onclick="limpiarFiltroTiendas()">
-      <i class="ti ti-x"></i> Limpiar
-    </button>
-    <span style="font-size:12px;color:var(--color-text-tertiary);margin-left:4px">
-      Solo "Desde" = ese día · Sin filtro = todos los registros
-    </span>
-  </div>
+  <!-- Filtro de períodos compartido con Motorizados (js/filtro-periodo.js;
+       lo pinta _pintarFiltroCaja en js/caja.js) + pestañas de días -->
+  <div id="caja-filtro-tiendas" class="caja-filtro-periodo"></div>
+  <div id="caja-dias-tiendas"></div>
 
   <!-- KPIs: siempre sobre lo pendiente del período -->
   <div class="metrics caja-kpis-tiendas">
@@ -160,26 +137,9 @@
   <div class="page-title" style="margin-bottom:4px">Saldos con motorizados</div>
   <div class="page-sub">Por pedido, en su fecha de reparto: la plata que pasó por sus manos (efectivo y Yape) menos su pago. Verde = nos debe · Ámbar = le debemos</div>
 
-  <div style="display:flex;align-items:center;gap:8px;margin-bottom:16px;flex-wrap:wrap">
-    <span style="font-size:13px;color:var(--color-text-secondary)">Filtrar por período:</span>
-    <button class="btn btn-sm" id="btn-semana-motos" onclick="filtroRapidoMotosCaja('semana')">Por semana</button>
-    <button class="btn btn-sm" id="btn-semana-pasada-motos" onclick="filtroRapidoMotosCaja('semana-pasada')">Semana pasada</button>
-    <button class="btn btn-sm" id="btn-mes-motos" onclick="filtroRapidoMotosCaja('mes')">Por mes</button>
-    <button class="btn btn-sm" id="btn-mes-pasado-motos" onclick="filtroRapidoMotosCaja('mes-pasado')">Mes pasado</button>
-    <div class="date-filter-wrap">
-      <i class="ti ti-calendar"></i>
-      <input type="date" id="filtro-motos-desde" onchange="aplicarFiltroMotosCaja()" />
-    </div>
-    <span style="font-size:13px;color:var(--color-text-secondary)">hasta</span>
-    <div class="date-filter-wrap">
-      <i class="ti ti-calendar"></i>
-      <input type="date" id="filtro-motos-hasta" onchange="aplicarFiltroMotosCaja()" />
-    </div>
-    <button class="btn btn-sm" onclick="limpiarFiltroMotosCaja()">
-      <i class="ti ti-adjustments-horizontal"></i> Ver todos
-    </button>
-    <span style="font-size:12px;color:var(--color-text-tertiary)">Solo "Desde" = ese día · Sin filtro = todos los registros</span>
-  </div>
+  <!-- El mismo filtro y el mismo período que Tiendas (js/caja.js) -->
+  <div id="caja-filtro-motos" class="caja-filtro-periodo"></div>
+  <div id="caja-dias-motos"></div>
 
   <!-- KPIs: siempre sobre lo pendiente del período -->
   <div class="metrics caja-kpis-tiendas">

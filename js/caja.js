@@ -96,32 +96,166 @@ window.cambiarTab = function(id, btn) {
   if (id === 'tiendas')     renderTiendasCaja();
 };
 
-/* ── Filtros tiendas ── */
-window.aplicarFiltroTiendas = function() {
-  _cajaFiltroDesde = document.getElementById('filtro-desde').value;
-  _cajaFiltroHasta = document.getElementById('filtro-hasta').value;
-  _marcarBotonActivoCaja('tiendas', null);
-  renderTiendasCaja();
+/* ════════════════════════════════════════════
+   FILTRO DE PERÍODOS de Tiendas y Motorizados (el mismo componente que
+   Gestión / Motorizado: js/filtro-periodo.js). UN solo estado para las
+   dos pestañas: el período y el día elegidos se mantienen al pasar de
+   una a la otra. Liquidez sigue con su filtro propio.
+   · modo 'todos' = todos los registros (sin fecha; así arranca, como
+     antes), 'dias' = los últimos 7 días con órdenes, 'periodo' = un
+     botón o desde–hasta.
+   · Con un período, abajo: "Todo el período" + un día por pestaña (los
+     que tienen órdenes en la Caja, GET /caja/dias) con ✓ si ese día no
+     queda nada pendiente (para todas las tiendas / motos, o para la
+     única cuyo detalle está abierto).
+   · El rango elegido (el día, o todo el período) pasa a _cajaFiltroDesde
+     / _cajaFiltroHasta y _motoFiltroDesde / _motoFiltroHasta, que son
+     los que ya usan la lista, los cuadros, el detalle, el reporte y
+     "Marcar pagado": esa lógica no cambió.
+════════════════════════════════════════════ */
+var _cajaPer = { modo: 'todos', tipo: '', desde: '', hasta: '', dia: '',
+                 dias: { tienda: null, moto: null }, firmaDias: { tienda: '', moto: '' } };
+
+function _cajaLadoVisible() {
+  var m = document.getElementById('tab-motorizados');
+  return m && m.style.display !== 'none' ? 'moto' : 'tienda';
+}
+function _sufijoCaja(lado) { return lado === 'moto' ? 'motos' : 'tiendas'; }
+
+function _aplicarRangoCaja() {
+  var todos = _cajaPer.modo === 'todos';
+  var d = todos ? '' : (_cajaPer.dia || _cajaPer.desde);
+  var h = todos ? '' : (_cajaPer.dia || _cajaPer.hasta);
+  _cajaFiltroDesde = d; _cajaFiltroHasta = h;
+  _motoFiltroDesde = d; _motoFiltroHasta = h;
+}
+
+/* El ✓ de los días: de la única tienda / moto con el detalle abierto, o de todos */
+function _idDetalleUnicoCaja(lado) {
+  var ids = Object.keys(lado === 'moto' ? _motoDetalles : _cajaDetallesTienda);
+  return ids.length === 1 ? ids[0] : null;
+}
+
+function _pintarFiltroCaja() {
+  ['tienda', 'moto'].forEach(function(lado) {
+    var barra = document.getElementById('caja-filtro-' + _sufijoCaja(lado));
+    if (barra) barra.innerHTML = filtroPeriodoBarraHTML({
+      id: 'caja-per-' + _sufijoCaja(lado), modo: _cajaPer.modo, tipo: _cajaPer.tipo,
+      desde: _cajaPer.desde, hasta: _cajaPer.hasta,
+      onDias: 'cajaPeriodoDias', onPeriodo: 'cajaPeriodo', onTodos: 'cajaPeriodoTodos',
+    });
+    _pintarDiasCaja(lado);
+  });
+}
+
+function _pintarDiasCaja(lado) {
+  var cont = document.getElementById('caja-dias-' + _sufijoCaja(lado));
+  if (!cont) return;
+  if (_cajaPer.modo === 'todos') { cont.innerHTML = ''; return; }
+  var info = _cajaPer.dias[lado];
+  if (!info) { cont.innerHTML = '<div class="caja-dias-nota">Cargando días…</div>'; return; }
+  var dias = info.dias || [];
+  if (!dias.length) {
+    cont.innerHTML = '<div class="caja-dias-nota">Sin órdenes en la Caja en este período.</div>';
+    return;
+  }
+  var items = [{
+    etiqueta: 'Todo el período', activo: !_cajaPer.dia, onclick: "cajaElegirDia('')",
+    marca: dias.every(function(d) { return !d.pendiente; }),
+    titulo: _fechaDisplayCaja(_cajaPer.desde) + ' al ' + _fechaDisplayCaja(_cajaPer.hasta),
+  }];
+  dias.forEach(function(d) {
+    items.push({
+      etiqueta: _fechaDisplayCaja(d.fecha), activo: _cajaPer.dia === d.fecha,
+      onclick: "cajaElegirDia('" + d.fecha + "')", marca: !d.pendiente,
+      titulo: d.pedidos + (d.pedidos === 1 ? ' orden' : ' órdenes') + (d.pendiente ? ' · con saldo pendiente' : ' · nada pendiente'),
+    });
+  });
+  var quien = info.nombre ? 'de ' + info.nombre : (lado === 'moto' ? 'de todos los motorizados' : 'de todas las tiendas');
+  cont.innerHTML = pestanasDiasHTML(items) +
+    '<div class="caja-dias-nota"><i class="ti ti-circle-check" style="color:var(--color-green)"></i> = no queda nada pendiente ' +
+    _escCaja(quien) + '</div>';
+  /* En el celular las pestañas se deslizan: la elegida, a la vista (solo
+     se mueve la fila, no la página) */
+  var fila = cont.querySelector('.dias-tabs'), activa = cont.querySelector('.dia-tab.active');
+  if (fila && activa) fila.scrollLeft = Math.max(0, activa.offsetLeft - fila.offsetLeft - 16);
+}
+
+/* Lee los días del período (GET /caja/dias) y repinta las pestañas solo
+   si algo cambió (lo llaman los refrescos de la lista y abrir / cerrar
+   un detalle) */
+async function _cargarDiasCaja(lado) {
+  if (_cajaPer.modo === 'todos' || lado !== _cajaLadoVisible()) return;
+  var id = _idDetalleUnicoCaja(lado);
+  var clave = lado + '|' + _cajaPer.desde + '|' + _cajaPer.hasta + '|' + (id || '');
+  try {
+    var r = await fetch(API + '/caja/dias?lado=' + lado + '&desde=' + _cajaPer.desde + '&hasta=' + _cajaPer.hasta + (id ? '&id=' + id : ''));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    var j = await r.json();
+    /* El período o el detalle abierto cambiaron mientras tanto */
+    if (clave !== lado + '|' + _cajaPer.desde + '|' + _cajaPer.hasta + '|' + (_idDetalleUnicoCaja(lado) || '')) return;
+    var fila = id && (lado === 'moto'
+      ? (_motoResumen && _motoResumen.motorizados.find(function(x) { return String(x.id) === String(id); }))
+      : (_cajaResumenTiendas && _cajaResumenTiendas.tiendas.find(function(x) { return String(x.id) === String(id); })));
+    j.nombre = fila ? (lado === 'moto' ? fila.motorizado : fila.tienda) : '';
+    var firma = JSON.stringify(j);
+    if (firma === _cajaPer.firmaDias[lado]) return;
+    _cajaPer.firmaDias[lado] = firma;
+    _cajaPer.dias[lado] = j;
+    _pintarDiasCaja(lado);
+  } catch (err) { console.error('Días de la Caja:', err); }
+}
+
+function _ponerPeriodoCaja(p) {
+  _cajaPer.modo = p.modo; _cajaPer.tipo = p.tipo || '';
+  _cajaPer.desde = p.desde || ''; _cajaPer.hasta = p.hasta || '';
+  _cajaPer.dia = '';  /* al cambiar de período, "Todo el período" */
+  _cajaPer.dias = { tienda: null, moto: null };
+  _cajaPer.firmaDias = { tienda: '', moto: '' };
+  _aplicarRangoCaja();
+  _pintarFiltroCaja();
+  _recargarListaCaja();
+}
+
+function _recargarListaCaja() {
+  if (_cajaLadoVisible() === 'moto') renderMotosCaja(); else renderTiendasCaja();
+}
+
+/* Botones del filtro (onclick de filtroPeriodoBarraHTML) */
+window.cajaPeriodo = function(tipo) {
+  var r = leerRangoFiltroPeriodo('caja-per-' + _sufijoCaja(_cajaLadoVisible()), tipo);
+  if (!r) return;
+  _ponerPeriodoCaja({ modo: 'periodo', tipo: tipo, desde: r.desde, hasta: r.hasta });
 };
-window.limpiarFiltroTiendas = function() {
-  _cajaFiltroDesde = ''; _cajaFiltroHasta = '';
-  document.getElementById('filtro-desde').value = '';
-  document.getElementById('filtro-hasta').value = '';
-  _marcarBotonActivoCaja('tiendas', null);
-  renderTiendasCaja();
+window.cajaPeriodoDias = async function() {
+  var hoy = hoyLima();
+  try {
+    var r = await fetch(API + '/caja/dias?lado=' + _cajaLadoVisible() + '&hasta=' + hoy);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    var j = await r.json();
+    _ponerPeriodoCaja({ modo: 'dias', desde: j.desde || hoy, hasta: hoy });
+  } catch (err) {
+    console.error('Últimos 7 días:', err);
+    if (typeof showNotif === 'function') showNotif('No se pudieron leer los últimos días con órdenes');
+  }
 };
-window.filtroRapidoTiendas = function(tipo) {
-  var rango = _rangoPorTipoCaja(tipo);
-  if (!rango) return;
-  _cajaFiltroDesde = rango.desde;
-  _cajaFiltroHasta = rango.hasta;
-  var inpD = document.getElementById('filtro-desde');
-  var inpH = document.getElementById('filtro-hasta');
-  if (inpD) inpD.value = rango.desde;
-  if (inpH) inpH.value = rango.hasta;
-  _marcarBotonActivoCaja('tiendas', tipo);
-  renderTiendasCaja();
+window.cajaPeriodoTodos = function() { _ponerPeriodoCaja({ modo: 'todos' }); };
+
+/* Una pestaña: un día, o '' = todo el período */
+window.cajaElegirDia = function(fecha) {
+  _cajaPer.dia = fecha || '';
+  _aplicarRangoCaja();
+  _pintarDiasCaja('tienda'); _pintarDiasCaja('moto');
+  _recargarListaCaja();
 };
+
+/* "del 04/12" · "del 01/12 al 07/12" · "de todas las fechas" (Marcar pagado) */
+function _rangoTextoCaja(d, h) {
+  if (!d && !h) return 'de todas las fechas';
+  if (!h || d === h) return 'del ' + _ddmmCaja(d || h);
+  if (!d) return 'hasta el ' + _ddmmCaja(h);
+  return 'del ' + _ddmmCaja(d) + ' al ' + _ddmmCaja(h);
+}
 
 /* Pendientes / Pagados / Todos */
 window.filtroPagoTiendas = function(estado) {
@@ -321,6 +455,7 @@ window.renderTiendasCaja = async function() {
       if (_cajaDetallesTienda[id]) _cajaDetallesTienda[id] = detalles[i]; /* si no la cerraron mientras tanto */
     });
     pintarTiendasCaja();
+    _cargarDiasCaja('tienda');
   } catch (err) { console.error('Error caja tiendas:', err); }
 };
 
@@ -328,10 +463,12 @@ window.toggleDetalleTiendaCaja = async function(idTienda) {
   if (_cajaDetallesTienda[idTienda]) {
     delete _cajaDetallesTienda[idTienda];
     pintarTiendasCaja();
+    _cargarDiasCaja('tienda');  /* el ✓ de los días puede pasar a ser de todas */
     return;
   }
   _cajaDetallesTienda[idTienda] = { cargando: true };
   pintarTiendasCaja();
+  _cargarDiasCaja('tienda');
   var d = await _cargarDetalleTiendaCaja(idTienda);
   if (!_cajaDetallesTienda[idTienda]) return; /* la cerraron mientras cargaba */
   _cajaDetallesTienda[idTienda] = d;
@@ -455,18 +592,16 @@ window.continuarPagoTienda = async function() {
   var actual = _pagoFotos;
   var t = _tiendaCaja(actual.id);
   if (!t) { _cerrarFotosPago(); return; }
-  var periodo = _cajaFiltroDesde && _cajaFiltroHasta
-      ? 'del ' + _fechaDisplayCaja(_cajaFiltroDesde) + ' al ' + _fechaDisplayCaja(_cajaFiltroHasta)
-    : _cajaFiltroDesde ? 'del ' + _fechaDisplayCaja(_cajaFiltroDesde)
-    : _cajaFiltroHasta ? 'hasta el ' + _fechaDisplayCaja(_cajaFiltroHasta)
-    : 'de todas las fechas';
+  /* Paga exactamente lo elegido (el día, o todo el período) y solo lo
+     pendiente: el servidor liquida los días pendientes de ese rango, sin
+     las órdenes ya pagadas solas. El monto = saldo pendiente del rango. */
   var saldo = parseFloat(t.saldo_pendiente) || 0;
-  var sentido = saldo > 0 ? 'La tienda nos paga ' + _solesCaja(saldo)
-              : saldo < 0 ? 'Le pagamos a la tienda ' + _solesCaja(saldo)
-              : 'Saldo pendiente S/ 0.00';
+  var sentido = saldo > 0 ? 'La tienda nos paga'
+              : saldo < 0 ? 'Le pagamos a la tienda'
+              : 'Saldo en cero';
   var nFotos = actual.fotos.length;
-  if (!confirm('Marcar pagado ' + t.tienda + ': ' + t.dias_pendientes + ' día(s) pendiente(s) ' + periodo + '.\n' +
-               sentido + '.\n' + nFotos + ' foto(s) del pago.\n\nLa Caja no tiene "desmarcar". ¿Continuar?')) return;
+  if (!confirm('Vas a marcar pagado a ' + t.tienda + ' ' + _rangoTextoCaja(_cajaFiltroDesde, _cajaFiltroHasta) + ': ' + _solesCaja(saldo) + '.\n' +
+               sentido + ' · ' + t.dias_pendientes + ' día(s) pendiente(s).\n' + nFotos + ' foto(s) del pago.\n\nLa Caja no tiene "desmarcar". ¿Continuar?')) return;
 
   var btn = document.getElementById('pago-foto-btn-continuar');
   if (btn) btn.disabled = true;  /* evita un doble "Marcar pagado" mientras responde */
@@ -716,38 +851,7 @@ var _motoDetalles = {};    /* idMoto → respuesta de /detalle (las abiertas) */
 var _motoFirma    = '';
 var _motoSec      = 0;
 
-window.filtroRapidoMotosCaja = function(tipo) {
-  var rango = _rangoPorTipoCaja(tipo);
-  if (!rango) return;
-  _motoFiltroDesde = rango.desde;
-  _motoFiltroHasta = rango.hasta;
-  var inpD = document.getElementById('filtro-motos-desde');
-  var inpH = document.getElementById('filtro-motos-hasta');
-  if (inpD) inpD.value = rango.desde;
-  if (inpH) inpH.value = rango.hasta;
-  _marcarBotonActivoCaja('motos', tipo);
-  renderMotosCaja();
-};
-
-window.aplicarFiltroMotosCaja = function() {
-  var inpD = document.getElementById('filtro-motos-desde');
-  var inpH = document.getElementById('filtro-motos-hasta');
-  _motoFiltroDesde = inpD ? inpD.value : '';
-  _motoFiltroHasta = inpH ? inpH.value : '';
-  _marcarBotonActivoCaja('motos', null);
-  renderMotosCaja();
-};
-
-window.limpiarFiltroMotosCaja = function() {
-  _motoFiltroDesde = '';
-  _motoFiltroHasta = '';
-  var inpD = document.getElementById('filtro-motos-desde');
-  var inpH = document.getElementById('filtro-motos-hasta');
-  if (inpD) inpD.value = '';
-  if (inpH) inpH.value = '';
-  _marcarBotonActivoCaja('motos', null);
-  renderMotosCaja();
-};
+/* El período de esta pestaña es el mismo de Tiendas: ver _cajaPer, arriba */
 
 window.filtroPagoMotos = function(estado) {
   _motoFiltroPago = estado;
@@ -931,6 +1035,7 @@ window.renderMotosCaja = async function() {
       if (_motoDetalles[id]) _motoDetalles[id] = detalles[i];
     });
     pintarMotosCaja();
+    _cargarDiasCaja('moto');
   } catch (err) { console.error('Error motos caja:', err); }
 };
 
@@ -938,10 +1043,12 @@ window.toggleDetalleMotoCaja = async function(idMoto) {
   if (_motoDetalles[idMoto]) {
     delete _motoDetalles[idMoto];
     pintarMotosCaja();
+    _cargarDiasCaja('moto');
     return;
   }
   _motoDetalles[idMoto] = { cargando: true };
   pintarMotosCaja();
+  _cargarDiasCaja('moto');
   var d = await _cargarDetalleMotoCaja(idMoto);
   if (!_motoDetalles[idMoto]) return; /* lo cerraron mientras cargaba */
   _motoDetalles[idMoto] = d;
@@ -962,21 +1069,18 @@ async function _continuarPagoMoto() {
   var actual = _pagoFotos;
   var m = _motoCaja(actual.id);
   if (!m) { _cerrarFotosPago(); return; }
-  var periodo = _motoFiltroDesde && _motoFiltroHasta
-      ? 'del ' + _fechaDisplayCaja(_motoFiltroDesde) + ' al ' + _fechaDisplayCaja(_motoFiltroHasta)
-    : _motoFiltroDesde ? 'del ' + _fechaDisplayCaja(_motoFiltroDesde)
-    : _motoFiltroHasta ? 'hasta el ' + _fechaDisplayCaja(_motoFiltroHasta)
-    : 'de todas las fechas';
+  /* Lo elegido (el día o todo el período) y solo lo pendiente; los días
+     con órdenes en proceso no se liquidan (el monto ya los deja afuera) */
   var saldo = parseFloat(m.saldo_liquidable) || 0;
-  var sentido = saldo > 0 ? 'El moto nos rinde ' + _solesCaja(saldo)
-              : saldo < 0 ? 'Le pagamos al moto ' + _solesCaja(saldo)
-              : 'Saldo S/ 0.00';
+  var sentido = saldo > 0 ? 'El moto nos rinde'
+              : saldo < 0 ? 'Le pagamos al moto'
+              : 'Saldo en cero';
   var aviso = m.dias_abiertos
     ? '\n' + m.dias_abiertos + ' día(s) con órdenes en proceso no se liquidan.'
     : '';
   var nFotos = actual.fotos.length;
-  if (!confirm('Marcar pagado ' + m.motorizado + ': ' + m.dias_liquidables + ' día(s) ' + periodo + '.\n' +
-               sentido + '.' + aviso + '\n' + nFotos + ' foto(s) del pago.\n\nLa Caja no tiene "desmarcar". ¿Continuar?')) return;
+  if (!confirm('Vas a marcar pagado a ' + m.motorizado + ' ' + _rangoTextoCaja(_motoFiltroDesde, _motoFiltroHasta) + ': ' + _solesCaja(saldo) + '.\n' +
+               sentido + ' · ' + m.dias_liquidables + ' día(s).' + aviso + '\n' + nFotos + ' foto(s) del pago.\n\nLa Caja no tiene "desmarcar". ¿Continuar?')) return;
 
   var btn = document.getElementById('pago-foto-btn-continuar');
   if (btn) btn.disabled = true;
@@ -1033,6 +1137,13 @@ window.initCaja = function() {
     var el = document.getElementById('tab-'+t);
     if (el) el.style.display = t==='tiendas' ? 'block' : 'none';
   });
+  /* Arranca como antes: todos los registros, sin fecha (decisión del
+     usuario, 5/12); el período elegido se comparte entre Tiendas y
+     Motorizados */
+  _cajaPer = { modo: 'todos', tipo: '', desde: '', hasta: '', dia: '',
+               dias: { tienda: null, moto: null }, firmaDias: { tienda: '', moto: '' } };
+  _aplicarRangoCaja();
+  _pintarFiltroCaja();
   renderTiendasCaja();
 
   /* _refrescarCajaActual() ya repinta las 3 tabs y cualquier panel de

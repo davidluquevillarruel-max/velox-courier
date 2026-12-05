@@ -12,7 +12,7 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 5 de diciembre de 2026.
 
-- **Filtro de períodos compartido, parte 1 (5/12, commit en local, SIN push; solo frontend).**
+- **Filtro de períodos compartido, parte 1 (5/12, commit en local, SIN push; solo frontend).** Las partes 2 y 3, abajo.
   `js/filtro-periodo.js` (nuevo, `<script>` antes de `caja.js`), `js/gestion-motos.js`,
   `css/components.css`, `index.html`. Un solo componente para la barra "Últimos 7 días · Por semana ·
   Semana pasada · Por mes · Mes pasado · desde–hasta" (`filtroPeriodoBarraHTML(op)`, con "Ver todos"
@@ -32,6 +32,39 @@ Velox Courier — internal management system for a courier/delivery company in L
   `RUTAS_LECTURA_MOTO`). **Probado el 5/12** (3001): suite nueva c28, 64 de 64 (día por día de
   sep–dic, todas y PRUEBA CAJA, tiendas y motos: `pedidos` = la lista de la Caja de ese día y
   `pendiente` = su detalle; últimos 7 = los 7 más nuevos; moto, tienda y visor 403).
+- **Filtro de períodos compartido, parte 3: Caja → Tiendas y → Motorizados (5/12, commit en local, SIN
+  push; frontend; usa la ruta de la parte 2: reiniciar el servidor).** `js/caja.js`,
+  `pages/caja.html`, `js/filtro-periodo.js`, `css/components.css`.
+  - **El mismo componente** que Gestión, con "Ver todos" (decisión del usuario: la Caja **arranca como
+    antes, con todos los registros**; las pestañas aparecen al elegir un período). "Últimos 7 días" =
+    los últimos 7 días con órdenes en la Caja (como Gestión). Los recuadros viejos de las dos pestañas
+    se fueron (`aplicarFiltroTiendas`, `limpiarFiltroTiendas`, `filtroRapidoTiendas`,
+    `…FiltroMotosCaja`); **Liquidez sigue con su filtro propio** (`_rangoPorTipoCaja`).
+  - **Un solo estado para las dos pestañas** (`_cajaPer`: modo `todos` / `dias` / `periodo`, rango y
+    día elegido): el período y el día se mantienen al pasar de Tiendas a Motorizados y al revés.
+    `_aplicarRangoCaja` pasa el día elegido (o todo el período) a `_cajaFiltroDesde/Hasta` y
+    `_motoFiltroDesde/Hasta`, que ya usaban la lista, los cuadros, el detalle, el reporte del moto y
+    "Marcar pagado": **esa lógica no cambió** (mismos parámetros al servidor que antes para el mismo
+    rango).
+  - **Pestañas** (`_pintarDiasCaja`, de `GET /caja/dias`): "Todo el período" (elegida al cambiar de
+    período) + un día por pestaña, con ✓ si no queda nada pendiente: de todas las tiendas / motos, o
+    de la única cuyo detalle está abierto (lo dice la línea de abajo). Se refrescan con la lista (8 s,
+    solo la pestaña visible, sin repintar si nada cambió) y al abrir / cerrar un detalle. En el
+    celular la fila se desliza y la elegida queda a la vista.
+  - **"Marcar pagado"** paga lo elegido y solo lo pendiente (como siempre: días liquidados y pagos por
+    orden respetados). La confirmación dice el rango y el monto: "Vas a marcar pagado a PRUEBA CAJA del
+    01/10 al 05/10: S/ 114.00." (un día: "del 01/10"; sin período: "de todas las fechas";
+    `_rangoTextoCaja`), con el sentido y los días; en motos, además, los días con órdenes en proceso
+    que no se liquidan (el monto ya los deja afuera).
+  - **Probado el 5/12** (3001, a 375 px): al entrar, "Ver todos" y los cuadros = la API sin fechas
+    (721 / 2982.90); desde–hasta 01/10–05/10 → pestañas Todo el período, 05, 03 ✓, 02 ✓, 01 y cuadros
+    = la API de ese rango; el 01/10 (toque real en otra pestaña también) = la API de ese día; pasar a
+    Motorizados conserva período y día (= su API); detalle de un solo moto → "de PRUEBA CAJA";
+    confirmaciones con rango y monto; **pago real del 01/10 de una tienda → el POST mandó solo ese día
+    (desde = hasta = 01/10), quedó con ✓ y el 05/10 siguió pendiente** (se deshizo después: siguen los
+    3 días liquidados); "Últimos 7 días" = el rango de la API; "Ver todos" vuelve sin pestañas. Siguen
+    c27 56, c27p4 46, c28 64, c8 36, c18 47, c19 50, c10 40, c12 25, c13 38 y CUADRA 815.50. Gestión /
+    Motorizado, igual que antes.
 
 - **DEPLOY PENDIENTE (subido a `origin/main` el 4/12/2026; en producción sigue `2ce096d`).** Entra:
   almacén con etapas (partes 1 a 5) y rol almacenero (D-036), pago orden por orden y comprobante del

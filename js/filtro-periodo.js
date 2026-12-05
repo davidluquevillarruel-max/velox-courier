@@ -82,7 +82,9 @@ function filtroPeriodoBarraHTML(op) {
 function pestanasDiasHTML(items) {
   return '<div class="dias-tabs">' + items.map(function(it) {
     return '<div class="dia-tab' + (it.activo ? ' active' : '') + '" onclick="' + it.onclick + '"' +
-      (it.titulo ? ' title="' + _escFiltroPeriodo(it.titulo) + '"' : '') + '>' +
+      (it.titulo ? ' title="' + _escFiltroPeriodo(it.titulo) + '"' +
+        /* Que un lector de pantalla lea la fecha primero, no solo el título */
+        ' aria-label="' + _escFiltroPeriodo(it.etiqueta + ' · ' + it.titulo + (it.marca ? ' · pagado' : '')) + '"' : '') + '>' +
       _escFiltroPeriodo(it.etiqueta) +
       (it.marca ? ' <i class="ti ti-circle-check" style="color:var(--color-green)"></i>' : '') +
     '</div>';

@@ -1891,3 +1891,16 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
   margin: 0 0 16px;
   flex-wrap: wrap;
 }
+
+/* Caja: el filtro de períodos (en su recuadro) y la nota del ✓ de los días */
+.caja-filtro-periodo .filtro-periodo {
+  padding: 12px 16px;
+  background: var(--color-bg-primary);
+  border: 0.5px solid var(--color-border-tertiary);
+  border-radius: var(--radius-md);
+}
+.caja-dias-nota {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  margin: -6px 0 14px;
+}

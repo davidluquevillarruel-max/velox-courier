@@ -22,6 +22,16 @@ Velox Courier — internal management system for a courier/delivery company in L
   detalle de Gestión / Motorizado ya lo usa (sin cambios a la vista: probado con botones, desde–hasta
   al revés, período agrupado y pestañas). Faltan la parte 2 (`GET /caja/dias`) y la 3 (Caja →
   Tiendas / → Motorizados con el filtro).
+- **Filtro de períodos compartido, parte 2: `GET /api/caja/dias?lado=tienda|moto&desde=&hasta=&id=`
+  (5/12, commit en local, SIN push; solo lectura, sin migración). Toca el servidor.**
+  `server/routes/caja.js`. Las pestañas de días de la Caja: los días del rango con órdenes en la
+  Caja (las de `ordenesCaja`; en motos, solo con moto), cada uno con `pedidos` y `pendiente` (queda
+  alguna orden CON saldo sin pagar, ni sola ni con su día; decisión del usuario: el ✓ es "nada
+  pendiente"). Sin `desde`: los últimos 7 días con órdenes hasta `hasta` (hoy si no viene), como
+  Gestión. `id` = una tienda / un moto; sin `id`, todos. Admin y operador (el moto no está en
+  `RUTAS_LECTURA_MOTO`). **Probado el 5/12** (3001): suite nueva c28, 64 de 64 (día por día de
+  sep–dic, todas y PRUEBA CAJA, tiendas y motos: `pedidos` = la lista de la Caja de ese día y
+  `pendiente` = su detalle; últimos 7 = los 7 más nuevos; moto, tienda y visor 403).
 
 - **DEPLOY PENDIENTE (subido a `origin/main` el 4/12/2026; en producción sigue `2ce096d`).** Entra:
   almacén con etapas (partes 1 a 5) y rol almacenero (D-036), pago orden por orden y comprobante del

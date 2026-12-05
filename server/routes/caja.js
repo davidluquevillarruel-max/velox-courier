@@ -22,7 +22,7 @@ const {
 const { guardarFoto, rutaArchivo, existeFoto } = require('../almacenamiento-local');
 const {
   aCentimos, aSoles, filtroFecha, ordenesCaja, ordenesPrepagadas, cuadreCaja,
-  calcularOrdenCaja, ESTADO_ANULADO,
+  calcularOrdenCaja, ESTADO_ANULADO, ESTADOS_COBRABLES,
   SQL_PAGO_ORDEN_VIGENTE, SQL_COLS_PAGO_ORDEN, pagoOrdenParaPantalla,
 } = require('../caja-motor');
 const { ahoraLima } = require('../avisos');
@@ -170,6 +170,60 @@ function leerFiltros(q) {
    Resumen por tienda del período + KPIs. Los KPIs miran siempre lo
    PENDIENTE del período (lo que falta liquidar), sea cual sea el
    filtro de la lista. */
+/* GET /api/caja/dias?lado=tienda|moto&desde=&hasta=&id=
+   Las pestañas de días del filtro de períodos de Caja → Tiendas / →
+   Motorizados (js/filtro-periodo.js): los días del rango que tienen
+   órdenes en la Caja (las mismas de ordenesCaja; en motos, solo las que
+   tienen moto). Sin desde: los últimos 7 días con órdenes hasta "hasta"
+   (hoy si no viene), como en Gestión / Motorizado.
+   Cada día: pedidos y pendiente = queda alguna orden CON saldo sin pagar
+   (ni sola ni con su día). id = una tienda / un moto (el detalle); sin
+   id, todas / todos. Solo lee: no cambia nada. Admin y operador (el moto
+   no está en RUTAS_LECTURA_MOTO). */
+router.get('/dias', async (req, res) => {
+  try {
+    const lado = req.query.lado === 'moto' ? 'moto' : 'tienda';
+    const id = parseInt(req.query.id, 10) || null;
+    const hasta = FECHA_RE.test(req.query.hasta || '') ? req.query.hasta : hoyEnLima();
+    let desde = FECHA_RE.test(req.query.desde || '') ? req.query.desde : '';
+    const pool = await getPool();
+    if (!desde) {
+      const r = pool.request().input('hasta', sql.Date, hasta);
+      let filtro = lado === 'moto' ? ' AND o.id_motorizado IS NOT NULL' : '';
+      if (id) {
+        r.input('id', sql.Int, id);
+        filtro += lado === 'moto' ? ' AND o.id_motorizado = @id' : ' AND o.id_tienda = @id';
+      }
+      const q = await r.query(`
+        SELECT CONVERT(varchar, MIN(dia), 23) AS desde FROM (
+          SELECT DISTINCT TOP 7 o.fecha_reparto AS dia FROM ordenes o
+          WHERE o.estado IN (${ESTADOS_COBRABLES.map(e => `'${e}'`).join(',')})
+            AND o.fecha_reparto <= @hasta ${filtro}
+          ORDER BY o.fecha_reparto DESC) x`);
+      desde = (q.recordset[0] && q.recordset[0].desde) || '';
+      if (!desde) return res.json({ lado, desde: '', hasta, dias: [] });
+    }
+    const ordenes = await ordenesCaja(pool, lado === 'moto'
+      ? { desde, hasta, idMotorizado: id || undefined }
+      : { desde, hasta, idTienda: id || undefined });
+    const porDia = new Map();
+    for (const o of ordenes) {
+      if (lado === 'moto' && !o.id_motorizado) continue;
+      if (!porDia.has(o.fecha)) porDia.set(o.fecha, { fecha: o.fecha, pedidos: 0, pendiente: false });
+      const d = porDia.get(o.fecha);
+      d.pedidos++;
+      const pagada = lado === 'moto' ? o.pagado_moto : o.pagado_tienda;
+      const saldo = lado === 'moto' ? o.calc.saldo_moto : o.calc.saldo_tienda;
+      if (!pagada && saldo !== 0) d.pendiente = true;
+    }
+    const dias = [...porDia.values()].sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
+    res.json({ lado, desde, hasta, dias });
+  } catch (err) {
+    console.error('GET /caja/dias:', err.message);
+    res.status(500).json({ error: 'Error al armar los días de la Caja' });
+  }
+});
+
 router.get('/tiendas', async (req, res) => {
   try {
     const pool = await getPool();

@@ -393,11 +393,8 @@ function _gmPonerPeriodo(desde, hasta, tipo) {
 function _gmRangoRapido(tipo) {
   if (tipo === 'hoy')  return { desde: _gmHoyLima(0), hasta: _gmHoyLima(0) };
   if (tipo === 'ayer') return { desde: _gmHoyLima(1), hasta: _gmHoyLima(1) };
-  if (tipo === 'semana')        return _rangoSemanaActualCli();
-  if (tipo === 'semana-pasada') return _rangoSemanaPasadaCli();
-  if (tipo === 'mes')           return _rangoMesActualCli();
-  if (tipo === 'mes-pasado')    return _rangoMesPasadoCli();
-  return null;
+  /* semana / semana pasada / mes / mes pasado: el filtro compartido */
+  return rangoFiltroPeriodo(tipo);
 }
 
 window.filtroRapidoGestionMotos = function(tipo) {
@@ -513,7 +510,6 @@ async function _gmPintarDetalle(silencioso) {
 
   var m = _gmMotoDet();
   var esMoto = !!_gmIdMotoSesion();
-  var activoBtn = function(t) { return estado.modo === 'periodo' && estado.tipo === t ? ' active' : ''; };
   var html =
     '<div class="detalle-header">' +
       '<div class="detalle-header-left">' +
@@ -526,19 +522,11 @@ async function _gmPintarDetalle(silencioso) {
         '</div>' +
       '</div>' +
     '</div>' +
-    /* Filtro de período del detalle (como el de una tienda) */
-    '<div style="display:flex;align-items:center;gap:8px;margin:0 0 16px;flex-wrap:wrap">' +
-      '<button class="btn btn-sm' + (estado.modo === 'dias' ? ' active' : '') + '" onclick="diasGestionMoto()">Últimos 7 días</button>' +
-      '<button class="btn btn-sm' + activoBtn('semana') + '" onclick="periodoGestionMoto(\'semana\')">Por semana</button>' +
-      '<button class="btn btn-sm' + activoBtn('semana-pasada') + '" onclick="periodoGestionMoto(\'semana-pasada\')">Semana pasada</button>' +
-      '<button class="btn btn-sm' + activoBtn('mes') + '" onclick="periodoGestionMoto(\'mes\')">Por mes</button>' +
-      '<button class="btn btn-sm' + activoBtn('mes-pasado') + '" onclick="periodoGestionMoto(\'mes-pasado\')">Mes pasado</button>' +
-      '<div class="date-filter-wrap"><i class="ti ti-calendar"></i>' +
-        '<input type="date" id="gm-det-desde" value="' + _gmEsc(estado.modo === 'periodo' ? estado.desde : '') + '" onchange="periodoGestionMoto(\'rango\')" /></div>' +
-      '<span style="font-size:12px;color:var(--color-text-secondary)">hasta</span>' +
-      '<div class="date-filter-wrap"><i class="ti ti-calendar"></i>' +
-        '<input type="date" id="gm-det-hasta" value="' + _gmEsc(estado.modo === 'periodo' ? estado.hasta : '') + '" onchange="periodoGestionMoto(\'rango\')" /></div>' +
-    '</div>';
+    /* Filtro de período del detalle (compartido con la Caja: js/filtro-periodo.js) */
+    filtroPeriodoBarraHTML({
+      id: 'gm-det', modo: estado.modo, tipo: estado.tipo, desde: estado.desde, hasta: estado.hasta,
+      onDias: 'diasGestionMoto', onPeriodo: 'periodoGestionMoto',
+    });
 
   if (estado.modo === 'periodo') {
     html += _gmBloquePeriodoHTML(estado);
@@ -549,12 +537,11 @@ async function _gmPintarDetalle(silencioso) {
       html += '<div style="font-size:12px;color:var(--color-text-secondary);margin-bottom:10px">' +
         '<i class="ti ti-info-circle"></i> El ' + _fechaDisplayM(estado.base) + ' no tuvo órdenes: abajo, sus últimos días con órdenes.</div>';
     }
-    html += '<div class="dias-tabs">';
-    estado.dias.forEach(function(d, i) {
-      html += '<div class="dia-tab' + (i === estado.activo ? ' active' : '') + '" onclick="cambiarDiaGestionMoto(' + i + ')">' +
-        _fechaDisplayM(d.fecha) + (!esMoto && _gmEnviado(estado.id, d.fecha) ?' <i class="ti ti-circle-check" style="color:var(--color-green)"></i>' : '') + '</div>';
-    });
-    html += '</div><div id="gm-dia"></div>';
+    /* Pestañas de días (componente compartido); ✓ = reporte enviado */
+    html += pestanasDiasHTML(estado.dias.map(function(d, i) {
+      return { etiqueta: _fechaDisplayM(d.fecha), activo: i === estado.activo, onclick: 'cambiarDiaGestionMoto(' + i + ')',
+               marca: !esMoto && _gmEnviado(estado.id, d.fecha) };
+    })) + '<div id="gm-dia"></div>';
   }
 
   det.innerHTML = html;
@@ -710,18 +697,7 @@ window.diasGestionMoto = function() {
 
 window.periodoGestionMoto = function(tipo) {
   if (!_gmDet) return;
-  var r;
-  if (tipo === 'rango') {
-    var d = (document.getElementById('gm-det-desde') || {}).value || '';
-    var h = (document.getElementById('gm-det-hasta') || {}).value || '';
-    if (d && !h) h = d;
-    if (h && !d) d = h;
-    if (!d) return;
-    if (d > h) { var x = d; d = h; h = x; }
-    r = { desde: d, hasta: h };
-  } else {
-    r = _gmRangoRapido(tipo);
-  }
+  var r = leerRangoFiltroPeriodo('gm-det', tipo);
   if (!r) return;
   _gmDet = { id: _gmDet.id, modo: 'periodo', desde: r.desde, hasta: r.hasta, tipo: tipo };
   _gmPintarDetalle(false);

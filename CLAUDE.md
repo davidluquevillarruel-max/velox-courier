@@ -10,7 +10,18 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 4 de diciembre de 2026.
+Última actualización: 5 de diciembre de 2026.
+
+- **Filtro de períodos compartido, parte 1 (5/12, commit en local, SIN push; solo frontend).**
+  `js/filtro-periodo.js` (nuevo, `<script>` antes de `caja.js`), `js/gestion-motos.js`,
+  `css/components.css`, `index.html`. Un solo componente para la barra "Últimos 7 días · Por semana ·
+  Semana pasada · Por mes · Mes pasado · desde–hasta" (`filtroPeriodoBarraHTML(op)`, con "Ver todos"
+  opcional), la lectura del rango (`leerRangoFiltroPeriodo(id, tipo)`: un solo día si falta uno,
+  da vuelta si están al revés) y las pestañas de días con su ✓ (`pestanasDiasHTML(items)`). Los
+  rangos siguen saliendo de `_rango…Cli` de `js/clientes.js` (`rangoFiltroPeriodo`), sin copia. El
+  detalle de Gestión / Motorizado ya lo usa (sin cambios a la vista: probado con botones, desde–hasta
+  al revés, período agrupado y pestañas). Faltan la parte 2 (`GET /caja/dias`) y la 3 (Caja →
+  Tiendas / → Motorizados con el filtro).
 
 - **DEPLOY PENDIENTE (subido a `origin/main` el 4/12/2026; en producción sigue `2ce096d`).** Entra:
   almacén con etapas (partes 1 a 5) y rol almacenero (D-036), pago orden por orden y comprobante del

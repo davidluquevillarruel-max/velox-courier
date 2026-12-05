@@ -1882,3 +1882,12 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
   color: var(--color-text-secondary);
 }
 .comprobante-prepago-estado a { color: var(--color-blue); }
+
+/* Filtro de períodos compartido (js/filtro-periodo.js): Gestión / Motorizado y Caja */
+.filtro-periodo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  flex-wrap: wrap;
+}

@@ -10,9 +10,9 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 5 de diciembre de 2026.
+Última actualización: 7 de diciembre de 2026.
 
-- **Filtro de períodos compartido, parte 1 (5/12, commit en local, SIN push; solo frontend).** Las partes 2 y 3, abajo.
+- **Filtro de períodos compartido, parte 1 (5/12, subido el 7/12, falta el deploy; solo frontend; D-038).** Las partes 2 y 3, abajo.
   `js/filtro-periodo.js` (nuevo, `<script>` antes de `caja.js`), `js/gestion-motos.js`,
   `css/components.css`, `index.html`. Un solo componente para la barra "Últimos 7 días · Por semana ·
   Semana pasada · Por mes · Mes pasado · desde–hasta" (`filtroPeriodoBarraHTML(op)`, con "Ver todos"
@@ -20,10 +20,9 @@ Velox Courier — internal management system for a courier/delivery company in L
   da vuelta si están al revés) y las pestañas de días con su ✓ (`pestanasDiasHTML(items)`). Los
   rangos siguen saliendo de `_rango…Cli` de `js/clientes.js` (`rangoFiltroPeriodo`), sin copia. El
   detalle de Gestión / Motorizado ya lo usa (sin cambios a la vista: probado con botones, desde–hasta
-  al revés, período agrupado y pestañas). Faltan la parte 2 (`GET /caja/dias`) y la 3 (Caja →
-  Tiendas / → Motorizados con el filtro).
+  al revés, período agrupado y pestañas).
 - **Filtro de períodos compartido, parte 2: `GET /api/caja/dias?lado=tienda|moto&desde=&hasta=&id=`
-  (5/12, commit en local, SIN push; solo lectura, sin migración). Toca el servidor.**
+  (5/12, subido el 7/12, falta el deploy; solo lectura, sin migración). Toca el servidor.**
   `server/routes/caja.js`. Las pestañas de días de la Caja: los días del rango con órdenes en la
   Caja (las de `ordenesCaja`; en motos, solo con moto), cada uno con `pedidos` y `pendiente` (queda
   alguna orden CON saldo sin pagar, ni sola ni con su día; decisión del usuario: el ✓ es "nada
@@ -32,8 +31,8 @@ Velox Courier — internal management system for a courier/delivery company in L
   `RUTAS_LECTURA_MOTO`). **Probado el 5/12** (3001): suite nueva c28, 64 de 64 (día por día de
   sep–dic, todas y PRUEBA CAJA, tiendas y motos: `pedidos` = la lista de la Caja de ese día y
   `pendiente` = su detalle; últimos 7 = los 7 más nuevos; moto, tienda y visor 403).
-- **Filtro de períodos compartido, parte 3: Caja → Tiendas y → Motorizados (5/12, commit en local, SIN
-  push; frontend; usa la ruta de la parte 2: reiniciar el servidor).** `js/caja.js`,
+- **Filtro de períodos compartido, parte 3: Caja → Tiendas y → Motorizados (5/12, subido el 7/12, falta
+  el deploy; frontend; usa la ruta de la parte 2: reiniciar el servidor). Probado por el usuario el 7/12.** `js/caja.js`,
   `pages/caja.html`, `js/filtro-periodo.js`, `css/components.css`.
   - **El mismo componente** que Gestión, con "Ver todos" (decisión del usuario: la Caja **arranca como
     antes, con todos los registros**; las pestañas aparecen al elegir un período). "Últimos 7 días" =
@@ -66,10 +65,13 @@ Velox Courier — internal management system for a courier/delivery company in L
     c27 56, c27p4 46, c28 64, c8 36, c18 47, c19 50, c10 40, c12 25, c13 38 y CUADRA 815.50. Gestión /
     Motorizado, igual que antes.
 
-- **DEPLOY PENDIENTE (subido a `origin/main` el 4/12/2026; en producción sigue `2ce096d`).** Entra:
-  almacén con etapas (partes 1 a 5) y rol almacenero (D-036), pago orden por orden y comprobante del
-  prepago (partes 1 a 4, D-037). Commits `4b52462`, `d01da23`, `25cce75`, `b69eb2e`, `7109679`,
-  `0819d13`, `0d220d6`, `c34a79c`, `72edca9`, `de7d576` y el de la documentación. **Pasos, en orden:**
+- **DEPLOY PENDIENTE (subido a `origin/main` el 4/12 y el 7/12/2026; en producción sigue `2ce096d`).**
+  Entra: almacén con etapas (partes 1 a 5) y rol almacenero (D-036), pago orden por orden y
+  comprobante del prepago (partes 1 a 4, D-037), y el filtro de períodos de la Caja (D-038, sin
+  migración: `GET /caja/dias`). Commits `4b52462`, `d01da23`, `25cce75`, `b69eb2e`, `7109679`,
+  `0819d13`, `0d220d6`, `c34a79c`, `72edca9`, `de7d576`, `5b30c45` (docs), `49ab847`, `426f178`,
+  `c9a7c00` y el de la documentación del 7/12. **Las mismas dos migraciones de siempre** (el filtro no
+  suma ninguna). **Pasos, en orden:**
   1. Backup de la base (con `sa`).
   2. Copiar al servidor y correr, con `sa` y `sqlcmd -I -f 65001`, **primero**
      `velox_agregar_almacen_etapas.sql` y **después** `velox_agregar_pago_por_orden.sql`. Cada una
@@ -79,8 +81,10 @@ Velox Courier — internal management system for a courier/delivery company in L
      no ve los pagos por orden.
   4. Recargar la app en los celulares (motos, tiendas y almacén).
   5. Revisar: Almacén con sus pestañas; un "Devuelto" queda "Por recibir" y no aparece en Asignación;
-     Caja → Tiendas con la columna NO / SÍ; "Nueva orden" pre pagada pide el comprobante. Crear el
-     usuario almacenero desde Usuarios (rol "Almacenero") si se va a usar.
+     Caja → Tiendas con la columna NO / SÍ; "Nueva orden" pre pagada pide el comprobante; Caja →
+     Tiendas / → Motorizados con el filtro de períodos (elegir "Por semana": aparecen "Todo el
+     período" y los días, con ✓ los que no tienen nada pendiente). Crear el usuario almacenero desde
+     Usuarios (rol "Almacenero") si se va a usar.
   - **Qué ve cada rol (lo nuevo):**
     - **Admin:** todo; paga orden por orden y es el único que deshace un pago (con motivo).
     - **Operador:** igual, pero no deshace pagos.

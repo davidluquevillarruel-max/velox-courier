@@ -1227,6 +1227,33 @@ solo los gestores.
 
 **Queda:** probarlo en el celular real (cámara y galería del comprobante).
 
+## D-038 · Un solo filtro de períodos para Gestión y la Caja, con pestañas por día
+
+**Estado:** subido el 7/12/2026 (`49ab847`, `426f178`, `c9a7c00`), **falta el deploy. Sin migración**;
+toca el servidor (`GET /caja/dias`): `pm2 restart velox`. Probado por el usuario el 7/12.
+
+**Problema.** Caja → Tiendas y → Motorizados tenían cada una su propio filtro de fechas (copias del de
+Clientes, con su propio cálculo de semanas y meses) y no mostraban qué días del período quedaban
+pendientes: para pagar un día había que filtrar ese día a mano, y al cambiar de pestaña se perdía.
+Gestión / Motorizado ya tenía la barra de períodos con pestañas de días, pero escrita adentro de su
+pantalla.
+
+**Decisión.**
+- **Un solo componente** (`js/filtro-periodo.js`): la barra "Últimos 7 días · Por semana · Semana
+  pasada · Por mes · Mes pasado · desde–hasta", la lectura del rango y las pestañas de días. Lo usan
+  Gestión / Motorizado y la Caja; los rangos de semana y mes siguen saliendo de un solo lugar.
+- **En la Caja, Tiendas y Motorizados comparten el período y el día elegidos.** Al entrar, como antes:
+  todos los registros ("Ver todos"). Con un período: "Todo el período" (elegida por defecto) y una
+  pestaña por día con órdenes en la Caja, con ✓ si ese día **no queda nada pendiente** (ninguna orden
+  con saldo sin pagar, sola o con su día), para todas las tiendas / motos o para la única cuyo detalle
+  está abierto. "Últimos 7 días" = los últimos 7 días con órdenes, como en Gestión.
+- **No cambia cómo se calcula ni cómo se paga.** El día o el período elegido se pasa a los mismos
+  filtros que la Caja ya usaba (lista, cuadros, detalle, reporte, "Marcar pagado"): mismos números
+  que antes para el mismo rango. "Marcar pagado" liquida exactamente lo elegido y solo lo pendiente
+  (días liquidados y pagos por orden respetados, como siempre); la confirmación dice a quién, el
+  rango y el monto ("Vas a marcar pagado a ADDIR del 01/12 al 07/12: S/ 16.00").
+- Liquidez sigue con su filtro propio.
+
 ## D-028 · El servidor publica solo el frontend; contraseñas fuera del código
 
 **Estado:** subido el 25/11/2026, en producción desde el 1/12/2026 (deploy hasta `2ce096d`) (`17d9c1b` y el commit que saca los scripts con
@@ -1351,9 +1378,10 @@ downtime). El dominio se traspasa aparte en Namecheap.
       con confirmación (D-034), el libro ALMACÉN con "Sin ingreso", el importador con custodia y
       `sincronizar-custodia.js` (D-035) y "Hora asig." como HH:mm. Migraciones aplicadas, en orden:
       `velox_agregar_sesiones_password.sql` (D-032) y `velox_agregar_almacen.sql` (D-035).
-- [ ] **DEPLOY PENDIENTE — subido a `origin/main` el 4/12/2026** (de `4b52462` a `de7d576` + la
-      documentación): almacén con etapas y rol almacenero (D-036), pago orden por orden y comprobante
-      del prepago (D-037). **Dos migraciones, en este orden y ANTES del `git pull`, con `sa` y
+- [ ] **DEPLOY PENDIENTE — subido a `origin/main` el 4/12 y el 7/12/2026** (de `4b52462` a
+      `c9a7c00` + la documentación): almacén con etapas y rol almacenero (D-036), pago orden por
+      orden y comprobante del prepago (D-037) y el filtro de períodos de la Caja (D-038, sin
+      migración). **Dos migraciones, en este orden y ANTES del `git pull`, con `sa` y
       `sqlcmd -I -f 65001`:** 1) `velox_agregar_almacen_etapas.sql`, 2) `velox_agregar_pago_por_orden.sql`.
       Después `git pull` + **`pm2 restart velox` (obligatorio:** con el servidor viejo, "Devuelto" manda
       la orden a Asignación). Pasos y comprobaciones en `CLAUDE.md` → "DEPLOY PENDIENTE".

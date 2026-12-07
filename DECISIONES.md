@@ -256,8 +256,8 @@ elegir las tiendas que van a usar el sistema y resetearlas. Falta todavía:
 - ~~Sacar el secreto de `server/db.js`~~ **HECHO** (D-028, 25/11/2026): sin valor por defecto; si
   falta `DB_PASSWORD`, el servidor no arranca. ~~Rotar esa contraseña~~ **HECHO**: la de `velox_app`
   se cambió en producción el 25/11 (confirmado por el usuario). Falta la de `sa`.
-- ~~Que el reseteo corte las sesiones abiertas~~ **HECHO** en D-032 (`token_version`, subido el
-  29/11, falta el deploy).
+- ~~Que el reseteo corte las sesiones abiertas~~ **HECHO** en D-032 (`token_version`, en producción
+  desde el 1/12).
 - "Forzar cambio en el primer login" no está hecho (también necesitaría una columna nueva).
 
 ---
@@ -1143,9 +1143,9 @@ migración) y en el celular real.
 
 ## D-036 · Almacén con etapas: el paquete se recibe y su salida se libera; rol "almacenero"
 
-**Estado:** subido el 4/12/2026 (`4b52462`, `d01da23`, `25cce75`, `b69eb2e`, `7109679`, `0819d13`),
-**falta el deploy. Con migración** `velox_agregar_almacen_etapas.sql` (con `sa`, `sqlcmd -I -f 65001`,
-ANTES del `git pull`; no toca datos: todas las órdenes que ya existen quedan sin etapa = libres).
+**Estado:** en producción desde el 5/12/2026 (`4b52462`, `d01da23`, `25cce75`, `b69eb2e`, `7109679`,
+`0819d13`). **Con migración** `velox_agregar_almacen_etapas.sql`, aplicada en producción el 5/12 con
+`sa`, antes del `git pull` (no toca datos: las órdenes que ya existían quedaron sin etapa = libres).
 
 **Problema.** Con el libro de D-035, "Devuelto" mandaba la orden directo a Asignación aunque el paquete
 todavía estuviera con el motorizado: se podía volver a asignar algo que la oficina no tenía. Tampoco
@@ -1181,9 +1181,9 @@ para eso había que darle acceso de operador (con toda la plata a la vista).
 
 ## D-037 · Pago orden por orden en la Caja, y el prepago con comprobante
 
-**Estado:** subido el 4/12/2026 (`0d220d6`, `c34a79c`, `72edca9`, `de7d576`), **falta el deploy. Con
-migración** `velox_agregar_pago_por_orden.sql` (con `sa`, `sqlcmd -I -f 65001`, ANTES del `git pull`:
-sin la tabla `caja_pagos_ordenes`, toda la Caja da 500). No toca datos.
+**Estado:** en producción desde el 5/12/2026 (`0d220d6`, `c34a79c`, `72edca9`, `de7d576`). **Con
+migración** `velox_agregar_pago_por_orden.sql`, aplicada en producción el 5/12 con `sa`, después de la
+de D-036 y antes del `git pull` (sin la tabla `caja_pagos_ordenes`, toda la Caja daría 500). No toca datos.
 
 **Problema.** La Caja solo se saldaba por día ("Marcar pagado"): si a una tienda o a un moto se le
 pagaba una orden suelta (un adelanto, una devolución urgente), no había dónde registrarlo ni con qué
@@ -1229,8 +1229,8 @@ solo los gestores.
 
 ## D-038 · Un solo filtro de períodos para Gestión y la Caja, con pestañas por día
 
-**Estado:** subido el 7/12/2026 (`49ab847`, `426f178`, `c9a7c00`), **falta el deploy. Sin migración**;
-toca el servidor (`GET /caja/dias`): `pm2 restart velox`. Probado por el usuario el 7/12.
+**Estado:** en producción desde el 7/12/2026 (`49ab847`, `426f178`, `c9a7c00`; deploy hasta `fa30881`,
+con `pm2 restart velox`). **Sin migración.** Probado por el usuario el 7/12.
 
 **Problema.** Caja → Tiendas y → Motorizados tenían cada una su propio filtro de fechas (copias del de
 Clientes, con su propio cálculo de semanas y meses) y no mostraban qué días del período quedaban
@@ -1378,13 +1378,14 @@ downtime). El dominio se traspasa aparte en Namecheap.
       con confirmación (D-034), el libro ALMACÉN con "Sin ingreso", el importador con custodia y
       `sincronizar-custodia.js` (D-035) y "Hora asig." como HH:mm. Migraciones aplicadas, en orden:
       `velox_agregar_sesiones_password.sql` (D-032) y `velox_agregar_almacen.sql` (D-035).
-- [ ] **DEPLOY PENDIENTE — subido a `origin/main` el 4/12 y el 7/12/2026** (de `4b52462` a
-      `c9a7c00` + la documentación): almacén con etapas y rol almacenero (D-036), pago orden por
-      orden y comprobante del prepago (D-037) y el filtro de períodos de la Caja (D-038, sin
-      migración). **Dos migraciones, en este orden y ANTES del `git pull`, con `sa` y
-      `sqlcmd -I -f 65001`:** 1) `velox_agregar_almacen_etapas.sql`, 2) `velox_agregar_pago_por_orden.sql`.
-      Después `git pull` + **`pm2 restart velox` (obligatorio:** con el servidor viejo, "Devuelto" manda
-      la orden a Asignación). Pasos y comprobaciones en `CLAUDE.md` → "DEPLOY PENDIENTE".
+- [x] **Deploy del 5/12/2026: HECHO en producción** (confirmado por el usuario): las dos migraciones
+      con `sa`, en orden y antes del `git pull` (`velox_agregar_almacen_etapas.sql` y
+      `velox_agregar_pago_por_orden.sql`), `git pull` hasta `5b30c45` y `pm2 restart velox`. Entró el
+      almacén con etapas y el rol almacenero (D-036) y el pago orden por orden con el comprobante del
+      prepago (D-037).
+- [x] **Deploy del 7/12/2026: HECHO en producción** (confirmado por el usuario): `git pull` hasta
+      `fa30881` y `pm2 restart velox`, online y conectado a SQL Server; sin migración. Entró el filtro
+      de períodos de Gestión y la Caja (D-038). **Sin deploys ni migraciones pendientes.**
 - [ ] **Control de concurrencia (409) roto desde el 14/10** (commit `f47d676`). `SELECT_ORDEN`
       devuelve la versión con `CONVERT(varchar(20), o.row_version, 1)`, que con `rowversion` da los
       bytes crudos y no `0x…`; `bufferDeVersion` la descarta y ningún guardado con `ifVersion` da
@@ -1397,5 +1398,5 @@ downtime). El dominio se traspasa aparte en Namecheap.
       script de creación; y las de tiendas y motos que sigan con la contraseña de fórmula (Tiendas /
       Usuarios → "Resetear contraseñas"). Todas quedaron en el historial de git, que se pudo bajar del sitio
       hasta el deploy de D-028. `JWT_SECRET` y R2 no hace falta.
-- [x] **Cortar las sesiones abiertas al resetear una contraseña:** hecho en D-032 (subido el
-      29/11, falta el deploy con su migración).
+- [x] **Cortar las sesiones abiertas al resetear una contraseña:** hecho en D-032 (en producción
+      desde el 1/12, con su migración).

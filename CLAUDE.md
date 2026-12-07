@@ -12,7 +12,7 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 7 de diciembre de 2026.
 
-- **Filtro de períodos compartido, parte 1 (5/12, subido el 7/12, falta el deploy; solo frontend; D-038).** Las partes 2 y 3, abajo.
+- **Filtro de períodos compartido, parte 1 (5/12, EN PRODUCCIÓN desde el 7/12; solo frontend; D-038).** Las partes 2 y 3, abajo.
   `js/filtro-periodo.js` (nuevo, `<script>` antes de `caja.js`), `js/gestion-motos.js`,
   `css/components.css`, `index.html`. Un solo componente para la barra "Últimos 7 días · Por semana ·
   Semana pasada · Por mes · Mes pasado · desde–hasta" (`filtroPeriodoBarraHTML(op)`, con "Ver todos"
@@ -22,7 +22,7 @@ Velox Courier — internal management system for a courier/delivery company in L
   detalle de Gestión / Motorizado ya lo usa (sin cambios a la vista: probado con botones, desde–hasta
   al revés, período agrupado y pestañas).
 - **Filtro de períodos compartido, parte 2: `GET /api/caja/dias?lado=tienda|moto&desde=&hasta=&id=`
-  (5/12, subido el 7/12, falta el deploy; solo lectura, sin migración). Toca el servidor.**
+  (5/12, EN PRODUCCIÓN desde el 7/12; solo lectura, sin migración). Toca el servidor.**
   `server/routes/caja.js`. Las pestañas de días de la Caja: los días del rango con órdenes en la
   Caja (las de `ordenesCaja`; en motos, solo con moto), cada uno con `pedidos` y `pendiente` (queda
   alguna orden CON saldo sin pagar, ni sola ni con su día; decisión del usuario: el ✓ es "nada
@@ -31,8 +31,7 @@ Velox Courier — internal management system for a courier/delivery company in L
   `RUTAS_LECTURA_MOTO`). **Probado el 5/12** (3001): suite nueva c28, 64 de 64 (día por día de
   sep–dic, todas y PRUEBA CAJA, tiendas y motos: `pedidos` = la lista de la Caja de ese día y
   `pendiente` = su detalle; últimos 7 = los 7 más nuevos; moto, tienda y visor 403).
-- **Filtro de períodos compartido, parte 3: Caja → Tiendas y → Motorizados (5/12, subido el 7/12, falta
-  el deploy; frontend; usa la ruta de la parte 2: reiniciar el servidor). Probado por el usuario el 7/12.** `js/caja.js`,
+- **Filtro de períodos compartido, parte 3: Caja → Tiendas y → Motorizados (5/12, EN PRODUCCIÓN desde el 7/12; frontend; usa la ruta de la parte 2: reiniciar el servidor). Probado por el usuario el 7/12.** `js/caja.js`,
   `pages/caja.html`, `js/filtro-periodo.js`, `css/components.css`.
   - **El mismo componente** que Gestión, con "Ver todos" (decisión del usuario: la Caja **arranca como
     antes, con todos los registros**; las pestañas aparecen al elegir un período). "Últimos 7 días" =
@@ -65,26 +64,15 @@ Velox Courier — internal management system for a courier/delivery company in L
     c27 56, c27p4 46, c28 64, c8 36, c18 47, c19 50, c10 40, c12 25, c13 38 y CUADRA 815.50. Gestión /
     Motorizado, igual que antes.
 
-- **DEPLOY PENDIENTE (subido a `origin/main` el 4/12 y el 7/12/2026; en producción sigue `2ce096d`).**
-  Entra: almacén con etapas (partes 1 a 5) y rol almacenero (D-036), pago orden por orden y
-  comprobante del prepago (partes 1 a 4, D-037), y el filtro de períodos de la Caja (D-038, sin
-  migración: `GET /caja/dias`). Commits `4b52462`, `d01da23`, `25cce75`, `b69eb2e`, `7109679`,
-  `0819d13`, `0d220d6`, `c34a79c`, `72edca9`, `de7d576`, `5b30c45` (docs), `49ab847`, `426f178`,
-  `c9a7c00` y el de la documentación del 7/12. **Las mismas dos migraciones de siempre** (el filtro no
-  suma ninguna). **Pasos, en orden:**
-  1. Backup de la base (con `sa`).
-  2. Copiar al servidor y correr, con `sa` y `sqlcmd -I -f 65001`, **primero**
-     `velox_agregar_almacen_etapas.sql` y **después** `velox_agregar_pago_por_orden.sql`. Cada una
-     tiene que terminar en "OK"; en el resumen, todas las órdenes "(sin etapa)" y 0 pagos por orden.
-  3. `git pull` (hasta el último commit) y **`pm2 restart velox` (obligatorio):** con el servidor
-     viejo corriendo, "Devuelto" manda la orden directo a Asignación (pasó en local el 2/12) y la Caja
-     no ve los pagos por orden.
-  4. Recargar la app en los celulares (motos, tiendas y almacén).
-  5. Revisar: Almacén con sus pestañas; un "Devuelto" queda "Por recibir" y no aparece en Asignación;
-     Caja → Tiendas con la columna NO / SÍ; "Nueva orden" pre pagada pide el comprobante; Caja →
-     Tiendas / → Motorizados con el filtro de períodos (elegir "Por semana": aparecen "Todo el
-     período" y los días, con ✓ los que no tienen nada pendiente). Crear el usuario almacenero desde
-     Usuarios (rol "Almacenero") si se va a usar.
+- **SIN DEPLOYS NI MIGRACIONES PENDIENTES (7/12/2026). Último commit en producción: `fa30881`.**
+  - **Deploy del 5/12/2026: HECHO en producción** (confirmado por el usuario): las dos migraciones
+    aplicadas con `sa`, en orden, antes del `git pull` (`velox_agregar_almacen_etapas.sql` y
+    `velox_agregar_pago_por_orden.sql`), `git pull` hasta `5b30c45` y `pm2 restart velox`. Entró:
+    almacén con etapas (partes 1 a 5) y rol almacenero (D-036), pago orden por orden y comprobante
+    del prepago (partes 1 a 4, D-037).
+  - **Deploy del 7/12/2026: HECHO en producción** (confirmado por el usuario): `git pull` hasta
+    `fa30881` y `pm2 restart velox`; online y conectado a SQL Server. Sin migración. Entró el filtro
+    de períodos compartido en Gestión / Motorizado y Caja → Tiendas / → Motorizados (D-038).
   - **Qué ve cada rol (lo nuevo):**
     - **Admin:** todo; paga orden por orden y es el único que deshace un pago (con motivo).
     - **Operador:** igual, pero no deshace pagos.
@@ -105,7 +93,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     en `ordenes_fotos`). La suite ya borra solo lo suyo. Producción no se tocó.
 
 - **Caja: pago ORDEN POR ORDEN, parte 4: Mi cuenta, Gestión / Motorizado, reportes en imagen y WhatsApp
-  (4/12, subido el 4/12, falta el deploy; sin migración, usa la de la parte 1). Toca el servidor: hay que
+  (4/12, EN PRODUCCIÓN desde el 5/12; sin migración, usa la de la parte 1). Toca el servidor: hay que
   reiniciarlo.** `server/caja-motor.js`, `server/routes/caja.js`, `server/routes/tiendas.js`,
   `server/routes/motorizados.js`, `js/caja.js`, `js/clientes.js`, `js/gestion-motos.js`,
   `js/motorizados.js`, `js/reporte-tienda.js`, `js/reporte-moto.js`, `css/components.css`.
@@ -141,8 +129,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     como moto (Gestión, sin Delivery); las dos imágenes dibujadas en el navegador (no se subió nada) y
     los textos del WhatsApp. Pagos y fotos de prueba borrados.
 
-- **Caja: pago ORDEN POR ORDEN, parte 3: comprobante obligatorio del prepago (4/12, subido el 4/12,
-  falta el deploy; solo frontend).** `js/camara-foto.js`, `js/motorizados.js`, `js/pedidos.js`,
+- **Caja: pago ORDEN POR ORDEN, parte 3: comprobante obligatorio del prepago (4/12, EN PRODUCCIÓN desde el 5/12; solo frontend).** `js/camara-foto.js`, `js/motorizados.js`, `js/pedidos.js`,
   `pages/pedidos.html`, `js/exportar-pedidos.js`, `css/components.css`.
   - **Un recuadro compartido** (`js/camara-foto.js`): `comprobantePrepagoHTML(slotId, previas,
     visible)`, `pintarComprobantePrepago`, `mostrarComprobantePrepago`, `tomarComprobantePrepago`
@@ -168,8 +155,8 @@ Velox Courier — internal management system for a courier/delivery company in L
     pasa a pre pagada → frena sin foto y con foto guarda PAGADO / efectivo y encola. Órdenes de
     prueba borradas.
 
-- **Caja: pago ORDEN POR ORDEN, parte 2: botón NO / SÍ en Caja → Tiendas y → Motorizados (4/12, subido
-  el 4/12, falta el deploy; solo frontend, usa las rutas de la parte 1).** `js/caja.js`, `js/cola-fotos.js`,
+- **Caja: pago ORDEN POR ORDEN, parte 2: botón NO / SÍ en Caja → Tiendas y → Motorizados (4/12, EN PRODUCCIÓN
+  desde el 5/12; solo frontend, usa las rutas de la parte 1).** `js/caja.js`, `js/cola-fotos.js`,
   `js/camara-foto.js`, `css/components.css`.
   - **Detalle de cada tienda / moto** (el ojito): columna de pago por pedido (`_celdaPagoOrdenHTML(p,
     lado, nombre)`): **NO** rojo (botón `.btn-pagar-orden`, solo si suma en la Caja y tiene saldo) o
@@ -195,8 +182,8 @@ Velox Courier — internal management system for a courier/delivery company in L
     70; prepago con "Le debemos" que entra a 375 px. Sin errores en consola. Capturas aprobadas por
     el usuario.
 
-- **Caja: pago ORDEN POR ORDEN + comprobante del prepago, parte 1: migración + servidor (4/12, subido
-  el 4/12, falta el deploy). CON MIGRACIÓN NUEVA `velox_agregar_pago_por_orden.sql` (en esta PC:
+- **Caja: pago ORDEN POR ORDEN + comprobante del prepago, parte 1: migración + servidor (4/12, EN PRODUCCIÓN
+  desde el 5/12). CON MIGRACIÓN NUEVA `velox_agregar_pago_por_orden.sql` (en esta PC:
   `D:\courier-velox\velox_agregar_pago_por_orden.sql`, gitignored; aplicada en local el 4/12, dio OK y
   una segunda corrida no hace nada). En producción, con `sa`, `sqlcmd -I -f 65001` y ANTES del `git
   pull`: sin la tabla, TODA la Caja da 500 (`ordenesCaja` la lee). Toca el servidor.** Las partes 2 a 4
@@ -253,7 +240,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     La plata, igual: 36, 32, 8, 40, 25, 38, 43, 47, 50 y 101, y CUADRA 815.50.
 
 - **Almacén con ETAPAS, parte 5: "Devuelto" mandaba la orden a Asignación + Liberar recién el día de
-  la salida (2/12, subido el 4/12, falta el deploy; toca el servidor).** `server/routes/ordenes.js`,
+  la salida (2/12, EN PRODUCCIÓN desde el 5/12; toca el servidor).** `server/routes/ordenes.js`,
   `js/motorizados.js`, `js/almacen.js`, `css/components.css`.
   - **La causa del bug (visto por el usuario el 2/12 en local):** el servidor del 3000 seguía corriendo
     el código de ANTES de las etapas (arrancado el 1/12 a las 15:56; la parte 1 se escribió después y
@@ -291,7 +278,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     botones apagados: tocarlos no hace nada); Liberar el de hoy → aparece en Asignación y el del 16/12
     no. La plata, igual: 36, 32, 8, 40, 25, 38, 43, 47 y 50, y CUADRA 815.50.
 
-- **Almacén con ETAPAS, parte 4: rol "almacenero" (1/12, subido el 4/12, falta el deploy; usa el rol que
+- **Almacén con ETAPAS, parte 4: rol "almacenero" (1/12, EN PRODUCCIÓN desde el 5/12; usa el rol que
   agrega `velox_agregar_almacen_etapas.sql`; toca el servidor).** `server/middleware/auth.js`,
   `server/middleware/recortar-por-rol.js`, `server/routes/ordenes.js`, `server/routes/almacen.js`,
   `server/routes/auth.js`, `js/navigation.js`, `js/almacen.js`, `js/devolucion-tienda.js`,
@@ -337,8 +324,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     815.50. No se volvió a correr la suite de contraseñas (c16): el cambio en `requireAuth` es una rama
     que solo se activa con el rol almacenero.
 
-- **Almacén con ETAPAS, parte 3: la página Almacén con las listas de tareas (1/12, subido el 4/12,
-  falta el deploy; frontend + `GET /api/almacen` con dos datos más: hay que reiniciar el servidor).**
+- **Almacén con ETAPAS, parte 3: la página Almacén con las listas de tareas (1/12, EN PRODUCCIÓN desde el 5/12; frontend + `GET /api/almacen` con dos datos más: hay que reiniciar el servidor).**
   `pages/almacen.html`, `js/almacen.js`, `js/utils.js`, `css/components.css`, `server/routes/almacen.js`.
   - **Cuadros** (tocarlos lleva a su lista): Por recibir (con "N atrasadas" en rojo), Por liberar ("N
     salen hoy"), En almacén ("incluye N por liberar") y Con motorizados (sin los por recibir; "N sin
@@ -377,8 +363,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     a las 17:38 con quién; Sin ingreso con quién y cuándo; historial completo. Siguen 84 (almacén),
     36, 32, 8, 40, 43, 47, 50, 29 y 44, y CUADRA 815.50. Capturas y textos aprobados por el usuario.
 
-- **Almacén con ETAPAS, parte 2: los dos botones de Pendiente devolución (1/12, subido el 4/12, falta
-  el deploy; solo frontend).** `js/utils.js`, `js/pendiente-devolucion.js`, `js/motorizados.js`,
+- **Almacén con ETAPAS, parte 2: los dos botones de Pendiente devolución (1/12, EN PRODUCCIÓN desde el 5/12; solo frontend).** `js/utils.js`, `js/pendiente-devolucion.js`, `js/motorizados.js`,
   `js/pedidos.js`, `js/filters.js`, `pages/pedidos.html`. Arregla el "Devuelto" que la parte 1 había
   dejado roto en la pantalla.
   - **Ventana compartida** `abrirVentanaConfirmar(op)` en `js/utils.js` (la usan "Sin ingreso" y
@@ -420,7 +405,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     ahora lo revisa (84 de 84).
 
 - **Almacén con ETAPAS (recepción y liberación de salidas), parte 1: migración + servidor (1/12,
-  subido el 4/12, falta el deploy). CON MIGRACIÓN NUEVA `velox_agregar_almacen_etapas.sql` (en esta PC:
+  EN PRODUCCIÓN desde el 5/12). CON MIGRACIÓN NUEVA `velox_agregar_almacen_etapas.sql` (en esta PC:
   `D:\courier-velox\velox_agregar_almacen_etapas.sql`, gitignored; aplicada en local el 1/12, dio OK
   y una segunda corrida no hace nada). En producción, con `sa`, `sqlcmd -I -f 65001` y ANTES del `git
   pull`. Toca el servidor. No desplegar sin las partes 2 y 3 (la 2 ya arregló el botón "Devuelto"
@@ -1039,8 +1024,8 @@ Velox Courier — internal management system for a courier/delivery company in L
     moto guardado sin pisar montos (PRB-18 sigue con delivery 10 y pago 6), Evidencias de moto y
     tienda, el texto de la imagen del moto sin "delivery"; el operador ve todo igual.
 
-- **Cambio 9 — tarifas por rol y búsqueda por id (25 de noviembre de 2026, dos commits, subidos el 25/11, falta el
-  deploy; sin migración). Toca el servidor: hay que reiniciarlo.**
+- **Cambio 9 — tarifas por rol y búsqueda por id (25 de noviembre de 2026, dos commits, subidos el 25/11, en producción
+  desde el 1/12; sin migración). Toca el servidor: hay que reiniciarlo.**
   - **Tarifas (`server/routes/tarifas.js`):** ni la tienda ni el moto tienen que poder calcular el
     margen de Velox (`precio_delivery − pago_motorizado`). `GET /tarifas`: gestores y visor, todo
     (`v_tarifario`); motorizado, solo `id, distrito, activo` (el combo de distrito de su "Actualizar
@@ -2386,18 +2371,11 @@ Roles: `admin`, `operador`, `visor`, `tienda`, `motorizado`. `GESTORES = ['admin
 
 ## Migraciones pendientes de aplicar en producción
 
-**Las dos, en ESTE orden, con `sa`, `sqlcmd -I -f 65001` y ANTES del `git pull`** (ver "DEPLOY
-PENDIENTE" arriba). Ninguna toca datos; una segunda corrida no hace nada.
-
-1. **`velox_agregar_almacen_etapas.sql`** (1/12/2026, D-036; en esta PC:
-   `D:\courier-velox\velox_agregar_almacen_etapas.sql`): columnas `ordenes.almacen_etapa`,
-   `almacen_etapa_desde`, `id_motorizado_devuelve`, tipos nuevos en `almacen_movimientos` y
-   `almacenero` en `usuarios.rol`. Aplicada en local el 1/12 (OK). En el resumen, todas las órdenes
-   tienen que quedar "(sin etapa)".
-2. **`velox_agregar_pago_por_orden.sql`** (4/12/2026, D-037; en esta PC:
-   `D:\courier-velox\velox_agregar_pago_por_orden.sql`): tabla `caja_pagos_ordenes` con sus dos
-   índices. Aplicada en local el 4/12 (OK). Sin la tabla, la Caja da 500. En el resumen, 0 pagos por
-   orden y los días liquidados de siempre.
+**Ninguna (7/12/2026).** Las dos últimas se aplicaron en producción el 5/12/2026, con `sa`, en este
+orden y antes del `git pull` a `5b30c45` (confirmado por el usuario):
+`velox_agregar_almacen_etapas.sql` (D-036: `ordenes.almacen_etapa`, `almacen_etapa_desde`,
+`id_motorizado_devuelve`, tipos nuevos en `almacen_movimientos` y `almacenero` en `usuarios.rol`) y
+`velox_agregar_pago_por_orden.sql` (D-037: tabla `caja_pagos_ordenes` con sus dos índices).
 
 `velox_agregar_almacen.sql` (libro ALMACÉN, D-035) se aplicó en producción el 1/12/2026, antes del
 `git pull` a `2ce096d` (confirmado por el usuario: OK, 1848 movimientos de carga inicial). **No se

@@ -487,7 +487,7 @@ si difiere.
 
 **Límites aceptados.** `/estado`, `/completo` y `/medio-pago` no bloquean por día pagado (lo pagado no
 cambia y queda "Difiere"). Las fechas de pago viejas de motos, en UTC, no se corrigieron. "Marcar
-pagado" de tiendas sigue liquidando días con órdenes en proceso. Clientes / Tiendas seguía con la regla
+pagado" de tiendas seguía liquidando días con órdenes en proceso: cerrado en D-039 (8/12/2026). Clientes / Tiendas seguía con la regla
 vieja; pasó al motor el 25/11/2026 (D-029).
 
 ---
@@ -1254,6 +1254,56 @@ pantalla.
   rango y el monto ("Vas a marcar pagado a ADDIR del 01/12 al 07/12: S/ 16.00").
 - Liquidez sigue con su filtro propio.
 
+## D-039 · Caja → Tiendas: el detalle de cada tienda por días, con contraseña para pagar
+
+**Estado:** subido el 8/12/2026 (`72631b0`, `3d78221`), **falta el deploy. Con migración**
+`velox_agregar_deshacer_pago_dia_tienda.sql` (con `sa`, `sqlcmd -I -f 65001`, ANTES del `git pull`;
+crea una tabla vacía, no toca datos: sin ella solo falla "Deshacer" de un día). Toca el servidor:
+`pm2 restart velox`. Probado por el usuario el 8/12.
+
+**Problema.** El ojito de una tienda en Caja → Tiendas abría una sola tabla con todas sus órdenes del
+período de arriba: no se veía qué debía cada día, cuánto ya se había pagado orden por orden ni qué
+faltaba, y para pagar un día había que filtrarlo a mano arriba (lo que cambiaba también la lista).
+"Marcar pagado" se confirmaba con un `confirm()` y bastaba con estar logueado; los días con órdenes
+en proceso se liquidaban igual (en motos ya no).
+
+**Decisión.**
+- **El filtro de arriba de la Caja queda para la lista de tiendas** (y Motorizados, sin cambios). El
+  detalle de cada tienda tiene **su propio filtro** (el componente de D-038), por defecto "Últimos 7
+  días", y muestra **una fila por día**: pedidos, delivery, cobrado, **pendiente del día** (solo lo
+  que falta; lo ya pagado orden por orden va aparte, "S/ 10 ya pagado por orden") y el pago del día
+  **NO / SÍ** (con fecha, quién y la miniatura del comprobante). El ojito del día despliega sus
+  órdenes con su NO / SÍ de D-037. "Ver todos": de a 15 días por página.
+- **Tres formas de pagar y un solo camino**: el SÍ de un día, el AMARILLO (los días pendientes del
+  período del detalle) y el AZUL (toda la deuda de la tienda, cualquier fecha); también el "Marcar
+  pagado" de la lista. Todos: el monto sale del motor (`GET /caja/tiendas/:id/por-dia`, la misma
+  cuenta que usa el pago, `pagableTienda`) → foto del comprobante obligatoria (la cola de siempre) →
+  ventana con el rango y el monto → **la contraseña de quien paga**, que revisa el servidor → `POST
+  /caja/tiendas/pagar`. **Nada se paga dos veces:** se liquida solo lo pendiente (las órdenes pagadas
+  solas quedan como están) y, si el monto cambió mientras se confirmaba, el pago se frena (409) y se
+  muestra el nuevo.
+- **La contraseña usa el mismo freno que el login** (`server/freno-login.js`, el de D-032 movido sin
+  cambios): 5 fallos seguidos del correo → 10 minutos sin poder pagar ni entrar. Un error de
+  contraseña es 400, no 401 (el 401 manda al login).
+- **Los días con órdenes en proceso no se liquidan, también en tiendas** (como motos, D-012): con moto
+  asignado; una orden sin asignar no cuenta porque todavía no tiene día. La ventana y los botones
+  dicen qué días quedan afuera. Cierra el límite que quedaba en D-012.
+- **Deshacer el SÍ de un día:** solo admin, con motivo. No se borra nada: lo que tenía el día se copia
+  a `caja_pagos_tiendas_anulaciones` (quién, cuándo, por qué, su liquidación) y la fila del día vuelve
+  a pendiente, así volver a pagarlo es el camino de siempre (sin chocar con el índice único por
+  tienda y día). Las órdenes pagadas solas siguen pagadas; Caja real deja de contar el día. Lo ya
+  pagado en producción no cambia.
+- **En el celular** el detalle queda al ancho de la pantalla y cada día es una tarjeta (día + NO/SÍ
+  arriba, montos al medio, el pendiente abajo); en PC, tabla.
+
+**Alternativas descartadas.** Un filtro único para la lista y el detalle: con dos filtros que se pisan
+no se sabe qué se va a pagar. Pedir la contraseña solo al azul: los tres mueven la misma plata. Borrar
+la fila del día al deshacer: se perdería la historia.
+
+**Límites aceptados.** La contraseña confirma a la persona, no reemplaza el permiso (sigue siendo admin
+u operador). Motorizados queda como estaba (decisión del usuario, 8/12: se hace después). El detalle de
+la tienda ya no lista "Pagos registrados": cada día SÍ trae su comprobante.
+
 ## D-028 · El servidor publica solo el frontend; contraseñas fuera del código
 
 **Estado:** subido el 25/11/2026, en producción desde el 1/12/2026 (deploy hasta `2ce096d`) (`17d9c1b` y el commit que saca los scripts con
@@ -1385,7 +1435,11 @@ downtime). El dominio se traspasa aparte en Namecheap.
       prepago (D-037).
 - [x] **Deploy del 7/12/2026: HECHO en producción** (confirmado por el usuario): `git pull` hasta
       `fa30881` y `pm2 restart velox`, online y conectado a SQL Server; sin migración. Entró el filtro
-      de períodos de Gestión y la Caja (D-038). **Sin deploys ni migraciones pendientes.**
+      de períodos de Gestión y la Caja (D-038).
+- [ ] **DEPLOY PENDIENTE — subido a `origin/main` el 8/12/2026** (`72631b0`, `3d78221`): el detalle de
+      tiendas por días con contraseña para pagar (D-039). **Con migración:** con `sa`,
+      `sqlcmd -I -f 65001` y ANTES del `git pull`, `velox_agregar_deshacer_pago_dia_tienda.sql` (en la PC
+      de desarrollo: `D:\courier-velox\velox_agregar_deshacer_pago_dia_tienda.sql`). Después `git pull` y `pm2 restart velox`.
 - [ ] **Control de concurrencia (409) roto desde el 14/10** (commit `f47d676`). `SELECT_ORDEN`
       devuelve la versión con `CONVERT(varchar(20), o.row_version, 1)`, que con `rowversion` da los
       bytes crudos y no `0x…`; `bufferDeVersion` la descarta y ningún guardado con `ifVersion` da

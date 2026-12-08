@@ -12,7 +12,17 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 8 de diciembre de 2026.
 
-- **Caja → Tiendas: el detalle de cada tienda POR DÍAS, parte 2: pantalla (8/12, en local, sin push; usa
+- **DEPLOY PENDIENTE (subido a `origin/main` el 8/12/2026; D-039).** Entra el detalle de tiendas por días
+  (las dos partes de abajo). **Con migración:** con `sa`, `sqlcmd -I -f 65001` y ANTES del `git pull`,
+  `velox_agregar_deshacer_pago_dia_tienda.sql` (en esta PC: `D:\courier-velox\velox_agregar_deshacer_pago_dia_tienda.sql`).
+  Después `git pull` y `pm2 restart velox`. Último commit en producción: `fa30881`.
+  - **Qué cambia para cada rol:** admin y operador ven el detalle por días, pagan un día / el período /
+    toda la deuda con foto y **su contraseña** (5 fallos = 10 minutos bloqueado, también para entrar);
+    solo el admin deshace el pago de un día. Los días con órdenes en proceso ya no se pagan. Tienda,
+    moto, visor y almacenero: sin cambios.
+
+- **Caja → Tiendas: el detalle de cada tienda POR DÍAS, parte 2: pantalla (8/12, subido el 8/12, falta el
+  deploy; usa
   las rutas y la migración de la parte 1, abajo).** `js/caja.js`, `pages/caja.html` (estilos en su
   `<style>`, como el resto de la Caja).
   - **El filtro de arriba de la Caja queda SOLO para la lista de tiendas** (y sus KPIs, Pendientes /
@@ -63,8 +73,8 @@ Velox Courier — internal management system for a courier/delivery company in L
     liquidación sin rango, PRB-01 con 1 solo pago, el deshecho con su motivo); "Marcar pagado" de la
     lista → "Lo pendiente tiene órdenes en proceso (05/10…)". En PC, tabla; Motorizados igual que antes.
 
-- **Caja → Tiendas: el detalle de cada tienda POR DÍAS, parte 1: migración + servidor (8/12, en local, sin
-  push). CON MIGRACIÓN NUEVA `velox_agregar_deshacer_pago_dia_tienda.sql` (en esta PC:
+- **Caja → Tiendas: el detalle de cada tienda POR DÍAS, parte 1: migración + servidor (8/12, subido el
+  8/12, falta el deploy). CON MIGRACIÓN NUEVA `velox_agregar_deshacer_pago_dia_tienda.sql` (en esta PC:
   `D:\courier-velox\velox_agregar_deshacer_pago_dia_tienda.sql`, gitignored; aplicada en local el 8/12,
   dio OK y una segunda corrida no hace nada). En producción, con `sa`, `sqlcmd -I -f 65001` y ANTES del
   `git pull`: sin la tabla, solo falla "Deshacer" de un día (el resto anda). Toca el servidor.**
@@ -169,7 +179,8 @@ Velox Courier — internal management system for a courier/delivery company in L
     c27 56, c27p4 46, c28 64, c8 36, c18 47, c19 50, c10 40, c12 25, c13 38 y CUADRA 815.50. Gestión /
     Motorizado, igual que antes.
 
-- **SIN DEPLOYS NI MIGRACIONES PENDIENTES (7/12/2026). Último commit en producción: `fa30881`.**
+- **Deploys del 5/12 y del 7/12: HECHOS. Último commit en producción: `fa30881`** (el de D-039, arriba,
+  todavía no).
   - **Deploy del 5/12/2026: HECHO en producción** (confirmado por el usuario): las dos migraciones
     aplicadas con `sa`, en orden, antes del `git pull` (`velox_agregar_almacen_etapas.sql` y
     `velox_agregar_pago_por_orden.sql`), `git pull` hasta `5b30c45` y `pm2 restart velox`. Entró:
@@ -2474,7 +2485,7 @@ Roles: `admin`, `operador`, `visor`, `tienda`, `motorizado`. `GESTORES = ['admin
 
 ## Migraciones pendientes de aplicar en producción
 
-**`velox_agregar_deshacer_pago_dia_tienda.sql` (8/12/2026, D-039 cuando se escriba):** tabla
+**`velox_agregar_deshacer_pago_dia_tienda.sql` (8/12/2026, D-039):** tabla
 `caja_pagos_tiendas_anulaciones`. En esta PC: `D:\courier-velox\velox_agregar_deshacer_pago_dia_tienda.sql`.
 Con `sa`, `sqlcmd -I -f 65001` y ANTES del `git pull`. No toca datos.
 

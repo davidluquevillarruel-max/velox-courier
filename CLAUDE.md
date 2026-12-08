@@ -10,7 +10,61 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 7 de diciembre de 2026.
+Última actualización: 8 de diciembre de 2026.
+
+- **Caja → Tiendas: el detalle de cada tienda POR DÍAS, parte 1: migración + servidor (8/12, en local, sin
+  push). CON MIGRACIÓN NUEVA `velox_agregar_deshacer_pago_dia_tienda.sql` (en esta PC:
+  `D:\courier-velox\velox_agregar_deshacer_pago_dia_tienda.sql`, gitignored; aplicada en local el 8/12,
+  dio OK y una segunda corrida no hace nada). En producción, con `sa`, `sqlcmd -I -f 65001` y ANTES del
+  `git pull`: sin la tabla, solo falla "Deshacer" de un día (el resto anda). Toca el servidor.**
+  `server/freno-login.js` (nuevo), `server/routes/auth.js`, `server/routes/caja.js`. La parte 2 (pantalla),
+  arriba cuando esté.
+  - **Migración** (no toca datos): tabla `caja_pagos_tiendas_anulaciones` = un día de tienda deshecho:
+    `id_tienda`, `fecha_ciclo`, copia de cómo estaba (`id_liquidacion` FK, `monto_cobrar`,
+    `monto_devolver`, `fecha_pago`), `anulado_en` (Lima), `id_usuario_anula` (FK SET NULL),
+    `anulado_por` y `motivo` (obligatorio). Índices por (tienda, día) y por liquidación.
+  - **Freno compartido** (`server/freno-login.js`): el freno de intentos de `routes/auth.js` se movió SIN
+    cambios (5 fallos seguidos por correo, 20 por IP en 10 min, espera de 10 min, en memoria) y suma
+    `limpiarFallos` y `revisarPasswordConfirmacion(pool, sql, req, password)`: la contraseña del usuario
+    de la sesión para confirmar un pago (frenado → 429; mal → suma al correo y a la IP, 400
+    `passwordIncorrecta`, no 401; bien → borra la racha del correo). Login, "Cambiar contraseña" y la
+    Caja comparten el mismo contador.
+  - **`GET /api/caja/tiendas/:id/por-dia?desde=&hasta=`** (o `?todos=1`; sin `desde`, los últimos 7 días
+    con órdenes hasta `hasta`/hoy; al revés se da vuelta). Admin y operador. Un renglón por día (también
+    un día pagado que hoy ya no tiene órdenes): `pedidos`, `delivery`, `retenido`, `saldo` (en vivo),
+    `pagado_por_orden` + `ordenes_pagadas` (lo guardado de las pagadas solas), `pendiente` +
+    `ordenes_pendientes` (el saldo de las que faltan), `en_proceso`, `estado` (`pendiente` / `pagado` /
+    `por_orden` = todas pagadas solas / `sin_saldo`) y `liquidado` (`fecha_pago`, `usuario`, `fotos` de
+    su liquidación, `fotos_pendientes`, `saldo_pagado`, `difiere`). Además `pagable` (lo que paga el
+    botón amarillo: el rango) y `deuda` (el azul: toda la tienda, cualquier fecha), cada uno `{monto,
+    dias, desde, hasta, dias_en_proceso:[{fecha, ordenes}]}`, de `pagableTienda` (la MISMA cuenta que
+    usa `/tiendas/pagar`).
+  - **`POST /caja/tiendas/pagar`** ahora: **`password` obligatoria** (la de quien paga; los fallos cuentan
+    para el freno del login); **no liquida días con órdenes en proceso** (con moto, igual que motos:
+    `diasEnProcesoTienda`; una sin asignar no cuenta porque todavía no tiene día): los salta y los
+    devuelve en `dias_en_proceso`; si no queda ninguno, 400. **Se cerró el pendiente "Marcar pagado de
+    tiendas sigue liquidando días con órdenes en proceso".** `monto` opcional = el que vio quien
+    confirma: si ya no coincide → 409 `montoCambio` con el nuevo (no se paga otra cosa sin avisar). Sin
+    rango = toda la deuda (la liquidación va con `desde` / `hasta` NULL). Lo demás igual (solo lo
+    pendiente, foto 1 a 5 por la cola, 409 por carrera).
+  - **`POST /caja/tiendas/dias/deshacer {id_tienda, fecha, motivo}`** (solo admin, motivo 3 a 300): copia
+    el día a `caja_pagos_tiendas_anulaciones` y deja su fila en `pagado = 0`, sin fecha ni liquidación
+    (volver a pagarlo es el camino de siempre, sin chocar con `uq_caja_tienda_fecha`). Las órdenes
+    pagadas solas siguen pagadas; la liquidación y sus fotos no se borran (en "Pagos registrados",
+    `dias_deshechos`); Caja real deja de contar el día. 409 si no está pagado.
+  - **Ojo con los datos de prueba:** el 01/10 de PRUEBA CAJA tiene PRB-13 en proceso (moto 1) y el 05/10
+    PRB-18: con la regla nueva esos días no se liquidan. Las suites c27 y c27p4 desasignan PRB-13
+    durante la prueba (y se lo devuelven).
+  - **Probado el 8/12** (3001; usuarios de prueba): suite nueva c29, 60 de 60 (por-dia = el detalle día por
+    día en pedidos, delivery, cobrado y pendiente; últimos 7 / todos / al revés; 403 de tienda, moto y
+    visor; sin contraseña y mal → 400; día en proceso → 400 que lo dice; pagar una orden sola → "ya
+    pagado por orden" y pendiente baja lo mismo; monto viejo → 409; SÍ del día paga solo lo pendiente y
+    no paga dos veces la orden; Caja real; toda la deuda con un día en proceso → 400, sin él → la tienda
+    sin deuda; deshacer: operador 403, sin motivo 400, historial, vuelve a pendiente, Caja real, "1 día
+    deshecho", 409 la segunda vez y volver a pagar; 5 contraseñas mal → 429 al pagar y al entrar). Siguen
+    c27 56, c27p4 46, c28 64, c8 36, c8b 32, c9 8, c10 40, c12 25, c13 38, c14 43, c18 47, c19 50,
+    c21 101, c25 22, **c16 118 + script 13**, y CUADRA 815.50.
+
 
 - **Filtro de períodos compartido, parte 1 (5/12, EN PRODUCCIÓN desde el 7/12; solo frontend; D-038).** Las partes 2 y 3, abajo.
   `js/filtro-periodo.js` (nuevo, `<script>` antes de `caja.js`), `js/gestion-motos.js`,
@@ -2285,8 +2339,6 @@ Velox Courier — internal management system for a courier/delivery company in L
   (25/11, D-029).
 - **Vistas de la tienda y del moto para ver su propia caja:** próximo paso; el motor ya sirve,
   falta construirlas con el alcance por sesión (`filtroPorRol`).
-- **"Marcar pagado" de tiendas sigue liquidando días con órdenes en proceso** (después no se pueden
-  cerrar, `/resolver` lo rechaza). En motos ya se excluyen; decidir si se hace igual.
 - `/estado`, `/completo` y `/medio-pago` siguen sin bloquear por día pagado: lo pagado no cambia y
   queda "Difiere de lo pagado".
 - Borrar las 3 fotos de prueba del bucket (`productos/orden-0/`) y, si quedó, la carpeta
@@ -2371,7 +2423,11 @@ Roles: `admin`, `operador`, `visor`, `tienda`, `motorizado`. `GESTORES = ['admin
 
 ## Migraciones pendientes de aplicar en producción
 
-**Ninguna (7/12/2026).** Las dos últimas se aplicaron en producción el 5/12/2026, con `sa`, en este
+**`velox_agregar_deshacer_pago_dia_tienda.sql` (8/12/2026, D-039 cuando se escriba):** tabla
+`caja_pagos_tiendas_anulaciones`. En esta PC: `D:\courier-velox\velox_agregar_deshacer_pago_dia_tienda.sql`.
+Con `sa`, `sqlcmd -I -f 65001` y ANTES del `git pull`. No toca datos.
+
+**Antes de esta: ninguna (7/12/2026).** Las dos últimas se aplicaron en producción el 5/12/2026, con `sa`, en este
 orden y antes del `git pull` a `5b30c45` (confirmado por el usuario):
 `velox_agregar_almacen_etapas.sql` (D-036: `ordenes.almacen_etapa`, `almacen_etapa_desde`,
 `id_motorizado_devuelve`, tipos nuevos en `almacen_movimientos` y `almacenero` en `usuarios.rol`) y

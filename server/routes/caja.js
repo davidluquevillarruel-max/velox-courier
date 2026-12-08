@@ -26,6 +26,8 @@ const {
   SQL_PAGO_ORDEN_VIGENTE, SQL_COLS_PAGO_ORDEN, pagoOrdenParaPantalla,
 } = require('../caja-motor');
 const { ahoraLima } = require('../avisos');
+/* La contraseña que confirma un pago de tienda: el mismo freno del login */
+const { revisarPasswordConfirmacion } = require('../freno-login');
 
 /* Caja maneja dinero: admin y operador. El motorizado entra SOLO a
    estas rutas de lectura y SOLO con su propio id (el del token); todo
@@ -362,6 +364,202 @@ router.get('/tiendas/:id/detalle', async (req, res) => {
   } catch (err) {
     console.error('GET /caja/tiendas/:id/detalle:', err.message);
     res.status(500).json({ error: 'Error al obtener el detalle de la tienda' });
+  }
+});
+
+/* ════════════════════════════════════════════════════════════
+   DETALLE DE UNA TIENDA POR DÍAS (Caja → Tiendas, el ojito)
+   Una fila por día: lo que debe el día, lo que ya se pagó orden por
+   orden y lo PENDIENTE (solo lo que falta). Todo con el motor
+   (ordenesCaja / calcularOrdenCaja): el navegador no calcula plata.
+   ════════════════════════════════════════════════════════════ */
+
+/* Días de una tienda con órdenes EN PROCESO (en reparto, con moto: la
+   misma regla que diasAbiertosMoto). Esos días no se liquidan: cuando
+   la orden se cierre, su plata cambiaría un día ya pagado. Una orden
+   sin asignar no cuenta: todavía no tiene día (al asignarla, su
+   fecha_reparto se mueve). Devuelve Map fecha → cuántas. */
+async function diasEnProcesoTienda(pool, { desde, hasta, idTienda }) {
+  const request = pool.request().input('id_tienda', sql.Int, idTienda);
+  const fFecha = filtroFecha(request, desde, hasta);
+  const r = await request.query(`
+    SELECT CONVERT(varchar, o.fecha_reparto, 23) AS fecha, COUNT(*) AS n
+    FROM ordenes o
+    WHERE o.estado = 'en-proceso' AND o.id_motorizado IS NOT NULL
+      AND o.id_tienda = @id_tienda ${fFecha}
+    GROUP BY o.fecha_reparto
+  `);
+  return new Map(r.recordset.map(d => [d.fecha, d.n]));
+}
+
+/* Lo pagable de las órdenes pendientes de una tienda: agrupa por día,
+   separa los días con órdenes en proceso (no se liquidan) y suma lo
+   que se cobra / devuelve. Lo usan el detalle por días (para mostrar
+   el monto de los botones) y POST /tiendas/pagar (para pagarlo): así
+   el monto de la ventana y el que se guarda salen de la MISMA cuenta.
+   pendientes = órdenes de ordenesCaja ya filtradas como pendientes. */
+function pagableTienda(pendientes, enProceso) {
+  const porDia = new Map();
+  const excluidos = new Map();     /* fecha → órdenes en proceso */
+  let cobrar = 0, devolver = 0;
+  const ids = [];
+  for (const o of pendientes) {
+    if (enProceso.has(o.fecha)) { excluidos.set(o.fecha, enProceso.get(o.fecha)); continue; }
+    const d = porDia.get(o.fecha) || { cobrar: 0, devolver: 0 };
+    if (o.calc.saldo_tienda > 0) { d.cobrar += o.calc.saldo_tienda; cobrar += o.calc.saldo_tienda; }
+    else { d.devolver -= o.calc.saldo_tienda; devolver -= o.calc.saldo_tienda; }
+    porDia.set(o.fecha, d);
+    ids.push(o.id);
+  }
+  return { porDia, excluidos, cobrar, devolver, neto: cobrar - devolver, ids };
+}
+
+/* Para la pantalla: monto (soles), días y los días que quedan afuera */
+function resumenPagable(pg) {
+  return {
+    monto: aSoles(pg.neto), dias: pg.porDia.size,
+    desde: pg.porDia.size ? [...pg.porDia.keys()].sort()[0] : null,
+    hasta: pg.porDia.size ? [...pg.porDia.keys()].sort().slice(-1)[0] : null,
+    dias_en_proceso: [...pg.excluidos.entries()].sort().map(([fecha, ordenes]) => ({ fecha, ordenes })),
+  };
+}
+
+/* Los días pagados de la tienda en el rango, con su liquidación (quién
+   y las fotos del comprobante). Map fecha → datos. */
+async function liquidadosPorDiaTienda(pool, idTienda, desde, hasta) {
+  const request = pool.request().input('id_tienda', sql.Int, idTienda);
+  const fFecha = filtroFecha(request, desde, hasta, 'cp.fecha_ciclo');
+  const r = await request.query(`
+    SELECT CONVERT(varchar, cp.fecha_ciclo, 23) AS fecha,
+           CONVERT(varchar, cp.fecha_pago, 23) AS fecha_pago,
+           cp.monto_cobrar, cp.monto_devolver, cp.id_liquidacion,
+           l.fotos_declaradas, u.nombre AS usuario
+    FROM caja_pagos_tiendas cp
+    LEFT JOIN caja_liquidaciones_tiendas l ON l.id = cp.id_liquidacion
+    LEFT JOIN usuarios u ON u.id = l.id_usuario
+    WHERE cp.id_tienda = @id_tienda AND cp.pagado = 1 ${fFecha}
+  `);
+  const ids = [...new Set(r.recordset.filter(d => d.id_liquidacion).map(d => parseInt(d.id_liquidacion, 10)))];
+  let fotos = [];
+  if (ids.length) {
+    fotos = (await pool.request().query(`
+      SELECT id_liquidacion, url FROM caja_liquidaciones_tiendas_fotos
+      WHERE id_liquidacion IN (${ids.join(',')}) AND url <> '' ORDER BY id
+    `)).recordset;
+  }
+  const m = new Map();
+  for (const d of r.recordset) {
+    const suyas = d.id_liquidacion ? fotos.filter(f => String(f.id_liquidacion) === String(d.id_liquidacion)).map(f => f.url) : [];
+    m.set(d.fecha, {
+      fecha_pago: d.fecha_pago, usuario: d.usuario || null,
+      id_liquidacion: d.id_liquidacion ? String(d.id_liquidacion) : null,
+      saldo: aCentimos(d.monto_cobrar) - aCentimos(d.monto_devolver),
+      fotos: suyas,
+      fotos_pendientes: Math.max(0, (d.fotos_declaradas || 0) - suyas.length),
+    });
+  }
+  return m;
+}
+
+/* Sin desde: el primer día de los últimos 7 con órdenes en la Caja
+   hasta "hasta" (como GET /caja/dias). '' si la tienda no tiene. */
+async function desdeUltimos7Tienda(pool, idTienda, hasta) {
+  const q = await pool.request().input('hasta', sql.Date, hasta).input('id', sql.Int, idTienda).query(`
+    SELECT CONVERT(varchar, MIN(dia), 23) AS desde FROM (
+      SELECT DISTINCT TOP 7 o.fecha_reparto AS dia FROM ordenes o
+      WHERE o.estado IN (${ESTADOS_COBRABLES.map(e => `'${e}'`).join(',')})
+        AND o.fecha_reparto <= @hasta AND o.id_tienda = @id
+      ORDER BY o.fecha_reparto DESC) x`);
+  return (q.recordset[0] && q.recordset[0].desde) || '';
+}
+
+/* GET /api/caja/tiendas/:id/por-dia?desde=&hasta=   (o ?todos=1)
+   Sin desde: los últimos 7 días con órdenes (hasta "hasta", hoy si no
+   viene). todos=1: todas las fechas (la pantalla pagina de a 15).
+   Cada día: pedidos, delivery, cobrado (retenido), saldo del día (en
+   vivo), pagado_por_orden (lo guardado de las que se pagaron solas),
+   pendiente (el saldo de las que faltan), en_proceso, estado
+   (pendiente / pagado / por_orden) y, si se liquidó, liquidado
+   { fecha_pago, usuario, fotos, saldo_pagado, difiere }.
+   pagable = lo que pagaría el botón amarillo (los días del rango) y
+   deuda = el azul (toda la deuda de la tienda, cualquier fecha); los
+   dos sin los días con órdenes en proceso. Solo lee. */
+router.get('/tiendas/:id/por-dia', async (req, res) => {
+  try {
+    const idTienda = parseInt(req.params.id, 10);
+    if (!idTienda) return res.status(400).json({ error: 'Tienda no válida' });
+    const pool = await getPool();
+    const todos = req.query.todos === '1';
+    let desde = '', hasta = '';
+    if (!todos) {
+      hasta = FECHA_RE.test(req.query.hasta || '') ? req.query.hasta : '';
+      desde = FECHA_RE.test(req.query.desde || '') ? req.query.desde : '';
+      if (!desde) {
+        hasta = hasta || hoyEnLima();
+        desde = await desdeUltimos7Tienda(pool, idTienda, hasta);
+      } else if (!hasta) hasta = desde;
+      if (desde && hasta && desde > hasta) { const x = desde; desde = hasta; hasta = x; }
+    }
+
+    /* Toda la tienda (para la deuda); el rango sale de acá mismo */
+    const [todas, enProcesoTodo] = await Promise.all([
+      ordenesCaja(pool, { idTienda }),
+      diasEnProcesoTienda(pool, { idTienda }),
+    ]);
+    const enRango = f => todos || (desde && f >= desde && f <= hasta);
+    const ordenes = todas.filter(o => enRango(o.fecha));
+    const liquidados = (todos || desde)
+      ? await liquidadosPorDiaTienda(pool, idTienda, todos ? '' : desde, todos ? '' : hasta)
+      : new Map();
+
+    const porDia = new Map();
+    const diaDe = (fecha) => {
+      if (!porDia.has(fecha)) {
+        porDia.set(fecha, { fecha, pedidos: 0, delivery: 0, retenido: 0, saldo: 0,
+          pagado_por_orden: 0, ordenes_pagadas: 0, pendiente: 0, ordenes_pendientes: 0, vivo_dia: 0 });
+      }
+      return porDia.get(fecha);
+    };
+    for (const o of ordenes) {
+      const d = diaDe(o.fecha);
+      d.pedidos++;
+      d.delivery += o.calc.delivery;
+      d.retenido += o.calc.retenido;
+      d.saldo    += o.calc.saldo_tienda;
+      if (o.pago_orden) { d.pagado_por_orden += o.pago_orden.saldo; d.ordenes_pagadas++; }
+      else if (o.dia_pagado) d.vivo_dia += o.calc.saldo_tienda;
+      else { d.pendiente += o.calc.saldo_tienda; d.ordenes_pendientes++; }
+    }
+    for (const fecha of liquidados.keys()) diaDe(fecha);   /* un día pagado que hoy ya no tiene órdenes */
+
+    const dias = [...porDia.values()].sort((a, b) => (a.fecha < b.fecha ? 1 : -1)).map(d => {
+      const liq = liquidados.get(d.fecha) || null;
+      const estado = liq ? 'pagado' : d.ordenes_pendientes ? 'pendiente' : d.ordenes_pagadas ? 'por_orden' : 'sin_saldo';
+      return {
+        fecha: d.fecha, pedidos: d.pedidos,
+        delivery: aSoles(d.delivery), retenido: aSoles(d.retenido), saldo: aSoles(d.saldo),
+        pagado_por_orden: aSoles(d.pagado_por_orden), ordenes_pagadas: d.ordenes_pagadas,
+        pendiente: aSoles(d.pendiente), ordenes_pendientes: d.ordenes_pendientes,
+        en_proceso: enProcesoTodo.get(d.fecha) || 0,
+        estado,
+        liquidado: liq ? {
+          fecha_pago: liq.fecha_pago, usuario: liq.usuario, fotos: liq.fotos,
+          fotos_pendientes: liq.fotos_pendientes, saldo_pagado: aSoles(liq.saldo),
+          difiere: d.vivo_dia !== liq.saldo,
+        } : null,
+      };
+    });
+
+    const pendientes = filtrarPorPago(todas, 'pendientes');
+    res.json({
+      desde, hasta, todos,
+      dias,
+      pagable: resumenPagable(pagableTienda(pendientes.filter(o => enRango(o.fecha)), enProcesoTodo)),
+      deuda: resumenPagable(pagableTienda(pendientes, enProcesoTodo)),
+    });
+  } catch (err) {
+    console.error('GET /caja/tiendas/:id/por-dia:', err.message);
+    res.status(500).json({ error: 'Error al armar los días de la tienda' });
   }
 });
 
@@ -794,11 +992,13 @@ async function liquidacionesDeTienda(pool, idTienda, desde, hasta) {
     SELECT l.id, CONVERT(varchar, l.fecha_pago, 23) AS fecha_pago, l.dias,
            l.monto_cobrar, l.monto_devolver, l.fotos_declaradas, u.nombre AS usuario,
            (SELECT CONVERT(varchar, MIN(x.fecha_ciclo), 23) FROM caja_pagos_tiendas x WHERE x.id_liquidacion = l.id) AS primer_dia,
-           (SELECT CONVERT(varchar, MAX(x.fecha_ciclo), 23) FROM caja_pagos_tiendas x WHERE x.id_liquidacion = l.id) AS ultimo_dia
+           (SELECT CONVERT(varchar, MAX(x.fecha_ciclo), 23) FROM caja_pagos_tiendas x WHERE x.id_liquidacion = l.id) AS ultimo_dia,
+           (SELECT COUNT(*) FROM caja_pagos_tiendas_anulaciones a WHERE a.id_liquidacion = l.id) AS dias_deshechos
     FROM caja_liquidaciones_tiendas l
     LEFT JOIN usuarios u ON u.id = l.id_usuario
     WHERE l.id_tienda = @id_tienda
-      AND EXISTS (SELECT 1 FROM caja_pagos_tiendas cp WHERE cp.id_liquidacion = l.id ${filtro})
+      AND (EXISTS (SELECT 1 FROM caja_pagos_tiendas cp WHERE cp.id_liquidacion = l.id ${filtro})
+        OR EXISTS (SELECT 1 FROM caja_pagos_tiendas_anulaciones cp WHERE cp.id_liquidacion = l.id ${filtro}))
     ORDER BY l.id DESC
   `);
   const liqs = r.recordset;
@@ -813,7 +1013,7 @@ async function liquidacionesDeTienda(pool, idTienda, desde, hasta) {
     const cobrar = Number(l.monto_cobrar), devolver = Number(l.monto_devolver);
     return {
       id: l.id, fecha_pago: l.fecha_pago, dias: l.dias, usuario: l.usuario,
-      primer_dia: l.primer_dia, ultimo_dia: l.ultimo_dia,
+      primer_dia: l.primer_dia, ultimo_dia: l.ultimo_dia, dias_deshechos: l.dias_deshechos,
       monto_cobrar: cobrar, monto_devolver: devolver, neto: Math.round((cobrar - devolver) * 100) / 100,
       fotos_declaradas: l.fotos_declaradas,
       fotos: fotos.recordset.filter(f => String(f.id_liquidacion) === String(l.id)).map(f => ({ id: f.id, url: f.url })),
@@ -844,21 +1044,36 @@ router.post('/tiendas/pagar', async (req, res) => {
   let tx;
   try {
     const pool = await getPool();
+    /* La contraseña de quien paga (la revisa el servidor; los fallos
+       cuentan para el freno del login: 5 seguidos → 10 minutos) */
+    const malPassword = await revisarPasswordConfirmacion(pool, sql, req, req.body.password);
+    if (malPassword) return res.status(malPassword.status).json(malPassword);
+
     const pendientes = filtrarPorPago(await ordenesCaja(pool, { desde, hasta, idTienda }), 'pendientes');
     if (!pendientes.length) {
       return res.status(400).json({ error: 'Esta tienda no tiene días pendientes en el período.' });
     }
-
-    const porDia = new Map();
-    for (const o of pendientes) {
-      const d = porDia.get(o.fecha) || { cobrar: 0, devolver: 0 };
-      if (o.calc.saldo_tienda > 0) d.cobrar   += o.calc.saldo_tienda;
-      else                         d.devolver -= o.calc.saldo_tienda;
-      porDia.set(o.fecha, d);
+    /* Los días con órdenes en proceso no se liquidan (como en motos) */
+    const pg = pagableTienda(pendientes, await diasEnProcesoTienda(pool, { desde, hasta, idTienda }));
+    if (!pg.porDia.size) {
+      return res.status(400).json({
+        error: 'Los días pendientes tienen órdenes en proceso: se pagan cuando se cierren.',
+        dias_en_proceso: resumenPagable(pg).dias_en_proceso,
+      });
     }
-
-    let totCobrar = 0, totDevolver = 0;
-    for (const d of porDia.values()) { totCobrar += d.cobrar; totDevolver += d.devolver; }
+    /* El monto que vio quien confirma: si cambió en el medio (alguien
+       pagó una orden, se editó otra), no se paga otra cosa sin avisar */
+    if (req.body.monto !== undefined && req.body.monto !== null && req.body.monto !== '') {
+      if (!Number.isFinite(Number(req.body.monto))) return res.status(400).json({ error: 'Monto no válido.' });
+      if (aCentimos(req.body.monto) !== pg.neto) {
+        return res.status(409).json({
+          error: `El monto cambió mientras confirmabas: ahora es S/ ${aSoles(pg.neto).toFixed(2)}. Revisá y volvé a intentar.`,
+          montoCambio: true, pagable: resumenPagable(pg),
+        });
+      }
+    }
+    const porDia = pg.porDia;
+    const totCobrar = pg.cobrar, totDevolver = pg.devolver;
 
     const hoy = hoyEnLima();
     tx = new sql.Transaction(pool);
@@ -916,10 +1131,13 @@ router.post('/tiendas/pagar', async (req, res) => {
         const e = new Error('día ya pagado'); e.yaPagado = true; throw e;
       }
     }
-    await sinPagosPorOrdenNuevos(tx, pendientes.map(o => o.id), 'tienda');
+    await sinPagosPorOrdenNuevos(tx, pg.ids, 'tienda');
     await tx.commit();
 
-    res.json({ ok: true, dias: porDia.size, fecha_pago: hoy, id_liquidacion: idLiquidacion });
+    res.json({
+      ok: true, dias: porDia.size, fecha_pago: hoy, id_liquidacion: idLiquidacion,
+      monto: aSoles(pg.neto), dias_en_proceso: resumenPagable(pg).dias_en_proceso,
+    });
   } catch (err) {
     if (tx) { try { await tx.rollback(); } catch (_) { /* ya cerrada */ } }
     if (err.pagoOrdenNuevo) return res.status(409).json({ error: err.message });
@@ -928,6 +1146,67 @@ router.post('/tiendas/pagar', async (req, res) => {
     }
     console.error('POST /caja/tiendas/pagar:', err.message);
     res.status(500).json({ error: 'Error al registrar el pago' });
+  }
+});
+
+/* POST /api/caja/tiendas/dias/deshacer  { id_tienda, fecha, motivo }
+   Solo admin. El día vuelve a pendiente: su fila de caja_pagos_tiendas
+   queda en pagado = 0, sin fecha ni liquidación (volver a pagarlo es el
+   camino de siempre), y lo que tenía se copia a
+   caja_pagos_tiendas_anulaciones con quién, cuándo y por qué. Las
+   órdenes pagadas solas siguen pagadas; la liquidación y sus fotos no
+   se borran. Caja real deja de contar el día. */
+router.post('/tiendas/dias/deshacer', requireRol('admin'), async (req, res) => {
+  const idTienda = parseInt(req.body.id_tienda, 10);
+  const fecha = FECHA_RE.test(req.body.fecha || '') ? req.body.fecha : '';
+  const motivo = String(req.body.motivo || '').trim();
+  if (!idTienda || !fecha) return res.status(400).json({ error: 'Falta la tienda o el día.' });
+  if (motivo.length < 3 || motivo.length > MAX_MOTIVO_DESHACER) {
+    return res.status(400).json({ error: `Escribí el motivo (de 3 a ${MAX_MOTIVO_DESHACER} caracteres).` });
+  }
+  let tx;
+  try {
+    const pool = await getPool();
+    tx = new sql.Transaction(pool);
+    await tx.begin();
+    const r = await new sql.Request(tx)
+      .input('id_tienda', sql.Int, idTienda)
+      .input('fecha', sql.Date, fecha)
+      .query(`SELECT id, id_liquidacion, monto_cobrar, monto_devolver, fecha_pago
+              FROM caja_pagos_tiendas WITH (UPDLOCK, HOLDLOCK)
+              WHERE id_tienda = @id_tienda AND fecha_ciclo = @fecha AND pagado = 1`);
+    const dia = r.recordset[0];
+    if (!dia) {
+      await tx.rollback(); tx = null;
+      return res.status(409).json({ error: 'Ese día no está pagado (quizás otro usuario ya lo deshizo).' });
+    }
+    await new sql.Request(tx)
+      .input('id_tienda', sql.Int, idTienda)
+      .input('fecha', sql.Date, fecha)
+      .input('id_liq', sql.BigInt, dia.id_liquidacion)
+      .input('cobrar', sql.Decimal(10, 2), dia.monto_cobrar)
+      .input('devolver', sql.Decimal(10, 2), dia.monto_devolver)
+      .input('fecha_pago', sql.DateTime2(0), dia.fecha_pago)
+      .input('ahora', sql.VarChar(19), ahoraLima())
+      .input('id_usuario', sql.Int, req.usuario.id)
+      .input('nombre', sql.NVarChar(100), req.usuario.nombre || null)
+      .input('motivo', sql.NVarChar(300), motivo)
+      .query(`
+        INSERT INTO caja_pagos_tiendas_anulaciones
+          (id_tienda, fecha_ciclo, id_liquidacion, monto_cobrar, monto_devolver, fecha_pago,
+           anulado_en, id_usuario_anula, anulado_por, motivo)
+        VALUES (@id_tienda, @fecha, @id_liq, @cobrar, @devolver, @fecha_pago,
+           CONVERT(datetime2(0), @ahora, 120), @id_usuario, @nombre, @motivo);
+        UPDATE caja_pagos_tiendas
+        SET pagado = 0, fecha_pago = NULL, id_liquidacion = NULL, monto_cobrar = 0, monto_devolver = 0
+        WHERE id = ${parseInt(dia.id, 10)};
+      `);
+    await tx.commit();
+    res.json({ ok: true, fecha });
+  } catch (err) {
+    if (tx) { try { await tx.rollback(); } catch (_) { /* ya cerrada */ } }
+    console.error('POST /caja/tiendas/dias/deshacer:', err.message);
+    res.status(500).json({ error: 'Error al deshacer el pago del día' });
   }
 });
 

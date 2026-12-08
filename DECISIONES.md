@@ -1258,7 +1258,8 @@ pantalla.
 
 **Estado:** subido el 8/12/2026 (`72631b0`, `3d78221`), **falta el deploy. Con migración**
 `velox_agregar_deshacer_pago_dia_tienda.sql` (con `sa`, `sqlcmd -I -f 65001`, ANTES del `git pull`;
-crea una tabla vacía, no toca datos: sin ella solo falla "Deshacer" de un día). Toca el servidor:
+crea una tabla vacía, no toca datos: sin ella falla "Deshacer" de un día y, con el código de D-039 solo,
+también el ojito de un día; ver D-040). Toca el servidor:
 `pm2 restart velox`. Probado por el usuario el 8/12.
 
 **Problema.** El ojito de una tienda en Caja → Tiendas abría una sola tabla con todas sus órdenes del
@@ -1303,6 +1304,48 @@ la fila del día al deshacer: se perdería la historia.
 **Límites aceptados.** La contraseña confirma a la persona, no reemplaza el permiso (sigue siendo admin
 u operador). Motorizados queda como estaba (decisión del usuario, 8/12: se hace después). El detalle de
 la tienda ya no lista "Pagos registrados": cada día SÍ trae su comprobante.
+
+## D-040 · Caja → Motorizados por días, con el mismo código que Tiendas
+
+**Estado:** subido el 8/12/2026 (`ed3328b`, `996bf49`), **falta el deploy. Con migración**
+`velox_agregar_deshacer_pago_dia_moto.sql` (con `sa`, `sqlcmd -I -f 65001`, ANTES del `git pull` y
+después de la de D-039: sin la tabla, Caja real da 500). Toca el servidor: `pm2 restart velox`.
+
+**Problema.** Después de D-039, Caja → Tiendas tenía el detalle por días y Motorizados seguía con la
+tabla de órdenes del período de arriba, "Marcar pagado" con `confirm()` y sin contraseña, y el reporte
+en imagen atado al filtro de arriba. Hacerlo "igual" copiando el código de tiendas dejaba dos versiones
+de la misma pantalla y del mismo pago para mantener.
+
+**Decisión.**
+- **Una sola lógica para los dos lados, servidor y pantalla.** En el servidor, `LADOS_DIA` (de dónde
+  salen las órdenes, qué columnas suma cada día, cómo se acumula lo que guarda cada día y en qué
+  tablas) y, sobre eso, el detalle por días, lo pagable, los días en proceso, la parte común de los dos
+  pagos (contraseña, monto que cambió) y deshacer. En la pantalla, `_LADOS_DIAS_UI` (ruta, columnas,
+  cómo se dice la dirección, tabla de órdenes, cola de la foto) y el resto es una función con el lado.
+  Tiendas responde y se ve igual que en D-039 (sus pruebas, sin cambios).
+- **Motorizados, igual que Tiendas:** el filtro de arriba queda para la lista; el detalle tiene su
+  filtro (por defecto "Últimos 7 días", "Ver todos" de a 15 días); una fila por día con pedidos,
+  efectivo, Yape, su pago, **pendiente del día** ("S/ x ya pagado por orden" aparte) y el NO / SÍ del
+  día; el ojito del día con sus órdenes y su NO / SÍ; AMARILLO (días del período) y AZUL (toda la deuda
+  del moto) con la dirección escrita: **"el moto nos entrega S/ x"** o **"le pagamos S/ x"**. Los tres
+  pagos (y el de la fila de la lista): foto del comprobante, ventana con rango y monto, **contraseña**
+  (el freno del login) y, si el monto cambió mientras se confirmaba, se frena y se vuelve a confirmar.
+  Los días con órdenes en proceso del moto no se liquidan (como antes) y la ventana dice cuáles.
+- **Deshacer un día del moto:** solo admin, con motivo, en `caja_pagos_motorizados_anulaciones`. A
+  diferencia de tiendas, **guarda también cuánto de lo cobrado era efectivo y cuánto Yape**: Caja real
+  saca esas vías de la liquidación (no del día) y, sin esto, deshacer un día dejaba las vías por encima
+  del neto. El efectivo sale de las órdenes que cubría el día y el Yape es el resto, así suman lo
+  guardado aunque una orden se haya editado.
+- **El reporte del moto en imagen** va en cada día desplegado: ya no depende del filtro de arriba.
+- **Se fue "Pagos registrados"** de los dos detalles: cada día SÍ trae su comprobante.
+
+**De paso (arreglo de D-039).** El `/detalle` de tiendas con `estado=todos`, que pide el ojito de un
+día, leía `caja_pagos_tiendas_anulaciones`: sin esa migración fallaba también el ojito, no solo
+"Deshacer" como se había escrito. Ahora la pantalla lo pide con `liq=0` y no la lee; igual, las dos
+migraciones van antes del `git pull`.
+
+**Límites aceptados.** El efectivo / Yape de un día deshecho se reparte con los pedidos de hoy (si se
+editó una orden del día después de pagarlo, el reparto puede no ser el de entonces; el total sí).
 
 ## D-028 · El servidor publica solo el frontend; contraseñas fuera del código
 
@@ -1436,10 +1479,12 @@ downtime). El dominio se traspasa aparte en Namecheap.
 - [x] **Deploy del 7/12/2026: HECHO en producción** (confirmado por el usuario): `git pull` hasta
       `fa30881` y `pm2 restart velox`, online y conectado a SQL Server; sin migración. Entró el filtro
       de períodos de Gestión y la Caja (D-038).
-- [ ] **DEPLOY PENDIENTE — subido a `origin/main` el 8/12/2026** (`72631b0`, `3d78221`): el detalle de
-      tiendas por días con contraseña para pagar (D-039). **Con migración:** con `sa`,
-      `sqlcmd -I -f 65001` y ANTES del `git pull`, `velox_agregar_deshacer_pago_dia_tienda.sql` (en la PC
-      de desarrollo: `D:\courier-velox\velox_agregar_deshacer_pago_dia_tienda.sql`). Después `git pull` y `pm2 restart velox`.
+- [ ] **DEPLOY PENDIENTE — subido a `origin/main` el 8/12/2026** (`72631b0`, `3d78221`, `ed3328b`,
+      `996bf49`): Caja → Tiendas (D-039) y Caja → Motorizados (D-040) por días, con contraseña para pagar.
+      **Dos migraciones, en este orden, con `sa`, `sqlcmd -I -f 65001` y ANTES del `git pull`:**
+      1. `velox_agregar_deshacer_pago_dia_tienda.sql` (en la PC de desarrollo: `D:\courier-velox\velox_agregar_deshacer_pago_dia_tienda.sql`).
+      2. `velox_agregar_deshacer_pago_dia_moto.sql` (`D:\courier-velox\velox_agregar_deshacer_pago_dia_moto.sql`).
+      Después `git pull` y `pm2 restart velox`.
 - [ ] **Control de concurrencia (409) roto desde el 14/10** (commit `f47d676`). `SELECT_ORDEN`
       devuelve la versión con `CONVERT(varchar(20), o.row_version, 1)`, que con `rowversion` da los
       bytes crudos y no `0x…`; `bufferDeVersion` la descarta y ningún guardado con `ifVersion` da

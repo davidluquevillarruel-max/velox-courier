@@ -12,7 +12,19 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 8 de diciembre de 2026.
 
-- **Caja → Motorizados: el detalle de cada moto POR DÍAS, parte 2: pantalla (8/12, en local, sin push;
+- **DEPLOY PENDIENTE (subido a `origin/main` el 8/12/2026; D-039 y D-040).** Entra el detalle por días de
+  Caja → Tiendas y de Caja → Motorizados (las partes de abajo). **Dos migraciones, en este orden, con
+  `sa`, `sqlcmd -I -f 65001` y ANTES del `git pull`:**
+  1. `velox_agregar_deshacer_pago_dia_tienda.sql` (en esta PC: `D:\courier-velox\velox_agregar_deshacer_pago_dia_tienda.sql`).
+  2. `velox_agregar_deshacer_pago_dia_moto.sql` (en esta PC: `D:\courier-velox\velox_agregar_deshacer_pago_dia_moto.sql`).
+  Después `git pull` y `pm2 restart velox`. Último commit en producción: `fa30881`.
+  - **Qué cambia para cada rol:** admin y operador ven el detalle por días de tiendas y de motos, pagan
+    un día / el período / toda la deuda con foto y **su contraseña** (5 fallos = 10 minutos bloqueado,
+    también para entrar); solo el admin deshace el pago de un día. Los días con órdenes en proceso no se
+    pagan. Tienda, moto, visor y almacenero: sin cambios.
+
+- **Caja → Motorizados: el detalle de cada moto POR DÍAS, parte 2: pantalla (8/12, subido el 8/12, falta
+  el deploy; D-040;
   usa las rutas y la migración de la parte 1, abajo).** `js/caja.js`, `pages/caja.html`.
   - **Igual que Tiendas, con el MISMO código** (se generalizó el de D-039, no se copió):
     `_LADOS_DIAS_UI.tienda` / `.moto` dicen la ruta (`tiendas` / `motorizados`), el campo del id, las
@@ -40,6 +52,9 @@ Velox Courier — internal management system for a courier/delivery company in L
     `_continuarPagoMoto` y sus estilos (`.caja-liqs`, `.caja-liq*`, `.caja-difiere-lista`).
   - **En el celular**, las tarjetas de los días son las mismas: las columnas del lado son `cd-m1…cd-m3`
     (antes `cd-del` / `cd-cob`); con 3 columnas (moto, `tr.cd-3`) la tarjeta usa cuatro columnas iguales.
+  - **Suites al terminar (8/12, 3001):** c29 60, c30 65, c27 56, c27p4 46, c28 64, c8 36, c8b 32, c9 8,
+    c10 40, c12 25, c13 38, c14 43, c18 47, c19 50, c21 101, c25 22, **c16 118 + script 13**; CUADRA
+    815.50. Las suites c27 / c27p4 mandan la contraseña también al pagar el día del moto.
   - **Probado el 8/12** (3001, a 375 px, toques reales; cámara y colas reemplazadas SOLO en la prueba):
     el ojito del moto PRUEBA CAJA abre en Últimos 7 días con 05 (NO apagado, 1 en proceso), 03 y 02 (SÍ)
     y 01 (NO, S/ 114 nos debe), los botones "el moto nos entrega S/ 114.00"; el ojito del 01 con sus 11
@@ -50,8 +65,8 @@ Velox Courier — internal management system for a courier/delivery company in L
     Cancelar vuelve a las fotos; "Marcar pagado" de la lista → foto con "El moto nos entrega S/ 20.00".
     Tiendas, igual que antes (Delivery y Cobrado, sin reporte). Sin errores en consola.
 
-- **Caja → Motorizados: el detalle de cada moto POR DÍAS, parte 1: migración + servidor (8/12, en local,
-  sin push). CON MIGRACIÓN NUEVA `velox_agregar_deshacer_pago_dia_moto.sql` (en esta PC:
+- **Caja → Motorizados: el detalle de cada moto POR DÍAS, parte 1: migración + servidor (8/12, subido el
+  8/12, falta el deploy; D-040). CON MIGRACIÓN NUEVA `velox_agregar_deshacer_pago_dia_moto.sql` (en esta PC:
   `D:\courier-velox\velox_agregar_deshacer_pago_dia_moto.sql`, gitignored; aplicada en local el 8/12, dio OK y una
   segunda corrida no hace nada). En producción, con `sa`, `sqlcmd -I -f 65001` y ANTES del `git pull`:
   **sin la tabla, Caja real (pestaña Liquidez) da 500** (la lee). Toca el servidor.**
@@ -90,15 +105,6 @@ Velox Courier — internal management system for a courier/delivery company in L
     el 05 trabado y después destrabado; deshacer: 403, motivo, historial con efectivo + Yape = lo
     cobrado = lo de la liquidación, vuelve a pendiente, el neto y las vías bajan, Gestión ya no lo ve,
     409, volver a pagar; freno a los 5 fallos). Sigue c29 60 de 60.
-
-- **DEPLOY PENDIENTE (subido a `origin/main` el 8/12/2026; D-039).** Entra el detalle de tiendas por días
-  (las dos partes de abajo). **Con migración:** con `sa`, `sqlcmd -I -f 65001` y ANTES del `git pull`,
-  `velox_agregar_deshacer_pago_dia_tienda.sql` (en esta PC: `D:\courier-velox\velox_agregar_deshacer_pago_dia_tienda.sql`).
-  Después `git pull` y `pm2 restart velox`. Último commit en producción: `fa30881`.
-  - **Qué cambia para cada rol:** admin y operador ven el detalle por días, pagan un día / el período /
-    toda la deuda con foto y **su contraseña** (5 fallos = 10 minutos bloqueado, también para entrar);
-    solo el admin deshace el pago de un día. Los días con órdenes en proceso ya no se pagan. Tienda,
-    moto, visor y almacenero: sin cambios.
 
 - **Caja → Tiendas: el detalle de cada tienda POR DÍAS, parte 2: pantalla (8/12, subido el 8/12, falta el
   deploy; usa
@@ -258,8 +264,8 @@ Velox Courier — internal management system for a courier/delivery company in L
     c27 56, c27p4 46, c28 64, c8 36, c18 47, c19 50, c10 40, c12 25, c13 38 y CUADRA 815.50. Gestión /
     Motorizado, igual que antes.
 
-- **Deploys del 5/12 y del 7/12: HECHOS. Último commit en producción: `fa30881`** (el de D-039, arriba,
-  todavía no).
+- **Deploys del 5/12 y del 7/12: HECHOS. Último commit en producción: `fa30881`** (los de D-039 y D-040,
+  arriba, todavía no).
   - **Deploy del 5/12/2026: HECHO en producción** (confirmado por el usuario): las dos migraciones
     aplicadas con `sa`, en orden, antes del `git pull` (`velox_agregar_almacen_etapas.sql` y
     `velox_agregar_pago_por_orden.sql`), `git pull` hasta `5b30c45` y `pm2 restart velox`. Entró:

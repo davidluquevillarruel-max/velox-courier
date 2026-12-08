@@ -23,6 +23,35 @@ Velox Courier — internal management system for a courier/delivery company in L
     también para entrar); solo el admin deshace el pago de un día. Los días con órdenes en proceso no se
     pagan. Tienda, moto, visor y almacenero: sin cambios.
 
+- **Arreglo: pagar en la Caja ya no toca el buscador ni saca al usuario de donde estaba (8/12, subido
+  el 8/12, falta el deploy; va con D-039 / D-040; solo frontend).** `js/caja.js`, `pages/caja.html`.
+  - **El buscador quedaba con "admin@velox.pe" y la lista vacía.** Causa: sin `<form>`, Chrome toma toda
+    la página como un formulario de login y, al ver el campo de contraseña de la ventana de pago, mete el
+    usuario guardado en el último campo de texto anterior: el buscador. Ahora la contraseña va en su
+    PROPIO `<form>` (`_formPasswordPagoHTML`, `onsubmit="return false"`: Enter no recarga ni confirma)
+    con su usuario escondido (`autocomplete="username"`, el correo de la sesión, `readonly`) y
+    `autocomplete="current-password"`; los buscadores (`caja-buscar-tienda` / `-moto`) llevan
+    `autocomplete="off"`, `name` propio, sin autocorrección. **Regla:** todo campo de contraseña que no
+    sea el login va en su propio form con su usuario escondido.
+  - **Después de pagar, la pantalla queda EXACTAMENTE donde estaba.** Causa: la lista pide
+    "Pendientes" y una tienda / un moto sin nada pendiente ya no viene del servidor: con su fila se iba
+    el detalle abierto. Ahora `_filasConAbiertosCaja(lado, lista)` deja la fila de lo que está abierto
+    en el MISMO lugar, con lo pendiente en cero ("saldado · Pagado"), hasta que se cierre. Y cada
+    repintado de la lista pasa por `_conScrollCaja` (guarda y devuelve el scroll de la página, de la
+    lista y de las tablas de adentro). El período, el día, la página y los días desplegados ya se
+    conservaban (`_guardarDetalleDias`). Vale para el SÍ de un día, el amarillo, el azul, "Marcar
+    pagado" de la lista, Deshacer y el pago de una orden suelta.
+  - **Probado el 8/12** (3001; datos de PRUEBA CAJA con una foto antes y devueltos exactos después): a
+    375 px, Tiendas con toques reales: 3 días seguidos (05, 03 y 01; en el último la tienda ya no viene
+    del servidor y la fila se quedó) → después de cada uno, igual el buscador ("PRUEBA"), la tienda
+    abierta, "Últimos 7 días", la página, el 01/10 desplegado y el scroll (lista 340 / 642 / 1109 y
+    página 570, iguales antes y después); Deshacer y el pago de PRB-01 suelto, igual (también el
+    deslizamiento de costado de la tabla de órdenes, 534 px). Motorizados a 375 px y las dos pestañas
+    en PC (1280 px): 3 días seguidos cada una, iguales. La ventana: el form con el usuario escondido,
+    el buscador con `autocomplete="off"`, el foco en la contraseña y Enter sin recargar. c29 60, c30 65,
+    CUADRA 815.50. **No se pudo probar con una contraseña guardada en Chrome** (guardarla es el globo
+    de Chrome, fuera de la página): lo prueba el usuario.
+
 - **Caja → Motorizados: el detalle de cada moto POR DÍAS, parte 2: pantalla (8/12, subido el 8/12, falta
   el deploy; D-040;
   usa las rutas y la migración de la parte 1, abajo).** `js/caja.js`, `pages/caja.html`.

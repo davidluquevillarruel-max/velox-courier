@@ -556,6 +556,54 @@ function _detalleDiasHTML(lado, id, nombre) {
 }
 function _detalleTiendaHTML(idTienda, nombre) { return _detalleDiasHTML('tienda', idTienda, nombre); }
 
+/* ── Después de pagar, la pantalla se queda donde estaba ──
+   La lista pide "Pendientes": una tienda / un moto que quedó sin nada
+   pendiente ya no viene del servidor, y con su fila se iba el detalle
+   abierto. Mientras su detalle esté abierto, la fila se queda en el
+   mismo lugar con lo pendiente en cero (se va al cerrarlo).
+   Y cada repintado guarda y devuelve el scroll de la página, de la
+   lista y de las tablas de adentro, así no salta a ningún lado. */
+var _filasCaja = { tienda: { cache: {}, orden: [] }, moto: { cache: {}, orden: [] } };
+var _CEROS_FILA_CAJA = {
+  tienda: { pedidos: 0, delivery: 0, retenido: 0, saldo: 0, saldo_pendiente: 0, dias_pendientes: 0,
+            dias_difieren: 0, estado: 'pagado' },
+  moto:   { pedidos: 0, efectivo: 0, yape: 0, pago: 0, saldo: 0, saldo_pendiente: 0, saldo_liquidable: 0,
+            dias_pendientes: 0, dias_abiertos: 0, dias_liquidables: 0, dias_difieren: 0, medios_por_definir: 0,
+            estado: 'pagado' },
+};
+function _filasConAbiertosCaja(lado, lista) {
+  var f = _filasCaja[lado], mapa = _mapaDiasCaja(lado);
+  var res = lista.slice();
+  res.forEach(function(x) { f.cache[x.id] = x; });
+  Object.keys(mapa).forEach(function(id) {
+    if (res.some(function(x) { return String(x.id) === String(id); }) || !f.cache[id]) return;
+    var fila = Object.assign({}, f.cache[id], _CEROS_FILA_CAJA[lado]);
+    var i = f.orden.indexOf(String(id));
+    res.splice(i < 0 ? res.length : Math.min(i, res.length), 0, fila);
+  });
+  f.orden = res.map(function(x) { return String(x.id); });
+  return res;
+}
+
+function _conScrollCaja(tbody, fn) {
+  var wrap = tbody.closest('.table-wrap');
+  var main = document.getElementById('main-content');
+  var raiz = document.scrollingElement || document.documentElement;
+  var antes = {
+    wt: wrap ? wrap.scrollTop : 0, wl: wrap ? wrap.scrollLeft : 0,
+    mt: main ? main.scrollTop : 0, rt: raiz.scrollTop,
+    /* las tablas de adentro (días y órdenes) que se deslizan de costado */
+    adentro: Array.prototype.map.call(tbody.querySelectorAll('.caja-detalle'), function(el) { return el.scrollLeft; }),
+  };
+  fn();
+  if (wrap) { wrap.scrollTop = antes.wt; wrap.scrollLeft = antes.wl; }
+  if (main) main.scrollTop = antes.mt;
+  raiz.scrollTop = antes.rt;
+  Array.prototype.forEach.call(tbody.querySelectorAll('.caja-detalle'), function(el, i) {
+    if (antes.adentro[i]) el.scrollLeft = antes.adentro[i];
+  });
+}
+
 /* Pinta KPIs + lista con lo que ya está en memoria (el buscador usa
    esto directo, sin volver a pedir). No repinta si nada cambió. */
 window.pintarTiendasCaja = function() {
@@ -575,7 +623,7 @@ window.pintarTiendasCaja = function() {
 
   var inpBuscar = document.getElementById('caja-buscar-tienda');
   var buscar = (inpBuscar && inpBuscar.value || '').trim().toLowerCase();
-  var tiendas = _cajaResumenTiendas.tiendas.filter(function(t) {
+  var tiendas = _filasConAbiertosCaja('tienda', _cajaResumenTiendas.tiendas).filter(function(t) {
     return !buscar || String(t.tienda).toLowerCase().indexOf(buscar) !== -1;
   });
 
@@ -614,7 +662,7 @@ window.pintarTiendasCaja = function() {
   }
   if (html === _cajaFirmaTiendas) return;
   _cajaFirmaTiendas = html;
-  tbody.innerHTML = html;
+  _conScrollCaja(tbody, function() { tbody.innerHTML = html; });
 };
 
 /* Lee los días de una tienda / un moto abierto (y las órdenes de sus
@@ -937,6 +985,23 @@ window.quitarFotoPagoTienda = function(i) {
 
 window.cancelarFotoPagoTienda = function() { _cerrarFotosPago(); };
 
+/* El campo de la contraseña, en su PROPIO <form> y con su usuario (el
+   correo de la sesión, escondido). Sin esto, Chrome toma toda la página
+   como un formulario de login y mete el usuario guardado en el último
+   campo de texto antes de la contraseña: el buscador de la lista, que
+   quedaba con el correo y la vaciaba. El form no se envía nunca (Enter
+   no recarga la página). */
+function _formPasswordPagoHTML() {
+  var correo = '';
+  try { correo = (JSON.parse(localStorage.getItem('velox_usuario') || '{}').email) || ''; } catch (e) {}
+  return '<form class="pago-password-form" onsubmit="return false" autocomplete="on">' +
+      '<input type="text" name="username" autocomplete="username" value="' + escHTML(correo) + '" readonly tabindex="-1" aria-hidden="true" ' +
+        'style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0" />' +
+      '<label for="pago-tienda-password" style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Tu contraseña</label>' +
+      '<input type="password" id="pago-tienda-password" name="password" autocomplete="current-password" style="width:100%;box-sizing:border-box" />' +
+    '</form>';
+}
+
 /* Con al menos 1 foto: la ventana con el rango, el monto y la
    contraseña, y liquida (tiendas y motos: _pagoFotos.tipo es el lado) */
 window.continuarPagoTienda = function() {
@@ -961,8 +1026,7 @@ window.continuarPagoTienda = function() {
       '<div style="font-size:13px;margin-bottom:8px">' + pg.dias + ' día' + (pg.dias === 1 ? '' : 's') + ' pendiente' + (pg.dias === 1 ? '' : 's') +
         ' · ' + nFotos + ' foto' + (nFotos === 1 ? '' : 's') + ' del comprobante. Solo se paga lo pendiente: lo ya pagado orden por orden no se vuelve a pagar.</div>' +
       afuera +
-      '<label for="pago-tienda-password" style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Tu contraseña</label>' +
-      '<input type="password" id="pago-tienda-password" autocomplete="current-password" style="width:100%;box-sizing:border-box" />' +
+      _formPasswordPagoHTML() +
       '<div style="font-size:11px;color:var(--color-text-tertiary);margin-top:4px">Para confirmar que lo pagás vos. Los intentos fallidos cuentan como los del inicio de sesión.</div>',
     textoConfirmar: 'Confirmar pago',
     claseConfirmar: 'btn-pagar-orden',
@@ -1257,7 +1321,7 @@ window.pintarMotosCaja = function() {
 
   var inpBuscar = document.getElementById('caja-buscar-moto');
   var buscar = (inpBuscar && inpBuscar.value || '').trim().toLowerCase();
-  var motos = _motoResumen.motorizados.filter(function(m) {
+  var motos = _filasConAbiertosCaja('moto', _motoResumen.motorizados).filter(function(m) {
     return !buscar || String(m.motorizado).toLowerCase().indexOf(buscar) !== -1;
   });
   motos.sort(function(a, b) { return String(a.motorizado).localeCompare(String(b.motorizado)); });
@@ -1302,7 +1366,7 @@ window.pintarMotosCaja = function() {
   }
   if (html === _motoFirma) return;
   _motoFirma = html;
-  tbody.innerHTML = html;
+  _conScrollCaja(tbody, function() { tbody.innerHTML = html; });
   if (typeof hidratarReportes === 'function') hidratarReportes(tbody);
 };
 

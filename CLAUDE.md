@@ -10,7 +10,7 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 8 de diciembre de 2026.
+Última actualización: 8 de diciembre de 2026 (autogestión de la Caja, parte 1).
 
 - **DEPLOY PENDIENTE (subido a `origin/main` el 8/12/2026; D-039 y D-040).** Entra el detalle por días de
   Caja → Tiendas y de Caja → Motorizados (las partes de abajo). **Dos migraciones, en este orden, con
@@ -22,6 +22,94 @@ Velox Courier — internal management system for a courier/delivery company in L
     un día / el período / toda la deuda con foto y **su contraseña** (5 fallos = 10 minutos bloqueado,
     también para entrar); solo el admin deshace el pago de un día. Los días con órdenes en proceso no se
     pagan. Tienda, moto, visor y almacenero: sin cambios.
+
+- **AUTOGESTIÓN DE LA CAJA (D-041; en curso, 4 partes; en local, SIN subir). La tienda y el moto ven
+  SU Caja y pagan lo que le deben a Velox; el pago queda EN REVISIÓN hasta que un admin u operador lo
+  aprueba o lo rechaza; AJUSTES de días ya pagados.** Decisiones del usuario (8/12): aprueban / rechazan
+  admin y operador, deshacer solo admin; la tienda y el moto pagan desde un ítem "Caja" nuevo de su menú
+  (Mi cuenta y Gestión quedan como están); ajustes por día; al aprobar, si el día cambió, se guarda lo
+  que pagaron y la diferencia pasa a ajuste; un script de solo lectura lista los días que hoy "Difieren"
+  (= los ajustes que van a aparecer) para correrlo en producción antes del deploy.
+  - **Parte 1: migración + servidor (8/12, commit local). CON MIGRACIÓN NUEVA
+    `velox_agregar_caja_autogestion.sql` (en esta PC: `D:\courier-velox\velox_agregar_caja_autogestion.sql`,
+    gitignored; aplicada en local el 8/12, dio OK y una segunda corrida no hace nada). Va TERCERA, después
+    de las dos de D-039 / D-040, con `sa`, `sqlcmd -I -f 65001` y ANTES del `git pull`: sin ella TODA la
+    Caja da 500 (`ordenesCaja` lee `caja_pagos_ordenes.estado`).** No toca montos ni pagos: lo que ya
+    existe nace "aprobado" y "de un gestor".
+    - **Migración:** `caja_liquidaciones_tiendas` / `_motorizados` + `estado` (pendiente / aprobada /
+      rechazada), `origen` (gestor / tienda / moto), `tipo` (dias / ajuste), `usuario_nombre`,
+      `revisada_en`, `id_usuario_revisa`, `revisada_por`, `motivo_rechazo`. `caja_pagos_ordenes` +
+      `estado` (pendiente / aprobado / rechazado), `origen` y la revisión (un rechazo usa además
+      `anulado_en`). Tabla **`caja_liquidaciones_dias`** (los días de cada liquidación nueva: lado, dueño,
+      `fecha_dia`, `tipo`, `estado`, `saldo`, lo que se guarda en el día al aprobar —`monto_cobrar` /
+      `monto_devolver` o `total_entregas` / `monto_cobrado` / `monto_a_pagar` / `monto_efectivo` /
+      `monto_yape`— y `vigente`) con **`ux_cld_un_pendiente`** (un solo pago en revisión por lado, dueño
+      y día). Tabla **`caja_avisos`** (`pago_en_revision` / `pago_aprobado` / `pago_rechazado` / `ajuste`,
+      `para` gestores o dueño; `ux_cav_ajuste_abierto`: un ajuste abierto por día).
+    - **`server/caja-revision.js` (nuevo):** `estadoDias(pool, lado, id, ordenes?)` = por día el pago en
+      revisión, el último rechazo, los ajustes aprobados y el **AJUSTE** = lo que dan HOY las órdenes del
+      día − lo guardado (el día + cada orden pagada sola) − los ajustes aprobados, solo en días cerrados
+      (pagados con su día, o todas sus órdenes pagadas solas) y sin nada en revisión; > 0 nos debe, < 0
+      le debemos (es el "Difiere" de antes, con monto). Los avisos (`crearAviso`, `cerrarAvisosRevision`,
+      `revisarAjustesCaja`: deja los de ajuste al día, uno por día, se actualiza si cambia el monto y se
+      cierra solo; al dueño solo si tiene que pagar) y `revisarCajaTrasOrden(getPool)`.
+    - **La reserva NO toca `caja_pagos_*`:** un pago de la tienda / el moto deja la liquidación "pendiente"
+      y sus días en `caja_liquidaciones_dias`; `caja_pagos_*` recién se escribe al APROBAR (con lo que
+      pagaron). Así nada de lo que lee "pagado" (Caja real, Mi cuenta, Gestión, el cuadre) ve un pago a
+      medias. El pago de UNA orden en revisión: `caja_pagos_ordenes.estado = 'pendiente'`;
+      **`SQL_PAGO_ORDEN_VIGENTE` ahora es solo el aprobado** y `ordenesCaja` trae aparte
+      `pago_orden_revision` / `pago_orden_moto_revision` (no cuentan como pagado).
+    - **Acceso (`soloGestoresOMotoPropio`, lista blanca `RUTAS_DUENIO` por rol):** la tienda y el moto
+      entran SOLO a `GET …/:id/por-dia` y `…/:id/detalle` con SU id, `POST /tiendas|motorizados/pagar` y
+      `…/ajuste/pagar`, las fotos de SU liquidación (subir solo a la que subieron ellos),
+      `POST /caja/ordenes/:id/pagar` (orden suya, su lado), `GET /caja/avisos` y `POST /caja/avisos/:id/visto`;
+      el moto además su `dias` / `reporte` de Gestión. El id sale SIEMPRE del token (`idDuenioDe`). Todo lo
+      demás, 403 (listas, Caja real, liquidez, revisión, deshacer).
+    - **Pagar días (`rutaPagarDias(lado)`, reemplaza a los dos `POST …/pagar`; `PAGO_DIAS` dice por lado
+      qué columnas se guardan):** gestor → SÍ en el momento, como siempre; tienda / moto → solo los días
+      en que le deben a Velox (`pagableDias(…, { soloPositivos })`), con SU contraseña → EN REVISIÓN +
+      aviso "ALEX subió un pago de S/ x del 05/11". Un día con un pago en revisión (del día o de una de
+      sus órdenes) no se paga por ningún camino (`dias_en_revision`) ni se deshace (409). Cada liquidación
+      nueva guarda sus días en `caja_liquidaciones_dias`.
+    - **Pagar un AJUSTE:** `POST /caja/tiendas|motorizados/ajuste/pagar {id, fecha, fotos, password,
+      monto}` = liquidación tipo `ajuste` de ese día (gestor: cualquier signo, SÍ directo; tienda / moto:
+      solo > 0, en revisión). El ajuste del moto va a Caja real "sin desglose".
+    - **Pagar una orden (`POST /caja/ordenes/:id/pagar`):** la tienda / el moto: solo una orden suya, su
+      lado (se fuerza), saldo > 0, con SU contraseña → en revisión. Sube el comprobante por la cola de
+      siempre: `puedeSubirFoto` / `comprobantePropio` (`routes/ordenes.js`) lo deja SOLO con el
+      `idSubida` de su pago.
+    - **Revisión (admin y operador):** `GET /caja/revision` (lo que espera, de los dos lados),
+      `POST /caja/revision/aprobar {lado, id_liquidacion | id_pago_orden}` (días: escribe `caja_pagos_*`
+      con lo que pagaron y hoy de fecha; 400 si el día tiene órdenes en proceso) y
+      `POST /caja/revision/rechazar {…, motivo}` (3 a 300; lo ve el dueño en el día, `rechazo`). Los dos
+      cierran el aviso de los gestores y le avisan al dueño.
+    - **`por-dia`** suma por día: `revision`, `rechazo`, `ajuste`, `ajustes_pagados`,
+      `ordenes_en_revision`, `monto_en_revision`, `estado: 'revision'`, y `liquidado.difiere = ajuste ≠ 0`.
+      El `/detalle` trae `pago_revision` por pedido. Historial de una orden con `estado` / `origen`.
+    - **Caja real:** solo lo aprobado (liquidaciones y pagos por orden) + los ajustes aprobados y vigentes
+      (`ajustes_tiendas`, `ajustes_motorizados`). **Deshacer** un día o el pago de una orden deja sus
+      ajustes en `vigente = 0` (dejan de contar).
+    - **Avisos de ajuste solos:** `routes/ordenes.js` monta `revisarCajaTrasOrden` en `/estado`,
+      `/resolver`, `/completo`, `/asignar`, `/devolver`, `/devolver-tienda`, `/medio-pago`, `/sin-ingreso`
+      y `/completar-datos`: lee la tienda y el moto antes y, si guardó bien, revisa los ajustes de los de
+      antes y después (nunca frena el guardado). **Una ruta nueva que cambie plata de una orden se suma
+      ahí.** Ojo: con la migración en producción, la primera vez que se toque una orden de una tienda /
+      un moto aparecen los avisos de TODOS sus días que hoy "Difieren" (por eso el script de la parte 5).
+    - **Probado el 8/12** (3001): suite nueva **c31, 95 de 95** (acceso: tienda / moto a lo suyo 200 y a lo
+      demás 403; el moto paga el 01 → en revisión, la liquidación es la de su sesión aunque mande otro id,
+      el día NO pagado, ámbar con el monto, aviso "subió un pago de S/ 114.00 del 01/10", no se vuelve a
+      pagar ni lo paga el gestor ni una orden sola, Caja real igual; foto solo en su pago; rechazar con
+      motivo → NO con el motivo y su aviso; pagar otra vez y aprobar → SÍ hoy con lo pagado, Caja real
+      +114; la tienda: orden suya y en revisión, su comprobante solo con su idSubida, el día trabado
+      mientras tanto, aprobar, el día (S/ 40) en revisión y aprobado; AJUSTE: PRB-02 de Yape a Pago tienda
+      con el día pagado → moto − S/ 50 y tienda + S/ 50, avisos a los gestores y a la tienda (no al moto),
+      sin duplicar; el gestor paga el del moto (sin desglose − 50), la tienda el suyo (en revisión →
+      aprobado, +50); deshacer el día → el ajuste deja de contar). Cambiaron a propósito c29 (la tienda ve
+      su por-dia; pagar el 01 → 400), c30 (el moto ve el suyo; con la contraseña mal → 400), c27 (tienda
+      y moto sin contraseña → 400) y c8 (su detalle 200, pagar sin foto 400). Siguen todas: c29 60, c30
+      65, c27 56, c27p4 46, c28 64, c8 36, c8b 32, c9 8, c10 40, c12 25, c13 38, c14 43, c18 47, c19 50,
+      c21 101, c25 22, c16 118 + script 13; CUADRA 815.50. **PRUEBA CAJA ya tiene 3 días que "Difieren"
+      (tienda 02 y 04/10, moto 03/10): aparecen como ajustes** (esperable).
 
 - **Arreglo: pagar en la Caja ya no toca el buscador ni saca al usuario de donde estaba (8/12, subido
   el 8/12, falta el deploy; va con D-039 / D-040; solo frontend).** `js/caja.js`, `pages/caja.html`.
@@ -2608,6 +2696,10 @@ el ojito de un día: ver la parte 1 de motos, arriba).
 2. **`velox_agregar_deshacer_pago_dia_moto.sql` (8/12/2026, D-040):** tabla
 `caja_pagos_motorizados_anulaciones`. En esta PC: `D:\courier-velox\velox_agregar_deshacer_pago_dia_moto.sql`.
 No toca datos. **Sin ella, Caja real (Liquidez) da 500.**
+3. **`velox_agregar_caja_autogestion.sql` (8/12/2026, D-041; todavía SIN subir el código):** estado /
+origen / tipo / revisión en las liquidaciones y en `caja_pagos_ordenes`, tablas `caja_liquidaciones_dias`
+y `caja_avisos`. En esta PC: `D:\courier-velox\velox_agregar_caja_autogestion.sql`. No toca montos.
+**Sin ella, TODA la Caja da 500.** Antes, correr el script de solo lectura de los días que "Difieren".
 
 **Antes de estas: ninguna (7/12/2026).** Las dos últimas se aplicaron en producción el 5/12/2026, con `sa`, en este
 orden y antes del `git pull` a `5b30c45` (confirmado por el usuario):

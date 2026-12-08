@@ -96,7 +96,18 @@ const SQL_PAGO_ORDEN_VIGENTE = (lado) => `
              CONVERT(varchar(16), p.creado_en, 120) AS creado_en, p.id_subida_foto,
              (SELECT TOP 1 f.url FROM ordenes_fotos f WHERE f.id_subida = p.id_subida_foto AND f.url <> '') AS foto_url
       FROM caja_pagos_ordenes p
-      WHERE p.id_orden = o.id AND p.lado = '${lado}' AND p.anulado_en IS NULL`;
+      WHERE p.id_orden = o.id AND p.lado = '${lado}' AND p.anulado_en IS NULL AND p.estado = 'aprobado'`;
+
+/* El pago de una orden que subió la tienda / el moto y todavía no se
+   aprobó (estado 'pendiente', velox_agregar_caja_autogestion.sql). NO
+   cuenta como pagado: la orden sigue pendiente en toda la Caja, pero no
+   se puede volver a pagar (ni sola ni con su día) hasta que se revise. */
+const SQL_PAGO_ORDEN_REVISION = (lado) => `
+      SELECT TOP 1 p.id, p.saldo, CONVERT(varchar, p.fecha_pago, 23) AS fecha_pago, p.usuario_nombre,
+             CONVERT(varchar(16), p.creado_en, 120) AS creado_en, p.id_subida_foto,
+             (SELECT TOP 1 f.url FROM ordenes_fotos f WHERE f.id_subida = p.id_subida_foto AND f.url <> '') AS foto_url
+      FROM caja_pagos_ordenes p
+      WHERE p.id_orden = o.id AND p.lado = '${lado}' AND p.anulado_en IS NULL AND p.estado = 'pendiente'`;
 
 function pagoOrdenDeFila(o, pre) {
   if (!o[pre + '_id']) return null;
@@ -145,6 +156,8 @@ function sinColsPagoOrden(o, pre) {
      ("Marcar pagado") y NO se pagó sola. dia_pagado_raw / _moto_raw:
      el día está liquidado, se haya pagado sola o no.
    · pagado_tienda / pagado_moto: cualquiera de las dos.
+   · pago_orden_revision / pago_orden_moto_revision: el pago que subió la
+     tienda / el moto y espera que lo apruebe un gestor (no es pagado).
    dia_moto_sin_liquidacion = día del moto pagado antes de las
    liquidaciones: su monto guardado salió de la regla vieja, que sumaba
    toda la plata cobrada.
@@ -178,6 +191,8 @@ async function ordenesCaja(pool, { desde, hasta, idTienda, idMotorizado, idOrden
            CASE WHEN cm.pagado = 1 AND cm.id_liquidacion IS NULL THEN 1 ELSE 0 END AS dia_moto_sin_liquidacion,
            ${SQL_COLS_PAGO_ORDEN('pt')},
            ${SQL_COLS_PAGO_ORDEN('pm')},
+           ${SQL_COLS_PAGO_ORDEN('rt')},
+           ${SQL_COLS_PAGO_ORDEN('rm')},
            (SELECT TOP 1 f.url FROM ordenes_fotos f
             WHERE f.id_orden = o.id AND f.tipo = '${TIPO_COMPROBANTE_PREPAGO}' AND f.url <> ''
             ORDER BY f.subido_en DESC, f.id DESC) AS comprobante_prepago_url
@@ -191,6 +206,8 @@ async function ordenesCaja(pool, { desde, hasta, idTienda, idMotorizado, idOrden
                  ORDER BY c.pagado DESC) cp
     OUTER APPLY (${SQL_PAGO_ORDEN_VIGENTE('tienda')}) pt
     OUTER APPLY (${SQL_PAGO_ORDEN_VIGENTE('moto')}) pm
+    OUTER APPLY (${SQL_PAGO_ORDEN_REVISION('tienda')}) rt
+    OUTER APPLY (${SQL_PAGO_ORDEN_REVISION('moto')}) rm
     WHERE o.estado IN (${ESTADOS_COBRABLES.map(e => `'${e}'`).join(',')})
       ${fFecha} ${filtros}
     ORDER BY t.nombre, o.fecha_reparto DESC, o.id DESC
@@ -201,12 +218,14 @@ async function ordenesCaja(pool, { desde, hasta, idTienda, idMotorizado, idOrden
     const dia_pagado      = !!o.dia_pagado && !pago_orden;
     const dia_pagado_moto = !!o.dia_pagado_moto && !pago_orden_moto;
     const limpia = { ...o };
-    for (const k of Object.keys(limpia)) if (/^p[tm]_/.test(k)) delete limpia[k];
+    for (const k of Object.keys(limpia)) if (/^[pr][tm]_/.test(k)) delete limpia[k];
     return {
       ...limpia,
       dia_pagado_raw: !!o.dia_pagado, dia_pagado_moto_raw: !!o.dia_pagado_moto,
       dia_pagado, dia_pagado_moto,
       pago_orden, pago_orden_moto,
+      pago_orden_revision: pagoOrdenDeFila(o, 'rt'),
+      pago_orden_moto_revision: pagoOrdenDeFila(o, 'rm'),
       pagado_tienda: dia_pagado || !!pago_orden,
       pagado_moto: dia_pagado_moto || !!pago_orden_moto,
       dia_moto_sin_liquidacion: !!o.dia_moto_sin_liquidacion,
@@ -277,5 +296,5 @@ module.exports = {
   aCentimos, aSoles,
   calcularOrdenCaja, filtroFecha, ordenesCaja, ordenesPrepagadas, cuadreCaja,
   TIPO_COMPROBANTE_PREPAGO, TIPO_COMPROBANTE_PAGO_TIENDA, TIPO_COMPROBANTE_PAGO_MOTO,
-  SQL_PAGO_ORDEN_VIGENTE, SQL_COLS_PAGO_ORDEN, pagoOrdenDeFila, pagoOrdenParaPantalla, sinColsPagoOrden,
+  SQL_PAGO_ORDEN_VIGENTE, SQL_PAGO_ORDEN_REVISION, SQL_COLS_PAGO_ORDEN, pagoOrdenDeFila, pagoOrdenParaPantalla, sinColsPagoOrden,
 };

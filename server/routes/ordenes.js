@@ -14,6 +14,7 @@ const { requireAuth, requireRol } = require('../middleware/auth');
 const { r2Habilitado, generarUrlSubidaEvidencia, esUrlDeOrden } = require('../r2');
 const { guardarFoto, rutaArchivo, existeFoto } = require('../almacenamiento-local');
 const { tipoAvisoDeOrden, registrarAvisoSiNace, registrarAvisoObservacion } = require('../avisos');
+const { revisarCajaTrasOrden } = require('../caja-revision');
 /* Libro ALMACÉN: todo cambio de una orden que pueda moverla de manos
    va en una transacción junto con sincronizarCustodia (server/almacen.js) */
 const { enTransaccion, sincronizarCustodia, ETAPA_POR_RECIBIR, ETAPA_POR_LIBERAR,
@@ -21,6 +22,17 @@ const { enTransaccion, sincronizarCustodia, ETAPA_POR_RECIBIR, ETAPA_POR_LIBERAR
 
 /* Todas las rutas de este archivo exigen sesión */
 router.use(requireAuth);
+
+/* Caja (D-041): las rutas que pueden cambiar la plata de un día ya
+   pagado (estado, medio de pago, montos, tienda, moto, fecha). Leen la
+   tienda y el moto de la orden ANTES y, si el guardado salió bien,
+   revisan los AJUSTES de los de antes y los de después (avisos al admin
+   y a quien tenga que pagar). Nunca frenan ni hacen fallar el guardado.
+   Una ruta nueva que cambie algo de eso se suma a esta lista. */
+router.patch([
+  '/:id/estado', '/:id/resolver', '/:id/completo', '/:id/asignar', '/:id/devolver',
+  '/:id/devolver-tienda', '/:id/medio-pago', '/:id/sin-ingreso', '/:id/completar-datos',
+], revisarCajaTrasOrden(getPool));
 
 /* Roles que pueden modificar datos operativos */
 const GESTORES = ['admin', 'operador'];
@@ -348,9 +360,30 @@ function filtroAsignacion(usuario, request) {
    almacenero, pero él SOLO las de devolución (la que saca al recibir el
    paquete y la de la entrega a la tienda). puedeTocarOrden no lo incluye
    a propósito: con eso podría escribir cualquier cosa de la orden. */
-async function puedeSubirFoto(usuario, ordenId, tipo, pool) {
+async function puedeSubirFoto(usuario, ordenId, tipo, pool, idSubida) {
   if (usuario.rol === 'almacenero') return TIPOS_FOTO_DEVOLUCION.includes(tipo);
+  /* Autogestión de la Caja (D-041): la tienda / el moto sube SOLO el
+     comprobante de SU pago de una orden, con el idSubida de ese pago */
+  if (usuario.rol === 'tienda' || (usuario.rol === 'motorizado' && TIPOS_FOTO_COMPROBANTE.includes(tipo))) {
+    return comprobantePropio(usuario, ordenId, tipo, pool, idSubida);
+  }
   return puedeTocarOrden(usuario, ordenId, pool);
+}
+
+/* ¿El comprobante es del pago de una orden que hizo esta tienda / este
+   moto? (caja_pagos_ordenes con ese id_subida_foto, de su lado y suya) */
+async function comprobantePropio(usuario, ordenId, tipo, pool, idSubida) {
+  const esTienda = usuario.rol === 'tienda';
+  if (tipo !== (esTienda ? TIPO_COMPROBANTE_PAGO_TIENDA : TIPO_COMPROBANTE_PAGO_MOTO)) return false;
+  const idDuenio = esTienda ? usuario.id_tienda : usuario.id_motorizado;
+  if (!idDuenio || typeof idSubida !== 'string' || !/^[0-9a-f-]{36}$/i.test(idSubida)) return false;
+  const r = await pool.request()
+    .input('id', sql.BigInt, ordenId).input('id_subida', sql.UniqueIdentifier, idSubida.toLowerCase())
+    .input('lado', sql.NVarChar, esTienda ? 'tienda' : 'moto').input('duenio', sql.Int, idDuenio)
+    .query(`SELECT TOP 1 1 AS x FROM caja_pagos_ordenes
+            WHERE id_orden = @id AND id_subida_foto = @id_subida AND lado = @lado AND origen = @lado
+              AND ${esTienda ? 'id_tienda' : 'id_motorizado'} = @duenio`);
+  return r.recordset.length > 0;
 }
 
 /* Verifica que un motorizado solo toque órdenes suyas */
@@ -2253,7 +2286,7 @@ router.patch('/:id/sin-ingreso', requireRol(...GESTORES), soloAdminSiAnulada, as
 router.post('/:id/evidencia/presigned', async (req, res) => {
   try {
     const pool = await getPool();
-    if (!(await puedeSubirFoto(req.usuario, req.params.id, req.body.tipo, pool))) {
+    if (!(await puedeSubirFoto(req.usuario, req.params.id, req.body.tipo, pool, req.body.idSubida))) {
       return res.status(403).json({ error: 'No puedes subir evidencia para esta orden' });
     }
 
@@ -2425,7 +2458,8 @@ async function rechazoPorTipoFoto(pool, usuario, ordenId, tipo) {
     tope = MAX_FOTOS_DEVOLUCION;
     mensaje = `Esta orden ya tiene ${MAX_FOTOS_DEVOLUCION} fotos de devolución`;
   } else if (TIPOS_FOTO_COMPROBANTE.includes(tipo)) {
-    if (!GESTORES.includes(usuario.rol)) {
+    /* La tienda / el moto ya pasó por comprobantePropio (puedeSubirFoto) */
+    if (!GESTORES.includes(usuario.rol) && usuario.rol !== 'tienda' && usuario.rol !== 'motorizado') {
       return { status: 403, error: 'Solo un administrador u operador puede subir comprobantes de pago' };
     }
     tope = MAX_FOTOS_COMPROBANTE_POR_TIPO;
@@ -2473,7 +2507,7 @@ async function registrarFoto(pool, ordenId, tipo, url, idSubida) {
 router.post('/:id/foto/registrar', async (req, res) => {
   try {
     const pool = await getPool();
-    if (!(await puedeSubirFoto(req.usuario, req.params.id, req.body && req.body.tipo, pool))) {
+    if (!(await puedeSubirFoto(req.usuario, req.params.id, req.body && req.body.tipo, pool, req.body && req.body.idSubida))) {
       return res.status(403).json({ error: 'No puedes agregar fotos a esta orden' });
     }
 
@@ -2525,7 +2559,7 @@ router.post('/:id/foto/local',
   async (req, res) => {
     try {
       const pool = await getPool();
-      if (!(await puedeSubirFoto(req.usuario, req.params.id, req.query.tipo, pool))) {
+      if (!(await puedeSubirFoto(req.usuario, req.params.id, req.query.tipo, pool, req.query.idSubida))) {
         return res.status(403).json({ error: 'No puedes agregar fotos a esta orden' });
       }
       if (r2Habilitado()) {

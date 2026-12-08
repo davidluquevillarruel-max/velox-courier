@@ -295,7 +295,10 @@ function _paramsCajaTiendas() {
 function _saldoCajaHTML(saldo, grande) {
   saldo = parseFloat(saldo) || 0;
   var clase = saldo > 0 ? 'pos' : saldo < 0 ? 'neg' : 'cero';
-  var texto = saldo > 0 ? 'nos debe' : saldo < 0 ? 'le debemos' : 'saldado';
+  /* La tienda / el moto lo lee desde su lado (D-041) */
+  var texto = _esDuenioCaja()
+    ? (saldo > 0 ? 'le debés a Velox' : saldo < 0 ? 'Velox te debe' : 'saldado')
+    : (saldo > 0 ? 'nos debe' : saldo < 0 ? 'le debemos' : 'saldado');
   if (!grande) {
     return '<span class="caja-saldo ' + clase + '" style="font-size:12px">' + (saldo < 0 ? '− ' : '') + _solesCaja(saldo) +
       ' <span style="font-weight:500">· ' + texto + '</span></span>';
@@ -340,7 +343,7 @@ var _CAJA_DIAS_POR_PAGINA = 15;
 var _LADOS_DIAS_UI = {
   tienda: {
     api: 'tiendas', campoId: 'id_tienda',
-    nombre: function(id) { var t = _tiendaCaja(id); return t ? t.tienda : 'la tienda'; },
+    nombre: function(id) { if (_miCaja) return _miCaja.nombre; var t = _tiendaCaja(id); return t ? t.tienda : 'la tienda'; },
     columnas: [{ titulo: 'Delivery', campo: 'delivery' }, { titulo: 'Cobrado', campo: 'retenido' }],
     /* monto > 0 = la tienda nos debe */
     sentidoCorto: function(m) { return (m > 0 ? 'nos paga ' : m < 0 ? 'le pagamos ' : '') + _solesCaja(m); },
@@ -352,7 +355,7 @@ var _LADOS_DIAS_UI = {
   },
   moto: {
     api: 'motorizados', campoId: 'id_motorizado',
-    nombre: function(id) { var m = _motoCaja(id); return m ? m.motorizado : 'el motorizado'; },
+    nombre: function(id) { if (_miCaja) return _miCaja.nombre; var m = _motoCaja(id); return m ? m.motorizado : 'el motorizado'; },
     columnas: [{ titulo: 'Efectivo', campo: 'efectivo' }, { titulo: 'Yape', campo: 'yape' }, { titulo: 'Su pago', campo: 'pago' }],
     /* monto > 0 = el moto tiene plata de Velox (nos la entrega) */
     sentidoCorto: function(m) { return (m > 0 ? 'el moto nos entrega ' : m < 0 ? 'le pagamos ' : '') + _solesCaja(m); },
@@ -366,8 +369,14 @@ var _LADOS_DIAS_UI = {
 
 /* Las tiendas / motos abiertas */
 function _mapaDiasCaja(lado) { return lado === 'moto' ? _motoDetalles : _cajaDetallesTienda; }
-function _repintarCaja(lado) { if (lado === 'moto') pintarMotosCaja(); else pintarTiendasCaja(); }
-function _recargarListaLado(lado) { if (lado === 'moto') renderMotosCaja(); else renderTiendasCaja(); }
+function _repintarCaja(lado) {
+  if (_miCaja) { _pintarMiCaja(); return; }      /* la Caja de la tienda / del moto */
+  if (lado === 'moto') pintarMotosCaja(); else pintarTiendasCaja();
+}
+function _recargarListaLado(lado) {
+  if (_miCaja) { _recargarDetalleDias(_miCaja.lado, _miCaja.id); return; }
+  if (lado === 'moto') renderMotosCaja(); else renderTiendasCaja();
+}
 
 function _nuevoDetalleDiasCaja() {
   return { per: { modo: 'dias', tipo: '', desde: '', hasta: '' }, pagina: 1, abiertos: {}, data: null, error: false };
@@ -387,8 +396,8 @@ function _tablaPedidosTiendaHTML(d, nombre) {
       '<td>' + _saldoCajaHTML(p.saldo, false) + '</td>' +
       '<td>' + (p.pago_oficina === 'pre' ? 'Prepago' : 'Postpago') + '</td>' +
       '<td>' + _celdaPagoOrdenHTML(p, 'tienda', nombre) + '</td>' +
-      '<td><button class="btn btn-sm" title="Editar orden" onclick="editarOrdenDesdeCaja(' + p.id + ',' + (p.dia_pagado ? 1 : 0) + ',\'' + p.fecha + '\')">' +
-        '<i class="ti ti-pencil"></i> Editar</button></td>' +
+      '<td>' + (_esGestorCaja() ? '<button class="btn btn-sm" title="Editar orden" onclick="editarOrdenDesdeCaja(' + p.id + ',' + (p.dia_pagado ? 1 : 0) + ',\'' + p.fecha + '\')">' +
+        '<i class="ti ti-pencil"></i> Editar</button>' : '') + '</td>' +
     '</tr>';
   }).join('');
   if (!filas) filas = '<tr><td colspan="9" style="text-align:center;padding:12px;color:var(--color-text-tertiary)">Sin órdenes en la Caja este día</td></tr>';
@@ -414,8 +423,8 @@ function _tablaPedidosMotoHTML(idMoto, fecha, d, nombre) {
       '<td>' + _solesCaja(p.pago_moto) + '</td>' +
       '<td>' + _saldoCajaHTML(p.saldo, false) + '</td>' +
       '<td>' + _celdaPagoOrdenHTML(p, 'moto', nombre) + '</td>' +
-      '<td><button class="btn btn-sm" title="Editar orden" onclick="editarOrdenDesdeCaja(' + p.id + ',' + (p.dia_pagado ? 1 : 0) + ',\'' + p.fecha + '\',\'moto\')">' +
-        '<i class="ti ti-pencil"></i> Editar</button></td>' +
+      '<td>' + (_esGestorCaja() ? '<button class="btn btn-sm" title="Editar orden" onclick="editarOrdenDesdeCaja(' + p.id + ',' + (p.dia_pagado ? 1 : 0) + ',\'' + p.fecha + '\',\'moto\')">' +
+        '<i class="ti ti-pencil"></i> Editar</button>' : '') + '</td>' +
     '</tr>';
   }).join('');
   if (!filas) filas = '<tr><td colspan="9" style="text-align:center;padding:12px;color:var(--color-text-tertiary)">Sin órdenes en la Caja este día</td></tr>';
@@ -537,14 +546,22 @@ function _detalleDiasHTML(lado, id, nombre) {
   /* Los dos botones, con quién le paga a quién */
   var pg = j.pagable, dt = j.deuda;
   var nota = function(x) {
-    return x.dias_en_proceso && x.dias_en_proceso.length
-      ? 'No se pagan (órdenes en proceso): ' + _escCaja(_diasEnProcesoTexto(x.dias_en_proceso)) : '';
+    var partes = [];
+    if (x.dias_en_proceso && x.dias_en_proceso.length) partes.push('No se pagan (órdenes en proceso): ' + _escCaja(_diasEnProcesoTexto(x.dias_en_proceso)));
+    if (x.dias_en_revision && x.dias_en_revision.length) partes.push('En revisión: ' + x.dias_en_revision.map(_ddmmCaja).join(', '));
+    return partes.join(' · ');
   };
+  /* La tienda / el moto: lo que le debe a Velox (el servidor ya los suma así) */
+  var duenio = _esDuenioCaja();
   var botones = '<div class="caja-tienda-botones">' +
       '<button type="button" class="btn caja-btn-amarillo" ' + (pg.dias ? '' : 'disabled ') +
-        'onclick="pagarRangoCaja(' + pre + ',false,this)">Marcar pagado · días seleccionados (' + _escCaja(cfg.sentidoCorto(pg.monto)) + ')</button>' +
+        'onclick="pagarRangoCaja(' + pre + ',false,this)">' +
+        (duenio ? 'Pagar · días seleccionados (' + _solesCaja(pg.monto) + ')'
+                : 'Marcar pagado · días seleccionados (' + _escCaja(cfg.sentidoCorto(pg.monto)) + ')') + '</button>' +
       '<button type="button" class="btn caja-btn-azul" ' + (dt.dias ? '' : 'disabled ') +
-        'onclick="pagarRangoCaja(' + pre + ',true,this)">Marcar pagado · ' + cfg.deuda + ' (' + _escCaja(cfg.sentidoCorto(dt.monto)) + ')</button>' +
+        'onclick="pagarRangoCaja(' + pre + ',true,this)">' +
+        (duenio ? 'Pagar · todo lo que le debo a Velox (' + _solesCaja(dt.monto) + ')'
+                : 'Marcar pagado · ' + cfg.deuda + ' (' + _escCaja(cfg.sentidoCorto(dt.monto)) + ')') + '</button>' +
     '</div>' +
     (nota(dt) || nota(pg) ? '<div class="caja-dia-enproceso" style="margin:-4px 0 8px;max-width:none">' + (nota(dt) || nota(pg)) + '</div>' : '');
 
@@ -942,13 +959,15 @@ async function _iniciarPagoCaja(lado, id, rango, btn) {
     if (typeof showNotif === 'function') {
       showNotif(pg.dias_en_proceso.length
         ? 'Lo pendiente tiene órdenes en proceso (' + _diasEnProcesoTexto(pg.dias_en_proceso) + '): se paga cuando se cierren.'
+        : (pg.dias_en_revision || []).length ? 'Lo pendiente tiene un pago en revisión: se resuelve cuando la oficina lo revise.'
+        : _esDuenioCaja() ? 'No le debés nada a Velox en ese período.'
         : 'No hay nada pendiente para pagar.', 4000);
     }
     return;
   }
   var texto = rango ? _rangoTextoCaja(rango.desde, rango.hasta)
-                    : 'toda la deuda (' + _rangoTextoCaja(pg.desde, pg.hasta) + ')';
-  var sentido = cfg.sentidoCorto(pg.monto);
+                    : (_esDuenioCaja() ? 'todo lo que le debés (' : 'toda la deuda (') + _rangoTextoCaja(pg.desde, pg.hasta) + ')';
+  var sentido = _esDuenioCaja() ? 'le pagás a Velox ' + _solesCaja(pg.monto) : cfg.sentidoCorto(pg.monto);
   _abrirPasoFotoPago(lado, id, nombre,
     texto.charAt(0).toUpperCase() + texto.slice(1) + ' · ' + pg.dias + ' día' + (pg.dias === 1 ? '' : 's') + ' · ' +
     sentido.charAt(0).toUpperCase() + sentido.slice(1));
@@ -1445,6 +1464,9 @@ window.toggleDetalleMotoCaja = function(idMoto) { return _toggleDetalleCaja('mot
 
 /* ── Init ── */
 window.initCaja = function() {
+  /* La tienda y el moto: SU Caja (autogestión, D-041), sin pestañas ni listas */
+  _miCaja = null;
+  if (_esDuenioCaja()) { _initMiCaja(); return; }
   _cajaFiltroDesde = ''; _cajaFiltroHasta = '';
   _cajaFiltroPago  = 'pendientes';
   _cajaResumenTiendas = null; _cajaDetallesTienda = {}; _cajaFirmaTiendas = '';
@@ -1658,6 +1680,7 @@ function _retenidoTiendaCajaHTML(p) {
 }
 
 function _refrescarCajaLado(lado) {
+  if (_miCaja) { _recargarDetalleDias(_miCaja.lado, _miCaja.id); return; }
   if (lado === 'moto') { if (typeof renderMotosCaja === 'function') renderMotosCaja(); }
   else if (typeof renderTiendasCaja === 'function') renderTiendasCaja();
 }
@@ -2031,7 +2054,95 @@ window.abrirDuenioEnCaja = async function(lado, id, fecha, nombre) {
 /* "Abrir" de una notificación desde otra página: Caja lo abre al entrar */
 var _cajaAbrirAlEntrar = null;
 window.abrirDuenioDesdeAviso = function(lado, id, fecha, nombre) {
+  if (_esDuenioCaja()) { _abrirDiaMiCaja(fecha); return; }
   if (document.getElementById('tbody-tiendas-caja')) { abrirDuenioEnCaja(lado, id, fecha, nombre); return; }
   _cajaAbrirAlEntrar = { lado: lado, id: id, fecha: fecha, nombre: nombre };
   if (typeof showPage === 'function') showPage('caja');
 };
+
+/* ════════════════════════════════════════════
+   LA CAJA DE LA TIENDA / DEL MOTO (autogestión, D-041)
+   El ítem "Caja" de su menú abre esta misma página, pero sin pestañas,
+   listas ni indicadores: SU detalle por días (el mismo _detalleDiasHTML de
+   los gestores, con su filtro, sus días y sus órdenes). Solo paga lo que
+   le debe a Velox (NO / amarillo / azul / pagar ajuste) con el comprobante
+   y SU contraseña: queda EN REVISIÓN hasta que la oficina lo apruebe. Lo
+   que Velox le debe lo ve, sin botón. El id sale de la sesión (el servidor
+   igual usa el del token).
+════════════════════════════════════════════ */
+var _miCaja = null;   /* { lado: 'tienda' | 'moto', id, nombre, firma } */
+var _miCajaAbrirFecha = '';
+
+function _initMiCaja() {
+  var u = {};
+  try { u = JSON.parse(localStorage.getItem('velox_usuario') || '{}'); } catch (e) {}
+  var lado = u.rol === 'tienda' ? 'tienda' : 'moto';
+  var id = lado === 'tienda' ? u.id_tienda : u.id_motorizado;
+  var root = document.getElementById('mi-caja');
+  /* Afuera las pestañas y las listas de los gestores */
+  ['caja-tabs', 'tab-tiendas', 'tab-liquidez', 'tab-motorizados'].forEach(function(x) {
+    var el = document.getElementById(x); if (el) el.style.display = 'none';
+  });
+  if (!root) return;
+  root.style.display = 'block';
+  if (!id) { root.innerHTML = '<div class="caja-tenue" style="padding:16px">Tu usuario no está vinculado a ' + (lado === 'tienda' ? 'una tienda' : 'un motorizado') + '.</div>'; return; }
+  _miCaja = { lado: lado, id: id, nombre: lado === 'tienda' ? 'Tu tienda' : (u.nombre || 'Vos'), firma: '' };
+  _cajaDetallesTienda = {}; _motoDetalles = {};
+  _cerrarFotosPago();
+  var st = _nuevoDetalleDiasCaja();
+  /* "Abrir" de un aviso: ese día */
+  if (_miCajaAbrirFecha) {
+    st.per = { modo: 'periodo', tipo: 'rango', desde: _miCajaAbrirFecha, hasta: _miCajaAbrirFecha };
+    _miCajaAbrirFecha = '';
+  }
+  _mapaDiasCaja(lado)[id] = st;
+  _pintarMiCaja();
+  _recargarDetalleDias(lado, id);
+  _nombreMiCaja(lado, id);
+  if (typeof iniciarRefrescoAutomatico === 'function') {
+    iniciarRefrescoAutomatico('mi-caja', function() { if (_miCaja) _recargarDetalleDias(_miCaja.lado, _miCaja.id); });
+  }
+}
+
+/* El nombre de su tienda / moto, para los títulos (no es plata) */
+async function _nombreMiCaja(lado, id) {
+  try {
+    var r = await fetch(API + (lado === 'tienda' ? '/tiendas' : '/motorizados'));
+    if (!r.ok) return;
+    var lista = await r.json();
+    var x = (Array.isArray(lista) ? lista : []).find(function(t) { return String(t.id) === String(id); });
+    if (x && _miCaja && x.nombre) { _miCaja.nombre = x.nombre; _miCaja.firma = ''; _pintarMiCaja(); }
+  } catch (e) { /* queda el nombre genérico */ }
+}
+
+function _pintarMiCaja() {
+  var root = document.getElementById('mi-caja');
+  if (!root || !_miCaja) return;
+  var esMoto = _miCaja.lado === 'moto';
+  var html =
+    '<div class="page-title" style="margin-bottom:4px">Mi Caja</div>' +
+    '<div class="page-sub">' + (esMoto
+      ? 'Lo que tenés de Velox (efectivo y Yape) menos tu pago, día por día. Verde = le entregás a Velox · Ámbar = Velox te paga.'
+      : 'Tu saldo con Velox, día por día. Verde = le pagás a Velox · Ámbar = Velox te paga.') +
+    ' Pagás lo que le debés con el comprobante y tu contraseña: queda <strong>en revisión</strong> hasta que la oficina lo apruebe.</div>' +
+    '<div class="card mi-caja-card">' + _detalleDiasHTML(_miCaja.lado, _miCaja.id, _miCaja.nombre) + '</div>';
+  if (html === _miCaja.firma) return;
+  _miCaja.firma = html;
+  _conScrollCaja(root, function() { root.innerHTML = html; });
+}
+
+/* "Abrir" de un aviso de la Caja, para la tienda / el moto: su Caja en ese día */
+function _abrirDiaMiCaja(fecha) {
+  if (_miCaja && document.getElementById('mi-caja')) {
+    var st = _mapaDiasCaja(_miCaja.lado)[_miCaja.id];
+    if (st && fecha) {
+      st.per = { modo: 'periodo', tipo: 'rango', desde: fecha, hasta: fecha };
+      st.pagina = 1; st.abiertos = {}; st.data = null;
+      _pintarMiCaja();
+      _recargarDetalleDias(_miCaja.lado, _miCaja.id);
+    }
+    return;
+  }
+  _miCajaAbrirFecha = fecha || '';
+  if (typeof showPage === 'function') showPage('caja');
+}

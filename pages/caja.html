@@ -3,7 +3,11 @@
      La lógica vive en js/caja.js
      ============================================================ -->
 
-<div style="display:flex;gap:0;margin-bottom:24px;border-bottom:1.5px solid var(--color-border-tertiary)">
+<!-- La Caja de la tienda / del moto (autogestión, D-041): la pinta
+     _pintarMiCaja en js/caja.js; para ellos se esconden las pestañas -->
+<div id="mi-caja" style="display:none"></div>
+
+<div id="caja-tabs" style="display:flex;gap:0;margin-bottom:24px;border-bottom:1.5px solid var(--color-border-tertiary)">
   <button class="caja-tab active" onclick="cambiarTab('tiendas',this)">
     <i class="ti ti-building-store"></i> Tiendas
   </button>

@@ -10,7 +10,7 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 8 de diciembre de 2026 (autogestión de la Caja, parte 2).
+Última actualización: 8 de diciembre de 2026 (autogestión de la Caja, parte 3).
 
 - **DEPLOY PENDIENTE (subido a `origin/main` el 8/12/2026; D-039 y D-040).** Entra el detalle por días de
   Caja → Tiendas y de Caja → Motorizados (las partes de abajo). **Dos migraciones, en este orden, con
@@ -147,6 +147,37 @@ Velox Courier — internal management system for a courier/delivery company in L
       ajuste → foto → ventana con contraseña → SÍ sin ajuste ("Ajuste pagado · PRUEBA CAJA · 02/10 · S/
       40.00"); notificaciones con los ajustes del 03/10 (moto) y 04/10 (tienda); "Abrir" desde Pedidos → la
       Caja del moto en el 03/10 amarillo. c31 95 de 95 otra vez.
+  - **Parte 3: la Caja de la tienda y del moto (8/12, commit local; solo frontend).** `js/caja.js`,
+    `js/navigation.js`, `js/notificaciones.js`, `pages/caja.html`, `css/components.css`.
+    - **Ítem "Caja" en el menú de la tienda y del moto** (Mi cuenta y Gestión / Motorizado quedan como
+      estaban); `showPage('caja')` permitido para los dos. Es la MISMA página: `initCaja` ve el rol y llama a
+      `_initMiCaja()`, que esconde las pestañas y las listas (`#caja-tabs`, `#tab-*`) y pinta en `#mi-caja`
+      ("Mi Caja") SU detalle por días: el mismo `_detalleDiasHTML` de los gestores, con su filtro, sus
+      días, sus órdenes, el ámbar de lo que está en revisión, el amarillo del ajuste y el rechazo con su
+      motivo. Estado en `_miCaja = { lado, id, nombre }` (id de la sesión; el servidor usa el del token);
+      `_repintarCaja` / `_recargarListaLado` / `_refrescarCajaLado` lo respetan; refresco de 8 s propio.
+    - **Solo paga lo que le debe a Velox:** NO (día y orden) solo con saldo > 0; si no, "NO · te lo paga
+      Velox" sin botón. Botones "Pagar · días seleccionados (S/ x)" y "Pagar · todo lo que le debo a Velox
+      (S/ x)" (el servidor ya los suma solo con lo positivo). "Pagar ajuste" solo si el ajuste es a favor
+      de Velox ("el ajuste te lo paga Velox" si no). Sin "Editar" en sus órdenes, sin Deshacer ni Aprobar.
+    - **Textos desde su lado:** "le debés a Velox" / "Velox te debe" (`_saldoCajaHTML`), "Le pagás a Velox
+      S/ x", "Pagarle a Velox", y "Queda en revisión hasta que la oficina lo apruebe"; al confirmar, "Pago
+      enviado: S/ x · queda en revisión". La orden suelta también pide SU contraseña (su form con su
+      usuario escondido, como el resto).
+    - **Notificaciones de la tienda y del moto** (`_pintarAvisosDuenio`): la tienda ahora tiene el botón; el
+      moto suma los de la Caja a los de reasignaciones. "Pago aprobado · Se aprobó tu pago de S/ x del
+      01/10", "Pago rechazado · …: el motivo", "Ajuste del 03/10: tenés que pagarle a Velox S/ x", con
+      **Abrir** (su Caja en ese día: `_abrirDiaMiCaja`) y **Entendido**.
+    - **Arreglo de paso:** el `:hover` de `.btn` dejaba "Confirmar pago" / "Aprobar" en blanco sobre claro.
+    - **Probado el 8/12** (3001, a 375 px, toques reales; cámara y colas reemplazadas SOLO en la prueba):
+      tienda: menú con Caja y Notificaciones, "Mi Caja" sin listas, los botones en S/ 0.00 (no le debe
+      nada en el período), 04/10 amarillo "el ajuste te lo paga Velox", el 01/10 con 5 órdenes con NO y 4
+      "te lo paga Velox", sin Editar; NO de PRB-04 → "Le pagás a Velox S/ 10.00" → contraseña mal = error
+      en rojo y el campo vacío → la buena = EN REVISIÓN (sin Aprobar) y el comprobante a la cola; la
+      oficina lo rechaza → la tienda ve "Pago rechazado … El comprobante es de otra orden", Abrir → su Caja
+      en el 01/10. Moto: "Pagar · días seleccionados (S/ 114.00)", NO del 01/10 → foto → "Pagarle a Velox"
+      → contraseña → el 01/10 en ámbar y los botones en S/ 0.00; la oficina lo aprueba → "Pago aprobado …
+      S/ 114.00 del 01/10" → Entendido → contador en 0. Datos de la prueba borrados.
 
 - **Arreglo: pagar en la Caja ya no toca el buscador ni saca al usuario de donde estaba (8/12, subido
   el 8/12, falta el deploy; va con D-039 / D-040; solo frontend).** `js/caja.js`, `pages/caja.html`.

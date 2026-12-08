@@ -9,8 +9,9 @@ function showPage(id) {
   /* ── Restricciones por rol ── */
   if (sesion) {
     var rol = sesion.rol;
-    var _moto   = ['motorizados','gestion-motos','evidencias','asignacion','usuarios'];
-    var _tienda = ['clientes','evidencias','usuarios'];
+    /* 'caja': su propia Caja (autogestión, D-041; el servidor la limita a lo suyo) */
+    var _moto   = ['motorizados','gestion-motos','evidencias','asignacion','usuarios','caja'];
+    var _tienda = ['clientes','evidencias','usuarios','caja'];
 
     if (rol === 'motorizado' && !_moto.includes(id))   id = 'motorizados';
     /* Almacenero: solo Almacén (el servidor le da 403 en todo lo demás) */
@@ -192,20 +193,20 @@ function _aplicarPermisosPorRol() {
 
   if (sesion.rol === 'motorizado') {
     /* Motorizado: ocultar todo menos lo suyo */
-    ['nav-pedidos','nav-pendiente-devolucion','nav-devolucion-tienda','nav-clientes','nav-tiendas','nav-tarifas','nav-caja'].forEach(function(navId) {
+    ['nav-pedidos','nav-pendiente-devolucion','nav-devolucion-tienda','nav-clientes','nav-tiendas','nav-tarifas'].forEach(function(navId) {
       var el = document.getElementById(navId); if (el) el.style.display = 'none';
     });
-    ['nav-motorizados','nav-evidencias','nav-asignacion','nav-usuarios'].forEach(function(navId) {
+    ['nav-motorizados','nav-evidencias','nav-asignacion','nav-usuarios','nav-caja'].forEach(function(navId) {
       var el = document.getElementById(navId); if (el) el.style.display = '';
     });
 
   } else if (sesion.rol === 'tienda') {
     /* Tienda: solo ve Clientes, Evidencias y su usuario */
-    ['nav-pedidos','nav-pendiente-devolucion','nav-devolucion-tienda','nav-motorizados','nav-tiendas','nav-tarifas','nav-caja',
+    ['nav-pedidos','nav-pendiente-devolucion','nav-devolucion-tienda','nav-motorizados','nav-tiendas','nav-tarifas',
      'nav-asignacion'].forEach(function(navId) {
       var el = document.getElementById(navId); if (el) el.style.display = 'none';
     });
-    ['nav-clientes','nav-evidencias','nav-usuarios'].forEach(function(navId) {
+    ['nav-clientes','nav-evidencias','nav-usuarios','nav-caja'].forEach(function(navId) {
       var el = document.getElementById(navId); if (el) el.style.display = '';
     });
     /* Para la tienda, Clientes / Tiendas es su propia cuenta (js/clientes.js,

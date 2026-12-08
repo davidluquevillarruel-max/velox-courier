@@ -12,8 +12,10 @@
    El servidor esconde solo los que ya no aplican (la orden cambió).
    Contador: cada 20 s mientras la pestaña está a la vista.
 
-   El MOTORIZADO tiene el mismo botón, siempre visible (aunque esté en
-   0), con SUS avisos, que salen de GET /reasignaciones/mias
+   La TIENDA y el MOTORIZADO (D-041) tienen el mismo botón, siempre
+   visible, con los avisos de SU Caja (pago aprobado / rechazado con el
+   motivo, ajuste que tienen que pagar: "Abrir" lleva a su Caja en ese
+   día). El MOTORIZADO además, con SUS avisos, que salen de GET /reasignaciones/mias
    (js/reasignaciones.js, panelNotificacionesMotoHTML): pedidos que le
    llegaron para aceptar (No / Sí, la acepto) y las respuestas a lo que
    él mandó ("X aceptó" / "X no aceptó", con "Entendido"). El contador
@@ -32,6 +34,11 @@ function _avisosEsGestor() {
   return !!s && (s.rol === 'admin' || s.rol === 'operador');
 }
 
+/* La tienda y el moto: sus avisos de la Caja (D-041) */
+function _avisosEsDuenio() {
+  var s = typeof _obtenerSesion === 'function' ? _obtenerSesion() : null;
+  return !!s && (s.rol === 'tienda' || s.rol === 'motorizado');
+}
 function _avisosEsMoto() {
   var s = typeof _obtenerSesion === 'function' ? _obtenerSesion() : null;
   return !!s && s.rol === 'motorizado';
@@ -67,9 +74,14 @@ function _pintarContadorAvisos(total) {
    pestaña figure escondida; el sondeo de 20 s no lee si no se ve */
 async function _refrescarContadorAvisos(forzar) {
   if (document.hidden && forzar !== true) return;
-  if (_avisosEsMoto()) {
-    /* Al terminar dispara velox:reasignaciones-leidas → _pintarAvisosMoto */
-    if (typeof cargarReasignacionesMias === 'function') cargarReasignacionesMias();
+  if (_avisosEsDuenio()) {
+    /* El moto: al terminar dispara velox:reasignaciones-leidas → _pintarAvisosDuenio */
+    if (_avisosEsMoto() && typeof cargarReasignacionesMias === 'function') cargarReasignacionesMias();
+    try {
+      var rc = await fetch(API + '/caja/avisos');
+      if (rc.ok) _avisosCaja = await rc.json();
+    } catch (e) { /* sin señal: se reintenta en el próximo ciclo */ }
+    _pintarAvisosDuenio();
     return;
   }
   try {
@@ -93,23 +105,29 @@ window.togglePanelNotificaciones = function() {
   panel.style.display = 'flex';
   document.getElementById('notif-capa').style.display = 'block';
   document.addEventListener('keydown', _escPanelAvisos);
-  if (_avisosEsMoto()) {
-    _pintarAvisosMoto();          /* lo último que se leyó, al instante */
+  if (_avisosEsDuenio()) {
+    _pintarAvisosDuenio();        /* lo último que se leyó, al instante */
     _refrescarContadorAvisos();   /* y lo fresco cuando llegue */
     return;
   }
   _cargarAvisos(true);
 };
 
-/* Contador y (si está abierto) panel del moto, con lo que ya leyó
-   js/reasignaciones.js: no va al servidor */
-function _pintarAvisosMoto() {
-  if (typeof totalNotificacionesMoto !== 'function') return;
-  _pintarContadorAvisos(totalNotificacionesMoto());
+/* Contador y (si está abierto) panel de la tienda / del moto, con lo que
+   ya se leyó (los avisos de la Caja y, del moto, js/reasignaciones.js):
+   no va al servidor */
+function _pintarAvisosDuenio() {
+  var esMoto = _avisosEsMoto() && typeof totalNotificacionesMoto === 'function';
+  var nMoto = esMoto ? totalNotificacionesMoto() : 0;
+  var total = nMoto + _avisosCaja.length;
+  _pintarContadorAvisos(total);
   var panel = document.getElementById('notif-panel');
   if (!panel || panel.style.display === 'none') return;
-  var html = _cabezaPanelAvisos('Notificaciones', totalNotificacionesMoto()) +
-    '<div class="notif-panel-lista">' + panelNotificacionesMotoHTML() + '</div>';
+  var cuerpo = _avisosCaja.map(_avisoCajaHTML).join('');
+  if (esMoto && (nMoto || !cuerpo)) cuerpo += panelNotificacionesMotoHTML();
+  if (!cuerpo) cuerpo = '<div class="aviso-vacio"><i class="ti ti-circle-check"></i> No tenés notificaciones.</div>';
+  var html = _cabezaPanelAvisos('Notificaciones', total) +
+    '<div class="notif-panel-lista">' + cuerpo + '</div>';
   if (panel._ultimoHtml === html) return;
   panel._ultimoHtml = html;
   panel.innerHTML = html;
@@ -212,7 +230,8 @@ var _AVISO_CAJA_TIPOS = {
 };
 function _avisoCajaHTML(a) {
   var t = _AVISO_CAJA_TIPOS[a.tipo] || { clase: '', icono: 'ti-cash', titulo: 'Caja' };
-  var quien = a.nombre ? (a.lado === 'moto' ? 'Moto ' : 'Tienda ') + _escAvisos(a.nombre) : '';
+  /* Al gestor le dice de quién es; la tienda / el moto ya sabe */
+  var quien = a.nombre && _avisosEsGestor() ? (a.lado === 'moto' ? 'Moto ' : 'Tienda ') + _escAvisos(a.nombre) : '';
   var detalle = [quien, a.fecha ? 'día ' + _fechaAviso(a.fecha).slice(0, 5) : '',
     '<span class="aviso-nowrap">' + _fechaAviso(a.creada_en) + '</span>'].filter(Boolean);
   /* El gestor cierra a mano solo los de ajuste; el dueño, los suyos */
@@ -310,11 +329,11 @@ window.marcarAvisosOrdenRevisados = async function(idOrden) {
 
 /* ── Arranque ─────────────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', function() {
-  if (!_avisosEsGestor() && !_avisosEsMoto()) return;
+  if (!_avisosEsGestor() && !_avisosEsDuenio()) return;
   if (_avisosEsMoto()) {
     /* Cada lectura de /reasignaciones/mias (este botón, o el refresco de
        "Mis entregas de hoy") repinta contador y panel */
-    window.addEventListener('velox:reasignaciones-leidas', _pintarAvisosMoto);
+    window.addEventListener('velox:reasignaciones-leidas', _pintarAvisosDuenio);
     /* Aceptó, rechazó, canceló o mandó algo: leer de nuevo */
     window.addEventListener('velox:reasignaciones', _refrescarContadorAvisos);
   }

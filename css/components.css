@@ -1865,6 +1865,9 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
 }
 .pago-orden-ledebemos small { display: block; font-weight: 500; }
 .btn-pagar-orden { background: var(--color-green); color: #fff; border-color: var(--color-green); }
+/* el :hover genérico de .btn dejaba la letra blanca sobre fondo claro (el texto desaparecía) */
+.btn-pagar-orden:hover, .pago-revision-aprobar:hover { background: var(--color-green); color: #fff; filter: brightness(0.95); }
+.pago-revision-rechazar:hover { background: var(--color-red-bg); color: var(--color-red-text); }
 .btn-pagar-orden:disabled { opacity: 0.6; }
 
 /* Autogestión de la Caja (D-041): EN REVISIÓN (ámbar claro, borde punteado)

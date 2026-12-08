@@ -12,6 +12,44 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 8 de diciembre de 2026.
 
+- **Caja → Motorizados: el detalle de cada moto POR DÍAS, parte 2: pantalla (8/12, en local, sin push;
+  usa las rutas y la migración de la parte 1, abajo).** `js/caja.js`, `pages/caja.html`.
+  - **Igual que Tiendas, con el MISMO código** (se generalizó el de D-039, no se copió):
+    `_LADOS_DIAS_UI.tienda` / `.moto` dicen la ruta (`tiendas` / `motorizados`), el campo del id, las
+    columnas de cada día (tienda: Delivery, Cobrado · moto: **Efectivo, Yape, Su pago**), cómo se dice
+    quién le paga a quién (`sentidoCorto`: tienda "nos paga / le pagamos S/ x", moto **"el moto nos
+    entrega / le pagamos S/ x"**; `sentidoLargo` para la ventana), el texto del azul ("toda la deuda de
+    la tienda" / **"toda la deuda del moto"**), la tabla de órdenes del día y la cola de la foto
+    (`encolarFotoPagoTienda` / `encolarFotoPagoMoto`). Sobre eso, todo es una sola función con el lado:
+    `_detalleDiasHTML(lado, id, nombre)`, `_pagoDiaHTML`, `_cargarDetalleDiasCaja`,
+    `_cargarOrdenesDiaCaja` (con `liq=0`), `_recargarAbiertosCaja` (el refresco de 8 s de cada lista),
+    `_toggleDetalleCaja`, `cajaDiasPeriodo`, `cajaDiasPagina`, `toggleDiaCaja`, `_iniciarPagoCaja`,
+    `pagarDiaCaja`, `pagarRangoCaja`, `continuarPagoTienda` (la ventana con contraseña; el lado sale de
+    `_pagoFotos.tipo`) y `deshacerDiaCaja`. Quedan como envoltorios de una línea:
+    `toggleDetalleTiendaCaja`, `toggleDetalleMotoCaja`, `marcarTiendaPagada`, `marcarMotoPagado`,
+    `_detalleTiendaHTML`, `_detalleMotoHTML`. `_pedidoDetalleCaja` busca las órdenes en los días
+    abiertos de los dos lados. El estado de cada moto abierto vive en `_motoDetalles[id]` (mismo
+    formato que `_cajaDetallesTienda`).
+  - **El filtro de arriba de la Caja queda solo para la lista de motos** (y el "Marcar pagado" de cada
+    fila, que ahora también pasa por foto + contraseña + monto). **El reporte del moto en imagen**
+    ("Generar reporte dd/mm", solo admin) ya no depende del filtro de arriba: va dentro de cada día
+    desplegado (`_tablaPedidosMotoHTML`, `.caja-dia-reporte`); se fueron `_reporteMotoCajaHTML` y
+    `_fechaReporteMotoCaja`.
+  - **Se fue "Pagos registrados"** también de Motorizados (cada día SÍ trae su comprobante): se
+    borraron `_liquidacionesHTML`, `toggleFotosLiquidacion`, `_cajaLiqAbiertas`, `_diasDifierenHTML`,
+    `_continuarPagoMoto` y sus estilos (`.caja-liqs`, `.caja-liq*`, `.caja-difiere-lista`).
+  - **En el celular**, las tarjetas de los días son las mismas: las columnas del lado son `cd-m1…cd-m3`
+    (antes `cd-del` / `cd-cob`); con 3 columnas (moto, `tr.cd-3`) la tarjeta usa cuatro columnas iguales.
+  - **Probado el 8/12** (3001, a 375 px, toques reales; cámara y colas reemplazadas SOLO en la prueba):
+    el ojito del moto PRUEBA CAJA abre en Últimos 7 días con 05 (NO apagado, 1 en proceso), 03 y 02 (SÍ)
+    y 01 (NO, S/ 114 nos debe), los botones "el moto nos entrega S/ 114.00"; el ojito del 01 con sus 11
+    órdenes y el reporte de ese día; pagar PRB-01 sola → el 01 con S/ 20 pendiente y "S/ 94.00 ya pagado
+    por orden"; NO del día → foto → ventana "El motorizado le entrega a Velox S/ 20.00" → contraseña →
+    SÍ (la foto a la cola de motos) solo por S/ 20; Deshacer con motivo → NO otra vez (en la base:
+    efectivo 30 + Yape 50 = lo cobrado, = la liquidación); el azul avisa "No se pagan: 05/10";
+    Cancelar vuelve a las fotos; "Marcar pagado" de la lista → foto con "El moto nos entrega S/ 20.00".
+    Tiendas, igual que antes (Delivery y Cobrado, sin reporte). Sin errores en consola.
+
 - **Caja → Motorizados: el detalle de cada moto POR DÍAS, parte 1: migración + servidor (8/12, en local,
   sin push). CON MIGRACIÓN NUEVA `velox_agregar_deshacer_pago_dia_moto.sql` (en esta PC:
   `D:\courier-velox\velox_agregar_deshacer_pago_dia_moto.sql`, gitignored; aplicada en local el 8/12, dio OK y una

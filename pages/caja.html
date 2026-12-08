@@ -262,6 +262,7 @@
 .caja-tienda-botones + .caja-dia-enproceso { max-width:none; }
 .pago-orden-no:disabled { opacity:0.45; cursor:not-allowed; filter:none; }
 .caja-dia-ordenes { padding:4px 0 10px 16px; }
+.caja-dia-reporte { display:flex; justify-content:flex-end; padding:8px 0 4px; }
 .caja-paginador { display:flex; align-items:center; justify-content:center; gap:10px; flex-wrap:wrap; padding:4px 0 10px; font-size:12px; color:var(--color-text-secondary); }
 @media (max-width: 768px) {
   /* El detalle va dentro de una celda de la lista, más ancha que la
@@ -269,8 +270,9 @@
      días se desliza adentro; así los botones no se cortan */
   .caja-tienda-dias { padding:8px 8px 4px; position:sticky; left:0; width:calc(100vw - 32px); box-sizing:border-box; }
   .caja-tienda-dias .caja-detalle { overflow-x:auto; }
-  /* Cada día, una tarjeta: día + NO/SÍ + ojito arriba; pedidos, delivery
-     y cobrado al medio; el pendiente abajo (la columna dice qué es) */
+  /* Cada día, una tarjeta: día + NO/SÍ + ojito arriba; pedidos y las
+     columnas del lado (cd-m1… : tienda delivery y cobrado; moto efectivo,
+     Yape y su pago) al medio; el pendiente abajo (data-l dice qué es) */
   .caja-dias-tabla, .caja-dias-tabla > tbody { display:block; width:100%; min-width:0 !important; }
   /* sin el mínimo de ancho ni la primera columna fija de las tablas del celular (responsive.css) */
   .caja-dias-tabla > tbody > tr.cd-fila > td { position:static !important; min-width:0 !important; background:transparent !important; box-shadow:none !important; }
@@ -278,21 +280,27 @@
   .caja-dias-tabla > tbody > tr { display:block; }
   .caja-dias-tabla > tbody > tr.cd-fila {
     display:grid; grid-template-columns:1fr 1fr 1fr auto; column-gap:10px; row-gap:4px; align-items:start;
-    grid-template-areas:"dia pago pago ver" "ped del cob cob" "pend pend pend pend";
+    grid-template-areas:"dia pago pago ver" "ped m1 m2 m2" "pend pend pend pend";
     padding:10px 4px; border-bottom:1px solid var(--color-border-tertiary);
+  }
+  /* tres columnas (moto): cuatro iguales, el ojito a la derecha */
+  .caja-dias-tabla > tbody > tr.cd-fila.cd-3 {
+    grid-template-columns:repeat(4, minmax(0, 1fr));
+    grid-template-areas:"dia pago pago ver" "ped m1 m2 m3" "pend pend pend pend";
   }
   .caja-dias-tabla > tbody > tr.cd-fila > td { display:block; padding:0; border:none; }
   .caja-dias-tabla .cd-dia { grid-area:dia; align-self:center; font-size:14px; }
-  .caja-dias-tabla .cd-ped { grid-area:ped; }
-  .caja-dias-tabla .cd-del, .caja-dias-tabla .cd-cob { white-space:nowrap; }
   .caja-dias-tabla .cd-dia strong { white-space:normal; }
-  .caja-dias-tabla .cd-del { grid-area:del; }
-  .caja-dias-tabla .cd-cob { grid-area:cob; }
+  .caja-dias-tabla .cd-ped { grid-area:ped; }
+  .caja-dias-tabla .cd-m1 { grid-area:m1; }
+  .caja-dias-tabla .cd-m2 { grid-area:m2; }
+  .caja-dias-tabla .cd-m3 { grid-area:m3; }
+  .caja-dias-tabla .cd-m1, .caja-dias-tabla .cd-m2, .caja-dias-tabla .cd-m3 { white-space:nowrap; }
   .caja-dias-tabla .cd-pend { grid-area:pend; }
   .caja-dias-tabla .cd-pago { grid-area:pago; }
-  .caja-dias-tabla .cd-ver { grid-area:ver; }
-  .caja-dias-tabla .cd-ped::before, .caja-dias-tabla .cd-del::before,
-  .caja-dias-tabla .cd-cob::before, .caja-dias-tabla .cd-pend::before {
+  .caja-dias-tabla .cd-ver { grid-area:ver; justify-self:end; }
+  .caja-dias-tabla .cd-ped::before, .caja-dias-tabla .cd-m1::before, .caja-dias-tabla .cd-m2::before,
+  .caja-dias-tabla .cd-m3::before, .caja-dias-tabla .cd-pend::before {
     content:attr(data-l); display:block; font-size:10px; font-weight:600; color:var(--color-text-tertiary); text-transform:uppercase;
   }
   .caja-dias-tabla .cd-pago .caja-dia-enproceso { max-width:150px; }
@@ -317,8 +325,6 @@
 .caja-cuadre.ok { background:var(--color-green-bg); color:var(--color-green-text); }
 .caja-cuadre.mal { background:var(--color-red-bg); color:var(--color-red-text); }
 .caja-difiere { font-size:11px; font-weight:600; color:var(--color-amber-text); margin-top:3px; white-space:nowrap; }
-.caja-difiere-lista { margin:10px 12px 4px 24px; padding:8px 12px; font-size:12px; color:var(--color-text-secondary); background:var(--color-amber-bg); border-radius:var(--radius-md); }
-.caja-difiere-lista .caja-difiere { margin:0 0 3px; }
 @media (max-width: 900px) { .caja-kpis-tiendas, .caja-kpis-real { grid-template-columns:repeat(2,1fr); } }
 
 /* ── Foto del pago (Marcar pagado) ── */
@@ -336,10 +342,4 @@
 .pago-foto-acciones { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .pago-foto-contador { margin-left:auto; font-size:12px; color:var(--color-text-secondary); }
 .pago-foto-pie { display:flex; justify-content:flex-end; gap:8px; border-top:0.5px solid var(--color-border-tertiary); padding-top:12px; }
-.caja-liqs { padding:10px 12px 4px 24px; }
-.caja-liqs-titulo { font-size:12px; font-weight:600; color:var(--color-text-secondary); margin-bottom:6px; }
-.caja-liq { background:var(--color-bg-primary); border:0.5px solid var(--color-border-tertiary); border-radius:var(--radius-md); padding:8px 12px; margin-bottom:6px; font-size:12px; }
-.caja-liq-fila { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-.caja-liq-fotos { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
-.caja-liq-fotos img { width:72px; height:72px; object-fit:cover; border-radius:var(--radius-md); cursor:zoom-in; background:var(--color-bg-secondary); }
 </style>

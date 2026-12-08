@@ -327,18 +327,36 @@ function _diasDifierenHTML(dias) {
     }).join('') + '</div>';
 }
 
-function _detalleTiendaHTML(idTienda, nombre) {
-  var d = _cajaDetallesTienda[idTienda];
-  if (!d || d.cargando) {
-    return '<div class="caja-detalle" style="padding:14px 24px;color:var(--color-text-tertiary);font-size:12px">Cargando pedidos…</div>';
-  }
-  if (d.error) {
-    return '<div class="caja-detalle" style="padding:14px 24px;color:var(--color-red-text);font-size:12px">No se pudo cargar el detalle.</div>';
-  }
+/* ════════════════════════════════════════════
+   DETALLE DE UNA TIENDA POR DÍAS (el ojito de la lista)
+   Adentro, su propio filtro de períodos (el componente compartido,
+   js/filtro-periodo.js), por defecto "Últimos 7 días", y una fila por
+   DÍA (GET /caja/tiendas/:id/por-dia): pedidos, delivery, cobrado,
+   PENDIENTE DEL DÍA (solo lo que falta; lo pagado orden por orden va
+   abajo, aparte) y el pago del día NO / SÍ. El ojito de cada día
+   despliega sus órdenes con su NO / SÍ de siempre (/detalle de ese día).
+   Arriba de los días: AMARILLO = paga los días pendientes del período
+   elegido; AZUL = toda la deuda de la tienda, cualquier fecha. Los tres
+   pagos piden la foto del comprobante y la contraseña (ver
+   _iniciarPagoTienda). El filtro de arriba de la Caja queda para la
+   lista de tiendas: no cambia lo que muestra el detalle.
+   Estado por tienda abierta (_cajaDetallesTienda[id]):
+   { per: {modo, tipo, desde, hasta}, pagina, abiertos: {fecha: detalle},
+     data: respuesta de por-dia | null, error }
+════════════════════════════════════════════ */
+var _CAJA_DIAS_POR_PAGINA = 15;
+
+function _nuevoDetalleTiendaCaja() {
+  return { per: { modo: 'dias', tipo: '', desde: '', hasta: '' }, pagina: 1, abiertos: {}, data: null, error: false };
+}
+
+/* Las órdenes de un día abierto (la tabla de siempre, con su NO / SÍ) */
+function _tablaPedidosTiendaHTML(d, nombre) {
+  if (!d || d.cargando) return '<div class="caja-tenue" style="padding:10px 12px;font-size:12px">Cargando órdenes…</div>';
+  if (d.error) return '<div style="padding:10px 12px;font-size:12px;color:var(--color-red-text)">No se pudieron cargar las órdenes.</div>';
   var filas = d.pedidos.map(function(p) {
     return '<tr>' +
       '<td><strong>#' + _escCaja(p.codigo) + '</strong><div class="caja-tenue" style="font-size:11px">' + _escCaja(p.dest_nombre || '—') + '</div></td>' +
-      '<td style="white-space:nowrap">' + _fechaDisplayCaja(p.fecha) + '</td>' +
       '<td><span class="caja-estado ' + _escCaja(p.estado) + '">' + _escCaja(_ESTADO_CAJA_LABEL[p.estado] || p.estado) + '</span></td>' +
       '<td>' + _medioPagoCajaHTML(p) + '</td>' +
       '<td>' + _deliveryTiendaCajaHTML(p) + '</td>' +
@@ -347,21 +365,141 @@ function _detalleTiendaHTML(idTienda, nombre) {
       '<td>' + (p.pago_oficina === 'pre' ? 'Prepago' : 'Postpago') + '</td>' +
       '<td>' + _celdaPagoOrdenHTML(p, 'tienda', nombre) + '</td>' +
       '<td><button class="btn btn-sm" title="Editar orden" onclick="editarOrdenDesdeCaja(' + p.id + ',' + (p.dia_pagado ? 1 : 0) + ',\'' + p.fecha + '\')">' +
-        '<i class="ti ti-pencil"></i> Editar orden</button></td>' +
+        '<i class="ti ti-pencil"></i> Editar</button></td>' +
     '</tr>';
   }).join('');
-  if (!filas) {
-    filas = '<tr><td colspan="10" style="text-align:center;padding:16px;color:var(--color-text-tertiary)">Sin pedidos en este filtro</td></tr>';
-  }
-  var t = d.totales;
-  return _liquidacionesHTML(d.liquidaciones, 'tienda', nombre) + _diasDifierenHTML(d.dias_pagados) + '<div class="caja-detalle"><table>' +
-    '<thead><tr><th>N° pedido</th><th>Fecha</th><th>Estado</th><th>Medio de pago</th><th>Delivery</th>' +
+  if (!filas) filas = '<tr><td colspan="9" style="text-align:center;padding:12px;color:var(--color-text-tertiary)">Sin órdenes en la Caja este día</td></tr>';
+  return '<div class="caja-detalle caja-dia-ordenes"><table>' +
+    '<thead><tr><th>N° pedido</th><th>Estado</th><th>Medio de pago</th><th>Delivery</th>' +
       '<th>Retenido</th><th>Saldo</th><th>Pre/Post</th><th>Pago</th><th></th></tr></thead>' +
-    '<tbody>' + filas +
-      '<tr class="caja-totales"><td colspan="4">TOTALES · ' + t.pedidos + ' pedido' + (t.pedidos === 1 ? '' : 's') + '</td>' +
-        '<td>' + _solesCaja(t.delivery) + '</td><td>' + _solesCaja(t.retenido) + '</td>' +
-        '<td colspan="4">' + _saldoCajaHTML(t.saldo, false) + '</td></tr>' +
-    '</tbody></table></div>';
+    '<tbody>' + filas + '</tbody></table></div>';
+}
+
+/* "nos paga S/ 40.00" / "le pagamos S/ 40.00" (monto > 0 = la tienda nos debe) */
+function _sentidoCortoTienda(monto) {
+  monto = parseFloat(monto) || 0;
+  return (monto > 0 ? 'nos paga ' : monto < 0 ? 'le pagamos ' : '') + _solesCaja(monto);
+}
+
+/* Los días que quedan afuera por tener órdenes en proceso */
+function _diasEnProcesoTexto(lista) {
+  return (lista || []).map(function(x) {
+    return _ddmmCaja(x.fecha) + ' (' + x.ordenes + (x.ordenes === 1 ? ' orden' : ' órdenes') + ')';
+  }).join(', ');
+}
+
+/* Columna "Pendiente del día" */
+function _pendienteDiaHTML(d) {
+  var html;
+  if (d.estado === 'pagado') {
+    html = '<span class="caja-tenue">S/ 0.00</span>' +
+      '<div class="pago-orden-quien">pagado ' + _montoSignoCaja(d.liquidado.saldo_pagado) + '</div>' +
+      (d.liquidado.difiere ? '<div class="caja-difiere"><i class="ti ti-alert-triangle"></i> Difiere de lo pagado</div>' : '');
+  } else if (d.estado === 'pendiente') {
+    html = _saldoCajaHTML(d.pendiente, false);
+  } else {
+    html = '<span class="caja-tenue">S/ 0.00</span>';
+  }
+  if (d.ordenes_pagadas) {
+    html += '<div class="caja-dia-yapagado">' + _montoSignoCaja(d.pagado_por_orden) + ' ya pagado por orden' +
+      (d.ordenes_pagadas > 1 ? ' (' + d.ordenes_pagadas + ')' : '') + '</div>';
+  }
+  return html;
+}
+
+/* Columna "Pago": NO (rojo, paga el día) / SÍ (verde, con fecha y comprobante) */
+function _pagoDiaHTML(idTienda, d, nombre) {
+  if (d.estado === 'pagado') {
+    var l = d.liquidado, titulo = 'Pago a tienda · ' + (nombre || '') + ' · día ' + _ddmmCaja(d.fecha) + ' · pagado ' + _ddmmCaja(l.fecha_pago);
+    var fotos = (l.fotos || []).map(function(u, i) {
+      return i === 0 ? _miniComprobanteHTML(u, titulo)
+        : '<span hidden' + atributosVisor(u, titulo) + '></span>';   /* las demás, para las flechas del visor */
+    }).join('');
+    return '<div class="pago-orden" data-visor-grupo>' +
+        '<span class="pago-orden-si">SÍ</span>' + fotos +
+        (l.fotos_pendientes && !(l.fotos || []).length ? '<span class="pago-orden-subiendo" title="La foto del comprobante todavía se está subiendo"><i class="ti ti-cloud-upload"></i></span>' : '') +
+      '</div>' +
+      '<div class="pago-orden-quien">' + _ddmmCaja(l.fecha_pago) + (l.usuario ? ' · ' + _escCaja(l.usuario) : '') + '</div>' +
+      (_esAdminCaja() ? '<button type="button" class="pago-orden-deshacer" onclick="deshacerDiaTiendaCaja(' + idTienda + ',\'' + d.fecha + '\')">Deshacer</button>' : '');
+  }
+  if (d.estado === 'por_orden') {
+    return '<span class="pago-orden-si">SÍ</span><div class="pago-orden-quien">orden por orden</div>';
+  }
+  if (d.estado !== 'pendiente') return '<span class="caja-tenue" title="Este día no tiene saldo">—</span>';
+  if (d.en_proceso) {
+    return '<button type="button" class="pago-orden-no" disabled title="Tiene órdenes en proceso">NO</button>' +
+      '<div class="caja-dia-enproceso">' + d.en_proceso + (d.en_proceso === 1 ? ' orden' : ' órdenes') + ' en proceso: se paga cuando se cierren</div>';
+  }
+  return '<button type="button" class="pago-orden-no" title="Pagar lo pendiente de este día (pide el comprobante y tu contraseña)" ' +
+    'onclick="pagarDiaTiendaCaja(' + idTienda + ',\'' + d.fecha + '\',this)">NO</button>';
+}
+
+function _detalleTiendaHTML(idTienda, nombre) {
+  var st = _cajaDetallesTienda[idTienda];
+  var per = st ? st.per : { modo: 'dias' };
+  var barra = '<div class="caja-tienda-filtro">' + filtroPeriodoBarraHTML({
+    /* El componente llama onPeriodo('semana'): con bind va también la tienda */
+    id: 'caja-tper-' + idTienda, modo: per.modo, tipo: per.tipo, desde: per.desde, hasta: per.hasta,
+    onDias: 'cajaTiendaPeriodo.bind(null,' + idTienda + ',\'dias\')',
+    onPeriodo: 'cajaTiendaPeriodo.bind(null,' + idTienda + ')',
+    onTodos: 'cajaTiendaPeriodo.bind(null,' + idTienda + ',\'todos\')',
+  }) + '</div>';
+  if (!st || !st.data) {
+    return '<div class="caja-tienda-dias">' + barra +
+      '<div style="padding:12px 4px;font-size:12px;color:' + (st && st.error ? 'var(--color-red-text)">No se pudieron cargar los días.' : 'var(--color-text-tertiary)">Cargando días…') + '</div></div>';
+  }
+  var j = st.data;
+
+  /* Los dos botones */
+  var pg = j.pagable, dt = j.deuda;
+  var nota = function(x) {
+    return x.dias_en_proceso && x.dias_en_proceso.length
+      ? 'No se pagan (órdenes en proceso): ' + _escCaja(_diasEnProcesoTexto(x.dias_en_proceso)) : '';
+  };
+  var botones = '<div class="caja-tienda-botones">' +
+      '<button type="button" class="btn caja-btn-amarillo" ' + (pg.dias ? '' : 'disabled ') +
+        'onclick="pagarRangoTiendaCaja(' + idTienda + ',false,this)">Marcar pagado · días seleccionados (' + _escCaja(_sentidoCortoTienda(pg.monto)) + ')</button>' +
+      '<button type="button" class="btn caja-btn-azul" ' + (dt.dias ? '' : 'disabled ') +
+        'onclick="pagarRangoTiendaCaja(' + idTienda + ',true,this)">Marcar pagado · toda la deuda de la tienda (' + _escCaja(_sentidoCortoTienda(dt.monto)) + ')</button>' +
+    '</div>' +
+    (nota(dt) || nota(pg) ? '<div class="caja-dia-enproceso" style="margin:-4px 0 8px">' + (nota(dt) || nota(pg)) + '</div>' : '');
+
+  /* Días, de a 15 por página */
+  var dias = j.dias || [];
+  var paginas = Math.max(1, Math.ceil(dias.length / _CAJA_DIAS_POR_PAGINA));
+  if (st.pagina > paginas) st.pagina = paginas;
+  var desdeI = (st.pagina - 1) * _CAJA_DIAS_POR_PAGINA;
+  var visibles = dias.slice(desdeI, desdeI + _CAJA_DIAS_POR_PAGINA);
+  var filas = visibles.map(function(d) {
+    var abierto = !!st.abiertos[d.fecha];
+    /* data-l: el nombre de la columna, que el celular muestra adentro de la tarjeta */
+    return '<tr class="cd-fila' + (abierto ? ' caja-fila-abierta' : '') + '">' +
+        '<td class="cd-dia" style="white-space:nowrap"><strong>' + _fechaDisplayCaja(d.fecha) + '</strong></td>' +
+        '<td class="cd-ped" data-l="Pedidos">' + d.pedidos + '</td>' +
+        '<td class="cd-del" data-l="Delivery">' + _solesCaja(d.delivery) + '</td>' +
+        '<td class="cd-cob" data-l="Cobrado">' + _solesCaja(d.retenido) + '</td>' +
+        '<td class="cd-pend" data-l="Pendiente del día">' + _pendienteDiaHTML(d) + '</td>' +
+        '<td class="cd-pago">' + _pagoDiaHTML(idTienda, d, nombre) + '</td>' +
+        '<td class="cd-ver"><button class="btn btn-sm" title="' + (abierto ? 'Ocultar' : 'Ver') + ' órdenes del ' + _ddmmCaja(d.fecha) + '" ' +
+          'aria-label="' + (abierto ? 'Ocultar' : 'Ver') + ' órdenes del ' + _ddmmCaja(d.fecha) + '" ' +
+          'onclick="toggleDiaTiendaCaja(' + idTienda + ',\'' + d.fecha + '\')"><i class="ti ' + (abierto ? 'ti-eye-off' : 'ti-eye') + '"></i></button></td>' +
+      '</tr>' +
+      (abierto ? '<tr><td colspan="7" class="caja-detalle-celda">' + _tablaPedidosTiendaHTML(st.abiertos[d.fecha], nombre) + '</td></tr>' : '');
+  }).join('');
+  if (!filas) {
+    filas = '<tr><td colspan="7" style="text-align:center;padding:16px;color:var(--color-text-tertiary)">Sin órdenes en la Caja en este período</td></tr>';
+  }
+  var paginador = paginas > 1
+    ? '<div class="caja-paginador">' +
+        '<button type="button" class="btn btn-sm" ' + (st.pagina > 1 ? '' : 'disabled ') + 'onclick="cajaTiendaPagina(' + idTienda + ',-1)"><i class="ti ti-chevron-left"></i> Anterior</button>' +
+        '<span>Página ' + st.pagina + ' de ' + paginas + ' · ' + dias.length + ' días</span>' +
+        '<button type="button" class="btn btn-sm" ' + (st.pagina < paginas ? '' : 'disabled ') + 'onclick="cajaTiendaPagina(' + idTienda + ',1)">Siguiente <i class="ti ti-chevron-right"></i></button>' +
+      '</div>'
+    : '';
+  return '<div class="caja-tienda-dias">' + barra + botones +
+    '<div class="caja-detalle"><table class="caja-dias-tabla">' +
+      '<thead><tr><th>Día</th><th>Pedidos</th><th>Delivery</th><th>Cobrado</th><th>Pendiente del día</th><th>Pago</th><th></th></tr></thead>' +
+      '<tbody>' + filas + '</tbody></table></div>' + paginador + '</div>';
 }
 
 /* Pinta KPIs + lista con lo que ya está en memoria (el buscador usa
@@ -395,7 +533,7 @@ window.pintarTiendasCaja = function() {
       : '<span class="caja-chip pendiente">Pendiente</span>' +
         '<div class="caja-tenue" style="font-size:11px;margin-top:3px">' + t.dias_pendientes + ' día' + (t.dias_pendientes === 1 ? '' : 's') + '</div>';
     var accion = t.dias_pendientes > 0
-      ? '<button class="btn-pagar" onclick="marcarTiendaPagada(' + t.id + ')">Marcar pagado</button>'
+      ? '<button class="btn-pagar" onclick="marcarTiendaPagada(' + t.id + ',this)">Marcar pagado</button>'
       : '<span class="caja-tenue" style="font-size:12px">Liquidado</span>';
     var fila = '<tr class="' + (abierta ? 'caja-fila-abierta' : '') + '">' +
       '<td><strong>' + _escCaja(t.tienda) + '</strong><br><span class="caja-ciclo">' + _escCaja(t.ciclo_pago || '—') + '</span></td>' +
@@ -425,15 +563,57 @@ window.pintarTiendasCaja = function() {
   tbody.innerHTML = html;
 };
 
+/* Lee los días de una tienda abierta (y las órdenes de sus días
+   desplegados) con SU período. Devuelve el estado nuevo, sin tocar el
+   guardado (el que llama decide si todavía corresponde). */
 async function _cargarDetalleTiendaCaja(idTienda) {
+  var st = _cajaDetallesTienda[idTienda] || _nuevoDetalleTiendaCaja();
+  var per = st.per;
+  var q = per.modo === 'todos' ? '?todos=1'
+        : per.modo === 'periodo' ? '?desde=' + per.desde + '&hasta=' + per.hasta
+        : '?hasta=' + hoyLima();
+  var nuevo = { per: per, pagina: st.pagina, abiertos: {}, data: st.data, error: false };
   try {
-    var r = await fetch(API + '/caja/tiendas/' + idTienda + '/detalle' + _paramsCajaTiendas());
+    var r = await fetch(API + '/caja/tiendas/' + idTienda + '/por-dia' + q);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    nuevo.data = await r.json();
+    var fechas = Object.keys(st.abiertos).filter(function(f) {
+      return nuevo.data.dias.some(function(d) { return d.fecha === f; });
+    });
+    var dets = await Promise.all(fechas.map(function(f) { return _cargarOrdenesDiaTienda(idTienda, f); }));
+    fechas.forEach(function(f, i) { nuevo.abiertos[f] = dets[i]; });
+  } catch (err) {
+    console.error('Error días de la tienda:', err);
+    nuevo.error = true;
+    nuevo.abiertos = st.abiertos;
+  }
+  return nuevo;
+}
+
+async function _cargarOrdenesDiaTienda(idTienda, fecha) {
+  try {
+    var r = await fetch(API + '/caja/tiendas/' + idTienda + '/detalle?estado=todos&desde=' + fecha + '&hasta=' + fecha);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return await r.json();
   } catch (err) {
-    console.error('Error detalle caja tienda:', err);
+    console.error('Error órdenes del día:', err);
     return { error: true };
   }
+}
+
+/* Vuelve a leer una tienda abierta y repinta (si no la cerraron ni le
+   cambiaron el período mientras tanto) */
+async function _recargarDetalleTienda(idTienda) {
+  var antes = _cajaDetallesTienda[idTienda];
+  if (!antes) return;
+  var nuevo = await _cargarDetalleTiendaCaja(idTienda);
+  var ahora = _cajaDetallesTienda[idTienda];
+  if (!ahora || ahora.per !== antes.per) return;
+  nuevo.pagina = ahora.pagina;
+  /* un día que se abrió mientras cargaba queda abierto */
+  Object.keys(ahora.abiertos).forEach(function(f) { if (!(f in nuevo.abiertos)) nuevo.abiertos[f] = ahora.abiertos[f]; });
+  _cajaDetallesTienda[idTienda] = nuevo;
+  pintarTiendasCaja();
 }
 
 /* Trae resumen + el detalle de las tiendas abiertas y repinta. Si
@@ -447,12 +627,19 @@ window.renderTiendasCaja = async function() {
     var resumen = await r.json();
 
     var abiertas = Object.keys(_cajaDetallesTienda);
+    var pers = abiertas.map(function(id) { return _cajaDetallesTienda[id].per; });
     var detalles = await Promise.all(abiertas.map(_cargarDetalleTiendaCaja));
     if (sec !== _cajaSecTiendas) return;
 
     _cajaResumenTiendas = resumen;
     abiertas.forEach(function(id, i) {
-      if (_cajaDetallesTienda[id]) _cajaDetallesTienda[id] = detalles[i]; /* si no la cerraron mientras tanto */
+      var ahora = _cajaDetallesTienda[id];
+      /* si no la cerraron ni le cambiaron el período mientras tanto */
+      if (ahora && ahora.per === pers[i]) {
+        detalles[i].pagina = ahora.pagina;
+        Object.keys(ahora.abiertos).forEach(function(f) { if (!(f in detalles[i].abiertos)) detalles[i].abiertos[f] = ahora.abiertos[f]; });
+        _cajaDetallesTienda[id] = detalles[i];
+      }
     });
     pintarTiendasCaja();
     _cargarDiasCaja('tienda');
@@ -466,12 +653,48 @@ window.toggleDetalleTiendaCaja = async function(idTienda) {
     _cargarDiasCaja('tienda');  /* el ✓ de los días puede pasar a ser de todas */
     return;
   }
-  _cajaDetallesTienda[idTienda] = { cargando: true };
+  /* Arranca en "Últimos 7 días", con su propio filtro */
+  _cajaDetallesTienda[idTienda] = _nuevoDetalleTiendaCaja();
   pintarTiendasCaja();
   _cargarDiasCaja('tienda');
-  var d = await _cargarDetalleTiendaCaja(idTienda);
-  if (!_cajaDetallesTienda[idTienda]) return; /* la cerraron mientras cargaba */
-  _cajaDetallesTienda[idTienda] = d;
+  await _recargarDetalleTienda(idTienda);
+};
+
+/* El filtro de períodos del detalle: 'dias' (Últimos 7 días), 'todos',
+   o un botón / 'rango' (lo escrito en desde–hasta) */
+window.cajaTiendaPeriodo = function(idTienda, tipo) {
+  var st = _cajaDetallesTienda[idTienda];
+  if (!st) return;
+  var per;
+  if (tipo === 'dias' || tipo === 'todos') per = { modo: tipo, tipo: '', desde: '', hasta: '' };
+  else {
+    var r = leerRangoFiltroPeriodo('caja-tper-' + idTienda, tipo);
+    if (!r) return;
+    per = { modo: 'periodo', tipo: tipo, desde: r.desde, hasta: r.hasta };
+  }
+  _cajaDetallesTienda[idTienda] = { per: per, pagina: 1, abiertos: {}, data: null, error: false };
+  pintarTiendasCaja();
+  _recargarDetalleTienda(idTienda);
+};
+
+window.cajaTiendaPagina = function(idTienda, delta) {
+  var st = _cajaDetallesTienda[idTienda];
+  if (!st) return;
+  st.pagina = Math.max(1, st.pagina + delta);
+  pintarTiendasCaja();
+};
+
+/* El ojito de un día: sus órdenes */
+window.toggleDiaTiendaCaja = async function(idTienda, fecha) {
+  var st = _cajaDetallesTienda[idTienda];
+  if (!st) return;
+  if (st.abiertos[fecha]) { delete st.abiertos[fecha]; pintarTiendasCaja(); return; }
+  st.abiertos[fecha] = { cargando: true };
+  pintarTiendasCaja();
+  var d = await _cargarOrdenesDiaTienda(idTienda, fecha);
+  var ahora = _cajaDetallesTienda[idTienda];
+  if (!ahora || !ahora.abiertos[fecha]) return;   /* lo cerraron mientras cargaba */
+  ahora.abiertos[fecha] = d;
   pintarTiendasCaja();
 };
 
@@ -538,14 +761,78 @@ function _abrirPasoFotoPago(tipo, id, nombre, subtitulo) {
   if (ov) ov.style.display = 'flex';
 }
 
-/* "Marcar pagado": primero el paso de foto */
-window.marcarTiendaPagada = function(idTienda) {
+/* ── Pagar a una tienda: el SÍ de un día, el AMARILLO (días del período
+   del detalle), el AZUL (toda la deuda) y "Marcar pagado" de la lista
+   (el período de arriba). Un solo camino:
+   1) GET por-dia del rango → monto y días (con el motor; sin los días con
+      órdenes en proceso, que no se liquidan y la ventana avisa).
+   2) Foto del comprobante (obligatoria, 1 a 5: el paso de siempre).
+   3) Ventana: rango, monto, días que quedan afuera y TU CONTRASEÑA.
+   4) POST /tiendas/pagar con la contraseña y el monto que se vio (si
+      cambió en el medio, 409 y se muestra el nuevo).
+   5) Recién ahí las fotos entran a la cola. ── */
+
+/* rango = { desde, hasta } (un día, el período) o null = toda la deuda */
+async function _iniciarPagoTienda(idTienda, nombre, rango, btn) {
+  if (btn) btn.disabled = true;
+  var j;
+  try {
+    var q = rango ? '?desde=' + rango.desde + '&hasta=' + rango.hasta : '?todos=1';
+    var r = await fetch(API + '/caja/tiendas/' + idTienda + '/por-dia' + q);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    j = await r.json();
+  } catch (err) {
+    console.error(err);
+    if (btn) btn.disabled = false;
+    if (typeof showNotif === 'function') showNotif('Sin conexión: no se pudo leer lo pendiente de la tienda.');
+    return;
+  }
+  if (btn) btn.disabled = false;
+  var pg = rango ? j.pagable : j.deuda;
+  if (!pg.dias) {
+    if (typeof showNotif === 'function') {
+      showNotif(pg.dias_en_proceso.length
+        ? 'Lo pendiente tiene órdenes en proceso (' + _diasEnProcesoTexto(pg.dias_en_proceso) + '): se paga cuando se cierren.'
+        : 'No hay nada pendiente para pagar.', 4000);
+    }
+    return;
+  }
+  var texto = rango ? _rangoTextoCaja(rango.desde, rango.hasta)
+                    : 'toda la deuda (' + _rangoTextoCaja(pg.desde, pg.hasta) + ')';
+  _abrirPasoFotoPago('tienda', idTienda, nombre,
+    texto.charAt(0).toUpperCase() + texto.slice(1) + ' · ' + pg.dias + ' día' + (pg.dias === 1 ? '' : 's') + ' · ' +
+    (pg.monto > 0 ? 'La tienda nos paga ' : pg.monto < 0 ? 'Le pagamos ' : 'Saldo ') + _solesCaja(pg.monto));
+  _pagoFotos.rango = rango;
+  _pagoFotos.texto = texto;
+  _pagoFotos.pg = pg;
+}
+
+function _nombreTiendaCaja(idTienda) {
   var t = _tiendaCaja(idTienda);
-  if (!t) return;
-  var saldo = parseFloat(t.saldo_pendiente) || 0;
-  _abrirPasoFotoPago('tienda', idTienda, t.tienda,
-    t.dias_pendientes + ' día' + (t.dias_pendientes === 1 ? '' : 's') + ' pendiente' + (t.dias_pendientes === 1 ? '' : 's') + ' · ' +
-    (saldo > 0 ? 'La tienda nos paga ' : saldo < 0 ? 'Le pagamos ' : 'Saldo ') + _solesCaja(saldo));
+  return t ? t.tienda : 'la tienda';
+}
+
+/* NO de un día */
+window.pagarDiaTiendaCaja = function(idTienda, fecha, btn) {
+  _iniciarPagoTienda(idTienda, _nombreTiendaCaja(idTienda), { desde: fecha, hasta: fecha }, btn);
+};
+
+/* AMARILLO (todo = false: los días del período del detalle) y AZUL (todo) */
+window.pagarRangoTiendaCaja = function(idTienda, todo, btn) {
+  var st = _cajaDetallesTienda[idTienda];
+  if (!st || !st.data) return;
+  var rango = null;   /* AZUL, o AMARILLO con "Ver todos": todo */
+  if (!todo && !st.data.todos) {
+    if (!st.data.desde) return;
+    rango = { desde: st.data.desde, hasta: st.data.hasta };
+  }
+  _iniciarPagoTienda(idTienda, _nombreTiendaCaja(idTienda), rango, btn);
+};
+
+/* "Marcar pagado" de la fila de la lista: el período de arriba de la Caja */
+window.marcarTiendaPagada = function(idTienda, btn) {
+  var rango = _cajaFiltroDesde ? { desde: _cajaFiltroDesde, hasta: _cajaFiltroHasta || _cajaFiltroDesde } : null;
+  _iniciarPagoTienda(idTienda, _nombreTiendaCaja(idTienda), rango, btn);
 };
 
 window.tomarFotoPagoTienda = async function() {
@@ -585,66 +872,123 @@ window.quitarFotoPagoTienda = function(i) {
 
 window.cancelarFotoPagoTienda = function() { _cerrarFotosPago(); };
 
-/* Con al menos 1 foto: confirmación de días + monto, y liquida */
-window.continuarPagoTienda = async function() {
+/* Con al menos 1 foto: la ventana con el rango, el monto y la
+   contraseña, y liquida */
+window.continuarPagoTienda = function() {
   if (!_pagoFotos || !_pagoFotos.fotos.length) return;
   if (_pagoFotos.tipo === 'moto') return _continuarPagoMoto();
   var actual = _pagoFotos;
-  var t = _tiendaCaja(actual.id);
-  if (!t) { _cerrarFotosPago(); return; }
-  /* Paga exactamente lo elegido (el día, o todo el período) y solo lo
-     pendiente: el servidor liquida los días pendientes de ese rango, sin
-     las órdenes ya pagadas solas. El monto = saldo pendiente del rango. */
-  var saldo = parseFloat(t.saldo_pendiente) || 0;
-  var sentido = saldo > 0 ? 'La tienda nos paga'
-              : saldo < 0 ? 'Le pagamos a la tienda'
-              : 'Saldo en cero';
-  var nFotos = actual.fotos.length;
-  if (!confirm('Vas a marcar pagado a ' + t.tienda + ' ' + _rangoTextoCaja(_cajaFiltroDesde, _cajaFiltroHasta) + ': ' + _solesCaja(saldo) + '.\n' +
-               sentido + ' · ' + t.dias_pendientes + ' día(s) pendiente(s).\n' + nFotos + ' foto(s) del pago.\n\nLa Caja no tiene "desmarcar". ¿Continuar?')) return;
+  if (!actual.pg) { _cerrarFotosPago(); return; }
+  var ov = document.getElementById('pago-foto-overlay');
+  var volverAFotos = function() { if (_pagoFotos === actual && ov) ov.style.display = 'flex'; };
+  if (ov) ov.style.display = 'none';   /* la ventana va arriba; las fotos siguen en memoria */
 
-  var btn = document.getElementById('pago-foto-btn-continuar');
-  if (btn) btn.disabled = true;  /* evita un doble "Marcar pagado" mientras responde */
-  var json;
-  try {
-    var resp = await fetch(API + '/caja/tiendas/pagar', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id_tienda: actual.id, desde: _cajaFiltroDesde, hasta: _cajaFiltroHasta, fotos: nFotos }),
-    });
-    json = await resp.json().catch(function() { return {}; });
-    if (!resp.ok || !json.ok) {
-      if (btn) btn.disabled = false;
-      if (typeof showNotif === 'function') showNotif('Error: ' + (json.error || 'No se pudo marcar pagado'));
-      if (resp.status === 409) renderTiendasCaja();
-      return;
-    }
-  } catch (err) {
-    /* Sin señal: no se liquidó nada; la ventana y las fotos siguen */
-    console.error(err);
-    if (btn) btn.disabled = false;
-    if (typeof showNotif === 'function') showNotif('Sin conexión: el pago no se registró. Las fotos siguen acá, vuelve a intentar.', 5000);
-    return;
-  }
+  var pg = actual.pg, nFotos = actual.fotos.length;
+  var sentido = pg.monto > 0 ? 'La tienda le paga a Velox' : pg.monto < 0 ? 'Velox le paga a la tienda' : 'Saldo en cero';
+  var afuera = pg.dias_en_proceso && pg.dias_en_proceso.length
+    ? '<div class="caja-dia-enproceso" style="margin-bottom:8px;max-width:none">No se pagan (órdenes en proceso): ' + escHTML(_diasEnProcesoTexto(pg.dias_en_proceso)) + '. Se pagan cuando se cierren.</div>'
+    : '';
+  abrirVentanaConfirmar({
+    titulo: 'Marcar pagado · ' + actual.nombre,
+    icono: 'ti-cash',
+    infoHTML: 'Vas a marcar pagado a <strong>' + escHTML(actual.nombre) + '</strong> ' + escHTML(actual.texto) +
+      ': <strong>' + _solesCaja(pg.monto) + '</strong>.',
+    cuerpoHTML:
+      '<div style="font-weight:600;margin-bottom:6px">' + escHTML(sentido) + ' ' + _solesCaja(pg.monto) + '</div>' +
+      '<div style="font-size:13px;margin-bottom:8px">' + pg.dias + ' día' + (pg.dias === 1 ? '' : 's') + ' pendiente' + (pg.dias === 1 ? '' : 's') +
+        ' · ' + nFotos + ' foto' + (nFotos === 1 ? '' : 's') + ' del comprobante. Solo se paga lo pendiente: lo ya pagado orden por orden no se vuelve a pagar.</div>' +
+      afuera +
+      '<label for="pago-tienda-password" style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Tu contraseña</label>' +
+      '<input type="password" id="pago-tienda-password" autocomplete="current-password" style="width:100%;box-sizing:border-box" />' +
+      '<div style="font-size:11px;color:var(--color-text-tertiary);margin-top:4px">Para confirmar que lo pagás vos. Los intentos fallidos cuentan como los del inicio de sesión.</div>',
+    textoConfirmar: 'Confirmar pago',
+    claseConfirmar: 'btn-pagar-orden',
+    textoEnCurso: 'Pagando…',
+    onCancelar: volverAFotos,
+    onConfirmar: async function(el) {
+      var password = el.querySelector('#pago-tienda-password').value;
+      if (!password) return { error: 'Escribí tu contraseña para confirmar el pago.' };
+      var body = { id_tienda: actual.id, fotos: nFotos, password: password, monto: pg.monto };
+      if (actual.rango) { body.desde = actual.rango.desde; body.hasta = actual.rango.hasta; }
+      var resp = await fetch(API + '/caja/tiendas/pagar', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      var json = await resp.json().catch(function() { return {}; });
+      if (!resp.ok || !json.ok) {
+        if (json.montoCambio && json.pagable) {
+          /* El monto cambió: vuelve a las fotos con el nuevo, para confirmar otra vez */
+          actual.pg = json.pagable;
+          var sub = document.getElementById('pago-foto-sub');
+          if (sub) sub.textContent = actual.texto + ' · ahora ' + _sentidoCortoTienda(json.pagable.monto);
+          volverAFotos();
+          renderTiendasCaja();
+          return { cerrar: true, aviso: json.error };
+        }
+        var campo = el.querySelector('#pago-tienda-password');
+        if (json.passwordIncorrecta && campo) campo.value = '';
+        if (resp.status === 409) renderTiendasCaja();
+        return { error: json.error || 'No se pudo marcar pagado.' };
+      }
+      /* La liquidación ya existe: las fotos entran a la cola (solo espera
+         el guardado en el teléfono) y suben solas */
+      var fallaronCola = 0;
+      for (var i = 0; i < actual.fotos.length; i++) {
+        try {
+          await encolarFotoPagoTienda(json.id_liquidacion, actual.fotos[i].blob, actual.nombre);
+        } catch (errCola) {
+          console.error('Cola de fotos (pago tienda):', errCola);
+          fallaronCola++;
+        }
+      }
+      _cerrarFotosPago();
+      renderTiendasCaja();
+      return {
+        cerrar: true,
+        aviso: fallaronCola
+          ? 'Pago registrado, pero ' + fallaronCola + ' foto(s) no se pudieron guardar en este dispositivo.'
+          : 'Pago registrado · ' + actual.nombre + ' · ' + json.dias + ' día' + (json.dias === 1 ? '' : 's') + ' · ' + _solesCaja(json.monto),
+      };
+    },
+  });
+  setTimeout(function() { var c = document.getElementById('pago-tienda-password'); if (c) c.focus(); }, 0);
+};
 
-  /* La liquidación ya existe: las fotos entran a la cola (solo espera
-     el guardado en el teléfono) y suben solas */
-  var fallaronCola = 0;
-  for (var i = 0; i < actual.fotos.length; i++) {
-    try {
-      await encolarFotoPagoTienda(json.id_liquidacion, actual.fotos[i].blob, t.tienda);
-    } catch (errCola) {
-      console.error('Cola de fotos (pago tienda):', errCola);
-      fallaronCola++;
-    }
-  }
-  _cerrarFotosPago();
-  renderTiendasCaja();
-  if (typeof showNotif === 'function') {
-    showNotif(fallaronCola
-      ? 'Pago registrado, pero ' + fallaronCola + ' foto(s) no se pudieron guardar en este dispositivo.'
-      : 'Pago registrado · ' + t.tienda + ' · ' + json.dias + ' día(s)', fallaronCola ? 5000 : 2500);
-  }
+/* Deshacer el SÍ de un día (solo admin, con motivo): vuelve a NO; queda
+   el historial y las órdenes pagadas solas siguen pagadas */
+window.deshacerDiaTiendaCaja = function(idTienda, fecha) {
+  var st = _cajaDetallesTienda[idTienda];
+  var d = st && st.data && st.data.dias.find(function(x) { return x.fecha === fecha; });
+  if (!d || !d.liquidado) return;
+  var nombre = _nombreTiendaCaja(idTienda);
+  abrirVentanaConfirmar({
+    titulo: 'Deshacer el pago del ' + _ddmmCaja(fecha),
+    icono: 'ti-arrow-back-up',
+    infoHTML: escHTML(nombre) + ' · día ' + _fechaDisplayCaja(fecha) + ' · pagado el ' + _fechaDisplayCaja(d.liquidado.fecha_pago) +
+      (d.liquidado.usuario ? ' por ' + escHTML(d.liquidado.usuario) : '') + ' · ' + _montoSignoCaja(d.liquidado.saldo_pagado),
+    cuerpoHTML:
+      '<div style="margin-bottom:8px">El día vuelve a <strong>NO</strong> (pendiente). Las órdenes pagadas una por una siguen pagadas. ' +
+        'El pago no se borra: queda en el historial con tu nombre y el motivo.</div>' +
+      '<label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px" for="deshacer-dia-motivo">Motivo</label>' +
+      '<textarea id="deshacer-dia-motivo" maxlength="300" rows="3" style="width:100%;box-sizing:border-box" placeholder="Ej.: se marcó el día equivocado"></textarea>',
+    textoConfirmar: 'Deshacer pago',
+    claseConfirmar: 'btn-danger',
+    textoEnCurso: 'Deshaciendo…',
+    onConfirmar: async function(el) {
+      var motivo = (el.querySelector('#deshacer-dia-motivo').value || '').trim();
+      if (motivo.length < 3) return { error: 'Escribí el motivo para deshacer el pago.' };
+      var r = await fetch(API + '/caja/tiendas/dias/deshacer', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id_tienda: idTienda, fecha: fecha, motivo: motivo }),
+      });
+      var json = await r.json().catch(function() { return {}; });
+      if (!r.ok) {
+        if (r.status === 409) { renderTiendasCaja(); return { cerrar: true, aviso: json.error }; }
+        return { error: json.error || 'No se pudo deshacer el pago.' };
+      }
+      renderTiendasCaja();
+      return { cerrar: true, aviso: nombre + ' · ' + _ddmmCaja(fecha) + ': el pago se deshizo (vuelve a NO)' };
+    },
+  });
 };
 
 /* ── Historial: pagos registrados con sus fotos ── */
@@ -1218,12 +1562,21 @@ function _miniComprobanteHTML(url, titulo) {
 
 /* La orden del detalle abierto, por id (para el botón) */
 function _pedidoDetalleCaja(idOrden, lado) {
-  var mapa = lado === 'moto' ? _motoDetalles : _cajaDetallesTienda;
-  for (var k in mapa) {
-    var d = mapa[k];
+  /* Tiendas: las órdenes están en los días desplegados de cada tienda */
+  var listas = [];
+  if (lado === 'moto') {
+    for (var m in _motoDetalles) listas.push({ d: _motoDetalles[m], k: m });
+  } else {
+    for (var t in _cajaDetallesTienda) {
+      var ab = (_cajaDetallesTienda[t] && _cajaDetallesTienda[t].abiertos) || {};
+      for (var f in ab) listas.push({ d: ab[f], k: t });
+    }
+  }
+  for (var j = 0; j < listas.length; j++) {
+    var d = listas[j].d;
     if (!d || !d.pedidos) continue;
     for (var i = 0; i < d.pedidos.length; i++) {
-      if (String(d.pedidos[i].id) === String(idOrden)) return { p: d.pedidos[i], idDuenio: k };
+      if (String(d.pedidos[i].id) === String(idOrden)) return { p: d.pedidos[i], idDuenio: listas[j].k };
     }
   }
   return null;

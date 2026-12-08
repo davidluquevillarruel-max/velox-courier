@@ -12,6 +12,57 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 8 de diciembre de 2026.
 
+- **Caja → Tiendas: el detalle de cada tienda POR DÍAS, parte 2: pantalla (8/12, en local, sin push; usa
+  las rutas y la migración de la parte 1, abajo).** `js/caja.js`, `pages/caja.html` (estilos en su
+  `<style>`, como el resto de la Caja).
+  - **El filtro de arriba de la Caja queda SOLO para la lista de tiendas** (y sus KPIs, Pendientes /
+    Pagados / Todos, el buscador y "Marcar pagado" de cada fila) y para Motorizados, que no cambió. El
+    detalle de cada tienda tiene **su propio filtro** (el componente compartido, `filtroPeriodoBarraHTML`
+    con ids `caja-tper-<id>` y `cajaTiendaPeriodo.bind(null, id)` como acción: así el componente no
+    cambió), que arranca en "Últimos 7 días"; cada tienda abierta guarda el suyo en
+    `_cajaDetallesTienda[id] = { per, pagina, abiertos, data }`.
+  - **Una fila por DÍA** (`GET /caja/tiendas/:id/por-dia`): Día, Pedidos, Delivery, Cobrado, **Pendiente
+    del día** (solo lo que falta; debajo, en verde, "S/ x ya pagado por orden (N)"; si ya se pagó,
+    "pagado S/ x" y el "Difiere" si corresponde) y **Pago**: NO rojo (paga el día), NO apagado con "N
+    órdenes en proceso: se paga cuando se cierren", SÍ verde con la miniatura del comprobante (las demás
+    fotos, con las flechas del visor), "dd/mm · quién" y, para el admin, "Deshacer"; SÍ "orden por
+    orden" (todas pagadas solas); "—" sin saldo. **El ojito de cada día** despliega sus órdenes
+    (`/detalle` de ese día, estado todos) con su NO / SÍ de siempre (`_tablaPedidosTiendaHTML`;
+    `_pedidoDetalleCaja` las busca en los días abiertos).
+  - **Paginación:** de a 15 días (`_CAJA_DIAS_POR_PAGINA`), con Anterior / "Página 2 de 4 · 50 días" /
+    Siguiente; se usa en "Ver todos" y en cualquier período de más de 15 días.
+  - **Arriba de los días: AMARILLO "Marcar pagado · días seleccionados (le pagamos / nos paga S/ x)"**
+    (los días del período del detalle; con "Ver todos", todo) y **AZUL "Marcar pagado · toda la deuda de
+    la tienda (S/ x)"**; apagados en 0; debajo, "No se pagan (órdenes en proceso): 05/10 (1 orden)".
+  - **Un solo camino para pagar** (`_iniciarPagoTienda(id, nombre, rango | null, btn)`): el SÍ de un día,
+    el amarillo, el azul y el "Marcar pagado" de la lista (el período de arriba): lee `por-dia` del
+    rango (monto y días del motor) → el paso de foto de siempre (1 a 5, cámara o galería) → ventana
+    `abrirVentanaConfirmar` "Vas a marcar pagado a X del 01/10 (o toda la deuda (del …)): S/ y", el
+    sentido, los días, los que quedan afuera y **"Tu contraseña"** (`#pago-tienda-password`, con el foco)
+    → `POST /tiendas/pagar` con `password` y `monto` → recién ahí las fotos a la cola
+    (`encolarFotoPagoTienda`). Contraseña mal → error en rojo dentro de la ventana y el campo vacío; 429
+    del freno, igual; monto que cambió (409) → vuelve a las fotos con el monto nuevo. Cancelar vuelve
+    a las fotos (siguen en memoria). Se fue el `confirm()` viejo.
+  - **Deshacer un día** (`deshacerDiaTiendaCaja`, solo admin): ventana con motivo obligatorio
+    (`#deshacer-dia-motivo`) → `POST /tiendas/dias/deshacer`.
+  - **En el celular** (hasta 768 px): el detalle queda quieto al ancho de la pantalla (`position: sticky;
+    left: 0`, porque va dentro de una celda de la lista, más ancha que la pantalla) y cada día es una
+    tarjeta (`.caja-dias-tabla`, solo CSS, con selectores `>` para no tocar la tabla de órdenes de
+    adentro): día + NO/SÍ + ojito arriba; pedidos, delivery y cobrado; el pendiente abajo. Los botones
+    van a lo ancho. En PC sigue siendo tabla.
+  - Ya no se muestra "Pagos registrados" en el detalle de la tienda (cada día SÍ trae su comprobante);
+    Motorizados lo sigue mostrando.
+  - **Probado el 8/12** (3001, a 375 px, toques reales; cámara y cola reemplazadas SOLO en la prueba,
+    para no subir al bucket real; PRB-13 desasignada durante la prueba y devuelta): el ojito de PRUEBA
+    CAJA abre en Últimos 7 días con 05 (NO apagado, 1 en proceso), 04 / 03 / 02 (SÍ) y 01 (NO, − S/ 180);
+    NO del 01 → foto → ventana con rango y monto → contraseña mal = error en rojo → buena = SÍ con
+    "subiendo" y el aviso; Ver todos con 2 por página (para probar): Página 1, 2 y 3 de 3; el ojito
+    del 01 con sus 11 órdenes en "SÍ · día liquidado"; Deshacer sin motivo = error, con motivo = NO otra
+    vez; pagar PRB-01 sola → el 01 dice − S/ 90 pendiente y "− S/ 90.00 ya pagado por orden" y los dos
+    botones S/ 90; AZUL → la ventana avisa "No se pagan: 05/10" y paga solo − S/ 90 del 01 (en la base:
+    liquidación sin rango, PRB-01 con 1 solo pago, el deshecho con su motivo); "Marcar pagado" de la
+    lista → "Lo pendiente tiene órdenes en proceso (05/10…)". En PC, tabla; Motorizados igual que antes.
+
 - **Caja → Tiendas: el detalle de cada tienda POR DÍAS, parte 1: migración + servidor (8/12, en local, sin
   push). CON MIGRACIÓN NUEVA `velox_agregar_deshacer_pago_dia_tienda.sql` (en esta PC:
   `D:\courier-velox\velox_agregar_deshacer_pago_dia_tienda.sql`, gitignored; aplicada en local el 8/12,

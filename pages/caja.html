@@ -247,6 +247,59 @@
 .caja-detalle th { font-size:11px; }
 .caja-detalle td { font-size:12px; }
 .caja-detalle tr.caja-totales td { font-weight:700; background:var(--color-bg-secondary); border-top:2px solid var(--color-border-secondary); }
+/* Detalle de una tienda por días: su filtro, los dos botones de pago,
+   la fila por día y el paginador (js/caja.js, _detalleTiendaHTML) */
+.caja-tienda-dias { padding:10px 12px 4px 24px; }
+.caja-tienda-dias .caja-detalle { padding:0 0 10px; }
+.caja-tienda-filtro { margin-bottom:10px; }
+.caja-tienda-botones { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+.caja-tienda-botones .btn { white-space:normal; text-align:left; font-weight:600; min-height:36px; }
+.caja-btn-amarillo { background:var(--color-amber-bg); color:var(--color-amber-text); border-color:var(--color-amber); }
+.caja-btn-azul { background:var(--color-blue); color:#fff; border-color:var(--color-blue); }
+.caja-tienda-botones .btn:disabled { opacity:0.45; cursor:not-allowed; }
+.caja-dia-yapagado { margin-top:3px; font-size:11px; font-weight:600; color:var(--color-green-text); white-space:nowrap; }
+.caja-dia-enproceso { margin-top:3px; font-size:11px; color:var(--color-amber-text); max-width:180px; line-height:1.3; }
+.caja-tienda-botones + .caja-dia-enproceso { max-width:none; }
+.pago-orden-no:disabled { opacity:0.45; cursor:not-allowed; filter:none; }
+.caja-dia-ordenes { padding:4px 0 10px 16px; }
+.caja-paginador { display:flex; align-items:center; justify-content:center; gap:10px; flex-wrap:wrap; padding:4px 0 10px; font-size:12px; color:var(--color-text-secondary); }
+@media (max-width: 768px) {
+  /* El detalle va dentro de una celda de la lista, más ancha que la
+     pantalla: queda quieto al ancho visible (sticky) y solo su tabla de
+     días se desliza adentro; así los botones no se cortan */
+  .caja-tienda-dias { padding:8px 8px 4px; position:sticky; left:0; width:calc(100vw - 32px); box-sizing:border-box; }
+  .caja-tienda-dias .caja-detalle { overflow-x:auto; }
+  /* Cada día, una tarjeta: día + NO/SÍ + ojito arriba; pedidos, delivery
+     y cobrado al medio; el pendiente abajo (la columna dice qué es) */
+  .caja-dias-tabla, .caja-dias-tabla > tbody { display:block; width:100%; min-width:0 !important; }
+  /* sin el mínimo de ancho ni la primera columna fija de las tablas del celular (responsive.css) */
+  .caja-dias-tabla > tbody > tr.cd-fila > td { position:static !important; min-width:0 !important; background:transparent !important; box-shadow:none !important; }
+  .caja-dias-tabla > thead { display:none; }
+  .caja-dias-tabla > tbody > tr { display:block; }
+  .caja-dias-tabla > tbody > tr.cd-fila {
+    display:grid; grid-template-columns:1fr 1fr 1fr auto; column-gap:10px; row-gap:4px; align-items:start;
+    grid-template-areas:"dia pago pago ver" "ped del cob cob" "pend pend pend pend";
+    padding:10px 4px; border-bottom:1px solid var(--color-border-tertiary);
+  }
+  .caja-dias-tabla > tbody > tr.cd-fila > td { display:block; padding:0; border:none; }
+  .caja-dias-tabla .cd-dia { grid-area:dia; align-self:center; font-size:14px; }
+  .caja-dias-tabla .cd-ped { grid-area:ped; }
+  .caja-dias-tabla .cd-del, .caja-dias-tabla .cd-cob { white-space:nowrap; }
+  .caja-dias-tabla .cd-dia strong { white-space:normal; }
+  .caja-dias-tabla .cd-del { grid-area:del; }
+  .caja-dias-tabla .cd-cob { grid-area:cob; }
+  .caja-dias-tabla .cd-pend { grid-area:pend; }
+  .caja-dias-tabla .cd-pago { grid-area:pago; }
+  .caja-dias-tabla .cd-ver { grid-area:ver; }
+  .caja-dias-tabla .cd-ped::before, .caja-dias-tabla .cd-del::before,
+  .caja-dias-tabla .cd-cob::before, .caja-dias-tabla .cd-pend::before {
+    content:attr(data-l); display:block; font-size:10px; font-weight:600; color:var(--color-text-tertiary); text-transform:uppercase;
+  }
+  .caja-dias-tabla .cd-pago .caja-dia-enproceso { max-width:150px; }
+  .caja-dias-tabla > tbody > tr:not(.cd-fila) > td { display:block; }
+  .caja-dia-ordenes { padding-left:0; }
+  .caja-tienda-botones .btn { flex:1 1 100%; }
+}
 .caja-estado { padding:2px 9px; border-radius:10px; font-size:11px; font-weight:500; white-space:nowrap; }
 .caja-estado.entregado  { background:var(--color-green-bg);  color:var(--color-green-text); }
 .caja-estado.ausente    { background:var(--color-amber-bg);  color:var(--color-amber-text); }

@@ -12,6 +12,47 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 Última actualización: 8 de diciembre de 2026.
 
+- **Caja → Motorizados: el detalle de cada moto POR DÍAS, parte 1: migración + servidor (8/12, en local,
+  sin push). CON MIGRACIÓN NUEVA `velox_agregar_deshacer_pago_dia_moto.sql` (en esta PC:
+  `D:\courier-velox\velox_agregar_deshacer_pago_dia_moto.sql`, gitignored; aplicada en local el 8/12, dio OK y una
+  segunda corrida no hace nada). En producción, con `sa`, `sqlcmd -I -f 65001` y ANTES del `git pull`:
+  **sin la tabla, Caja real (pestaña Liquidez) da 500** (la lee). Toca el servidor.**
+  `server/routes/caja.js`. La parte 2 (pantalla), arriba cuando esté.
+  - **Migración** (no toca datos): `caja_pagos_motorizados_anulaciones` = un día de moto deshecho:
+    `id_motorizado`, `fecha_dia`, copia del día (`id_liquidacion` FK, `total_entregas`, `monto_cobrado`,
+    `monto_a_pagar`, `fecha_pago`), **`monto_efectivo` / `monto_yape`** (cuánto de lo cobrado era cada
+    cosa), `anulado_en` (Lima), `id_usuario_anula` (FK SET NULL), `anulado_por`, `motivo`.
+  - **Una sola lógica para tiendas y motos** (sin copiar): `LADOS_DIA.tienda` / `.moto` dicen de dónde
+    salen las órdenes, qué columnas suma cada día (tienda: delivery, retenido · moto: efectivo, yape,
+    pago), cómo se acumula lo que guarda cada día y en qué tablas. Sobre eso: `diasEnProceso`,
+    `pagableDias`, `resumenPagable`, `liquidadosPorDia`, `desdeUltimos7`, **`rutaPorDia(cfg)`** (las dos
+    rutas `GET /caja/tiendas/:id/por-dia` y **`/caja/motorizados/:id/por-dia`**, misma respuesta con
+    las columnas de cada lado) y **`prepararPagoDias`** (la parte común de los dos `POST .../pagar`:
+    contraseña con el freno, pendientes, días en proceso fuera y el monto que se vio → 409
+    `montoCambio`). **`rutaDeshacerDia(lado)`** con `DESHACER_DIA` (tablas y columnas de cada lado):
+    `POST /caja/tiendas/dias/deshacer` y **`POST /caja/motorizados/dias/deshacer {id_motorizado, fecha,
+    motivo}`** (solo admin). Tiendas responde igual que antes (c29 sin cambios).
+  - **`POST /caja/motorizados/pagar`** ahora pide **`password`** (los fallos cuentan para el freno del
+    login) y acepta `monto` (409 si cambió); sigue sin liquidar días con órdenes en proceso del moto y
+    devuelve `monto` y `dias_en_proceso`.
+  - **Caja real:** las vías de motos (efectivo, Yape) salen de la liquidación; ahora **restan lo de los
+    días deshechos** (la anulación guarda efectivo / Yape: el efectivo de las órdenes que cubría el día y
+    el Yape = lo cobrado guardado − ese efectivo, así suman lo guardado). Si no, deshacer un día dejaba
+    las vías por encima del neto.
+  - **`/caja/tiendas/:id/detalle` y `/caja/motorizados/:id/detalle` aceptan `liq=0`**: no arman "Pagos
+    registrados" (el día desplegado del detalle por días no los usa). **Arreglo de lo de ayer:** el
+    `/detalle` de tiendas con `estado=todos` (el que pide el ojito de un día) leía
+    `caja_pagos_tiendas_anulaciones`: sin esa migración fallaba también el ojito del día, no solo
+    "Deshacer" (con `liq=0`, desde la parte 2, ya no la lee).
+  - **Probado el 8/12** (3001): suite nueva c30, 65 de 65 (por-dia = el detalle día por día en pedidos,
+    efectivo, Yape y su pago; columnas del moto sin las de la tienda; PRB-13 de otro moto no traba el
+    01; el 05 con PRB-18 sí; 403 de tienda, visor y el moto aunque sea su id; contraseña; orden sola →
+    "ya pagado por orden"; monto viejo → 409 con el nuevo; SÍ del día solo lo pendiente y sin pagar dos
+    veces la orden; Caja real en el neto y en las vías; Gestión / Motorizado lo ve liquidado; azul con
+    el 05 trabado y después destrabado; deshacer: 403, motivo, historial con efectivo + Yape = lo
+    cobrado = lo de la liquidación, vuelve a pendiente, el neto y las vías bajan, Gestión ya no lo ve,
+    409, volver a pagar; freno a los 5 fallos). Sigue c29 60 de 60.
+
 - **DEPLOY PENDIENTE (subido a `origin/main` el 8/12/2026; D-039).** Entra el detalle de tiendas por días
   (las dos partes de abajo). **Con migración:** con `sa`, `sqlcmd -I -f 65001` y ANTES del `git pull`,
   `velox_agregar_deshacer_pago_dia_tienda.sql` (en esta PC: `D:\courier-velox\velox_agregar_deshacer_pago_dia_tienda.sql`).
@@ -2485,11 +2526,17 @@ Roles: `admin`, `operador`, `visor`, `tienda`, `motorizado`. `GESTORES = ['admin
 
 ## Migraciones pendientes de aplicar en producción
 
-**`velox_agregar_deshacer_pago_dia_tienda.sql` (8/12/2026, D-039):** tabla
-`caja_pagos_tiendas_anulaciones`. En esta PC: `D:\courier-velox\velox_agregar_deshacer_pago_dia_tienda.sql`.
-Con `sa`, `sqlcmd -I -f 65001` y ANTES del `git pull`. No toca datos.
+**En este orden, con `sa`, `sqlcmd -I -f 65001` y ANTES del `git pull`:**
 
-**Antes de esta: ninguna (7/12/2026).** Las dos últimas se aplicaron en producción el 5/12/2026, con `sa`, en este
+1. **`velox_agregar_deshacer_pago_dia_tienda.sql` (8/12/2026, D-039):** tabla
+`caja_pagos_tiendas_anulaciones`. En esta PC: `D:\courier-velox\velox_agregar_deshacer_pago_dia_tienda.sql`.
+No toca datos. Sin ella falla "Deshacer" de un día de tienda (con el código hasta `3d78221`, también
+el ojito de un día: ver la parte 1 de motos, arriba).
+2. **`velox_agregar_deshacer_pago_dia_moto.sql` (8/12/2026, D-040):** tabla
+`caja_pagos_motorizados_anulaciones`. En esta PC: `D:\courier-velox\velox_agregar_deshacer_pago_dia_moto.sql`.
+No toca datos. **Sin ella, Caja real (Liquidez) da 500.**
+
+**Antes de estas: ninguna (7/12/2026).** Las dos últimas se aplicaron en producción el 5/12/2026, con `sa`, en este
 orden y antes del `git pull` a `5b30c45` (confirmado por el usuario):
 `velox_agregar_almacen_etapas.sql` (D-036: `ordenes.almacen_etapa`, `almacen_etapa_desde`,
 `id_motorizado_devuelve`, tipos nuevos en `almacen_movimientos` y `almacenero` en `usuarios.rol`) y

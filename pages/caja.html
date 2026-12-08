@@ -23,6 +23,9 @@
   <div class="page-title" style="margin-bottom:4px">Saldos con tiendas</div>
   <div class="page-sub">Por pedido, en su fecha de reparto: entregado, ausente y devolución. Verde = la tienda nos debe · Ámbar = le debemos</div>
 
+  <!-- Pagos que subió la tienda y esperan aprobación (D-041; lo pinta _pintarRevisionCaja) -->
+  <div id="caja-revision-tiendas"></div>
+
   <!-- Filtro de períodos compartido con Motorizados (js/filtro-periodo.js;
        lo pinta _pintarFiltroCaja en js/caja.js) + pestañas de días -->
   <div id="caja-filtro-tiendas" class="caja-filtro-periodo"></div>
@@ -137,6 +140,9 @@
   <div class="page-title" style="margin-bottom:4px">Saldos con motorizados</div>
   <div class="page-sub">Por pedido, en su fecha de reparto: la plata que pasó por sus manos (efectivo y Yape) menos su pago. Verde = nos debe · Ámbar = le debemos</div>
 
+  <!-- Pagos que subió el motorizado y esperan aprobación (D-041) -->
+  <div id="caja-revision-motorizados"></div>
+
   <!-- El mismo filtro y el mismo período que Tiendas (js/caja.js) -->
   <div id="caja-filtro-motos" class="caja-filtro-periodo"></div>
   <div id="caja-dias-motos"></div>
@@ -241,6 +247,19 @@
 .caja-saldo.neg { color:var(--color-amber); }
 .caja-saldo.cero { color:var(--color-text-secondary); }
 .caja-fila-abierta > td { background:var(--color-bg-secondary); }
+.caja-fila-revision > td { background:var(--color-amber-bg); }
+.caja-fila-ajuste > td { background:var(--color-amber-icon); }
+/* Pagos en revisión (arriba de Tiendas y de Motorizados, D-041) */
+.caja-rev { border:1px solid var(--color-amber); background:var(--color-amber-bg); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:16px; }
+.caja-rev-head { font-weight:700; color:var(--color-amber-text); margin-bottom:4px; font-size:13px; }
+.caja-rev-item { display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--color-border-tertiary); flex-wrap:wrap; }
+.caja-rev-texto { flex:1 1 220px; font-size:13px; min-width:0; }
+.caja-rev-fotos { display:flex; align-items:center; gap:4px; }
+.caja-rev-acciones { display:flex; gap:6px; flex-wrap:wrap; }
+@media (max-width:768px) {
+  .caja-rev-acciones { width:100%; }
+  .caja-rev-acciones .btn { flex:1; min-height:40px; }
+}
 .caja-detalle-celda { padding:0 !important; background:var(--color-bg-secondary); }
 .caja-detalle { padding:4px 12px 14px 24px; }
 .caja-detalle table { width:100%; background:var(--color-bg-primary); border-radius:var(--radius-md); }
@@ -256,6 +275,9 @@
 .caja-tienda-botones .btn { white-space:normal; text-align:left; font-weight:600; min-height:36px; }
 .caja-btn-amarillo { background:var(--color-amber-bg); color:var(--color-amber-text); border-color:var(--color-amber); }
 .caja-btn-azul { background:var(--color-blue); color:#fff; border-color:var(--color-blue); }
+/* el :hover genérico de .btn pintaba el fondo claro con la letra blanca (el texto desaparecía) */
+.caja-btn-azul:hover { background:var(--color-blue); color:#fff; }
+.caja-btn-amarillo:hover { background:var(--color-amber-bg); color:var(--color-amber-text); }
 .caja-tienda-botones .btn:disabled { opacity:0.45; cursor:not-allowed; }
 .caja-dia-yapagado { margin-top:3px; font-size:11px; font-weight:600; color:var(--color-green-text); white-space:nowrap; }
 .caja-dia-enproceso { margin-top:3px; font-size:11px; color:var(--color-amber-text); max-width:180px; line-height:1.3; }
@@ -288,6 +310,9 @@
     grid-template-columns:repeat(4, minmax(0, 1fr));
     grid-template-areas:"dia pago pago ver" "ped m1 m2 m3" "pend pend pend pend";
   }
+  /* En revisión / ajuste: la tarjeta entera (las celdas son transparentes acá) */
+  .caja-dias-tabla > tbody > tr.cd-fila.caja-fila-revision { background:var(--color-amber-bg); border-radius:8px; padding:10px 8px; }
+  .caja-dias-tabla > tbody > tr.cd-fila.caja-fila-ajuste { background:var(--color-amber-icon); border-radius:8px; padding:10px 8px; }
   .caja-dias-tabla > tbody > tr.cd-fila > td { display:block; padding:0; border:none; }
   .caja-dias-tabla .cd-dia { grid-area:dia; align-self:center; font-size:14px; }
   .caja-dias-tabla .cd-dia strong { white-space:normal; }

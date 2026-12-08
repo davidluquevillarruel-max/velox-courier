@@ -24,6 +24,7 @@
 var _AVISOS_REFRESCO_MS = 20000;
 var _avisosTimer = null;
 var _avisosLista = [];
+var _avisosCaja = [];      /* los de la Caja (D-041): pago en revisión y ajustes */
 var _avisosTotal = 0;
 
 function _avisosEsGestor() {
@@ -72,10 +73,11 @@ async function _refrescarContadorAvisos(forzar) {
     return;
   }
   try {
-    var r = await fetch(API + '/notificaciones/total');
-    if (!r.ok) return;
-    var d = await r.json();
-    _pintarContadorAvisos(d.total || 0);
+    var rs = await Promise.all([fetch(API + '/notificaciones/total'), fetch(API + '/caja/avisos')]);
+    if (!rs[0].ok) return;
+    var d = await rs[0].json();
+    if (rs[1].ok) _avisosCaja = await rs[1].json();
+    _pintarContadorAvisos((d.total || 0) + _avisosCaja.length);
     /* Con el panel abierto, la lista también se mantiene al día */
     var panel = document.getElementById('notif-panel');
     if (panel && panel.style.display !== 'none') _cargarAvisos(false);
@@ -139,10 +141,11 @@ async function _cargarAvisos(inicial) {
   if (!panel) return;
   if (inicial) _pintarPanelAvisos(null);
   try {
-    var r = await fetch(API + '/notificaciones');
-    if (!r.ok) throw new Error();
-    _avisosLista = await r.json();
-    _pintarContadorAvisos(_avisosLista.length);
+    var rs = await Promise.all([fetch(API + '/notificaciones'), fetch(API + '/caja/avisos')]);
+    if (!rs[0].ok) throw new Error();
+    _avisosLista = await rs[0].json();
+    if (rs[1].ok) _avisosCaja = await rs[1].json();
+    _pintarContadorAvisos(_avisosLista.length + _avisosCaja.length);
     _pintarPanelAvisos(_avisosLista);
   } catch (e) {
     if (inicial) _pintarPanelAvisos('error');
@@ -197,16 +200,64 @@ function _avisoHTML(a) {
     '</button>';
 }
 
+/* ── Avisos de la Caja (D-041, GET /caja/avisos) ──
+   Gestores: "ALEX subió un pago de S/ x del 05/11" (se cierra al aprobar
+   o rechazar) y los AJUSTES (se cierran solos cuando se pagan, o con
+   "Entendido"). "Abrir" lleva a la Caja, a ese día. */
+var _AVISO_CAJA_TIPOS = {
+  pago_en_revision: { clase: 'aviso-ambar', icono: 'ti-hourglass',     titulo: 'Pago en revisión' },
+  ajuste:           { clase: 'aviso-ambar', icono: 'ti-scale',         titulo: 'Ajuste' },
+  pago_aprobado:    { clase: 'aviso-verde', icono: 'ti-circle-check',  titulo: 'Pago aprobado' },
+  pago_rechazado:   { clase: 'aviso-rojo',  icono: 'ti-circle-x',      titulo: 'Pago rechazado' },
+};
+function _avisoCajaHTML(a) {
+  var t = _AVISO_CAJA_TIPOS[a.tipo] || { clase: '', icono: 'ti-cash', titulo: 'Caja' };
+  var quien = a.nombre ? (a.lado === 'moto' ? 'Moto ' : 'Tienda ') + _escAvisos(a.nombre) : '';
+  var detalle = [quien, a.fecha ? 'día ' + _fechaAviso(a.fecha).slice(0, 5) : '',
+    '<span class="aviso-nowrap">' + _fechaAviso(a.creada_en) + '</span>'].filter(Boolean);
+  /* El gestor cierra a mano solo los de ajuste; el dueño, los suyos */
+  var cerrar = (!_avisosEsGestor() || a.tipo === 'ajuste')
+    ? '<button type="button" class="btn btn-sm" onclick="vistoAvisoCaja(\'' + _escAvisos(a.id) + '\')">Entendido</button>' : '';
+  var abrir = '<button type="button" class="btn btn-sm" onclick="abrirAvisoCaja(\'' + _escAvisos(a.id) + '\')">Abrir <i class="ti ti-chevron-right"></i></button>';
+  return '<div class="aviso-item aviso-item-caja">' +
+      '<span class="aviso-icono ' + t.clase + '"><i class="ti ' + t.icono + '"></i></span>' +
+      '<span class="aviso-texto">' +
+        /* El texto ya dice qué es ("Ajuste del 05/11 …"); el título va solo si no lo dice */
+        '<span class="aviso-principal">' + (String(a.detalle || '').indexOf(t.titulo) === 0 ? '' : t.titulo + ' · ') +
+          _escAvisos(a.detalle || '') + '</span>' +
+        '<span class="aviso-detalle">' + detalle.join(' · ') + '</span>' +
+      '</span>' +
+      '<span class="aviso-caja-botones">' + abrir + cerrar + '</span>' +
+    '</div>';
+}
+window.abrirAvisoCaja = function(idAviso) {
+  /* id BIGINT: mssql lo manda como texto */
+  var a = _avisosCaja.find(function(x) { return String(x.id) === String(idAviso); });
+  if (!a) return;
+  cerrarPanelNotificaciones();
+  if (typeof abrirDuenioDesdeAviso === 'function') {
+    abrirDuenioDesdeAviso(a.lado, a.lado === 'moto' ? a.id_motorizado : a.id_tienda, a.fecha || '', a.nombre || '');
+  }
+};
+window.vistoAvisoCaja = async function(idAviso) {
+  try {
+    await fetch(API + '/caja/avisos/' + idAviso + '/visto', { method: 'POST' });
+  } catch (e) { /* sin señal: queda para la próxima */ }
+  _avisosCaja = _avisosCaja.filter(function(x) { return String(x.id) !== String(idAviso); });
+  if (_avisosEsGestor()) { _pintarContadorAvisos(_avisosLista.length + _avisosCaja.length); _pintarPanelAvisos(_avisosLista); }
+  else if (typeof _pintarAvisosDuenio === 'function') _pintarAvisosDuenio();
+};
+
 function _pintarPanelAvisos(lista) {
   var panel = document.getElementById('notif-panel');
   if (!panel) return;
   var cuerpo;
   if (lista === null) cuerpo = '<div class="aviso-vacio"><i class="ti ti-loader"></i> Cargando…</div>';
   else if (lista === 'error') cuerpo = '<div class="aviso-vacio" style="color:var(--color-red-text)">No se pudieron cargar los avisos.</div>';
-  else if (!lista.length) cuerpo = '<div class="aviso-vacio"><i class="ti ti-circle-check"></i> No hay nada para revisar.</div>';
-  else cuerpo = lista.map(_avisoHTML).join('');
+  else if (!lista.length && !_avisosCaja.length) cuerpo = '<div class="aviso-vacio"><i class="ti ti-circle-check"></i> No hay nada para revisar.</div>';
+  else cuerpo = _avisosCaja.map(_avisoCajaHTML).join('') + lista.map(_avisoHTML).join('');
 
-  var html = _cabezaPanelAvisos('Para revisar', Array.isArray(lista) ? lista.length : 0) +
+  var html = _cabezaPanelAvisos('Para revisar', Array.isArray(lista) ? lista.length + _avisosCaja.length : 0) +
     '<div class="notif-panel-lista">' + cuerpo + '</div>';
   /* El refresco no repinta si nada cambió (no se pierde el scroll) */
   if (panel._ultimoHtml === html) return;

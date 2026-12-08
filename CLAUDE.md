@@ -10,7 +10,7 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 8 de diciembre de 2026 (autogestión de la Caja, parte 1).
+Última actualización: 8 de diciembre de 2026 (autogestión de la Caja, parte 2).
 
 - **DEPLOY PENDIENTE (subido a `origin/main` el 8/12/2026; D-039 y D-040).** Entra el detalle por días de
   Caja → Tiendas y de Caja → Motorizados (las partes de abajo). **Dos migraciones, en este orden, con
@@ -110,6 +110,43 @@ Velox Courier — internal management system for a courier/delivery company in L
       65, c27 56, c27p4 46, c28 64, c8 36, c8b 32, c9 8, c10 40, c12 25, c13 38, c14 43, c18 47, c19 50,
       c21 101, c25 22, c16 118 + script 13; CUADRA 815.50. **PRUEBA CAJA ya tiene 3 días que "Difieren"
       (tienda 02 y 04/10, moto 03/10): aparecen como ajustes** (esperable).
+  - **Parte 2: la pantalla de los gestores (8/12, commit local; frontend + las fotos del pago en revisión
+    en `estadoDias`, `STRING_AGG`).** `js/caja.js`, `js/notificaciones.js`, `pages/caja.html`,
+    `css/components.css`, `server/caja-revision.js`.
+    - **Día (Caja → Tiendas / → Motorizados, detalle por días):** EN REVISIÓN en ÁMBAR (`estado: 'revision'`;
+      fila `caja-fila-revision`, `--color-amber-bg`) con el comprobante, "S/ x · subido dd/mm hh:mm · quién"
+      y, para admin y operador, **Aprobar / Rechazar** (`_revisionPagoHTML`); un día pagado con su ajuste en
+      revisión, igual pero "AJUSTE EN REVISIÓN". **AJUSTE en AMARILLO** (`caja-fila-ajuste`,
+      `--color-amber-icon`; en el celular la tarjeta entera): "AJUSTE: nos debe / le debemos S/ x" en vez del
+      viejo "Difiere de lo pagado" + **"Pagar ajuste"** (`pagarAjusteCaja`: el mismo paso de foto y la misma
+      ventana con contraseña que "Marcar pagado", `continuarPagoTienda` en modo ajuste → `…/ajuste/pagar`).
+      El último rechazo, en rojo debajo ("Rechazado dd/mm: motivo"); "S/ x en revisión (N órdenes)". Un día
+      con una orden en revisión: NO apagado. Deshacer no se ofrece con algo en revisión.
+    - **Orden:** el mismo ámbar con Aprobar / Rechazar en la celda NO / SÍ (`p.pago_revision`).
+    - **Franja "Pagos en revisión (N)"** arriba de cada pestaña (`#caja-revision-tiendas` /
+      `#caja-revision-motorizados`, `GET /caja/revision`, con el refresco de 8 s y una sola lectura por
+      vuelta): quién, qué (el día / el rango / el ajuste / la orden), "nos paga / el moto nos entrega S/ x",
+      el comprobante y **Ver / Aprobar / Rechazar** (a lo ancho en el celular). Aprobar: ventana ("queda en SÍ
+      con la fecha de hoy y lo que pagó; si cambió algo, la diferencia queda como ajuste"); Rechazar: motivo
+      obligatorio (`#rechazo-pago-motivo`) que ve quien pagó.
+    - **"Ver" y "Abrir" de una notificación** → `abrirDuenioEnCaja(lado, id, fecha, nombre)`: su pestaña, la
+      lista en "Todos", el buscador con su nombre (así sale primera) y su detalle en ese día. Desde otra
+      página, `abrirDuenioDesdeAviso` (Caja lo abre al entrar, `_cajaAbrirAlEntrar`).
+    - **Notificaciones (admin y operador):** arriba de "Para revisar" van los de la Caja (`GET /caja/avisos`;
+      el contador los suma): "Pago en revisión · ALEX subió un pago de S/ x del 05/11" y "Ajuste del 03/10 de
+      X: le debemos S/ y", con "Moto / Tienda X · día · hora", **Abrir** y, en los de ajuste, **Entendido**.
+      **Ojo: el `id` de `caja_avisos` es BIGINT y `mssql` lo manda como TEXTO**: se compara con `String()`.
+    - **Arreglo de paso:** el `:hover` genérico de `.btn` dejaba el azul de "toda la deuda" con fondo claro y
+      letra blanca (el texto desaparecía con el mouse encima): `.caja-btn-azul:hover` / `-amarillo:hover`.
+    - **Probado el 8/12** (3001, a 375 px y en PC, toques reales; cámara y cola reemplazadas SOLO en la prueba;
+      escena: el moto paga el 01, la tienda paga PRB-04): la franja de Tiendas con PRB-04 ("nos paga S/ 10.00"),
+      "Ver" → "Todos", "PRUEBA CAJA" en el buscador y el 01/10 con "S/ 10.00 en revisión (1 orden)"; PRB-04 en
+      ámbar con Aprobar / Rechazar; Rechazar sin motivo → error, con motivo → NO y la franja vacía (se arregló
+      que la franja no se iba: la espera de 2 s frenaba la relectura); Motorizados: el 01/10 en ámbar → Aprobar
+      → SÍ "08/12", "pagado S/ 114"; el 02/10 de la tienda en amarillo "AJUSTE: le debemos S/ 40.00" → Pagar
+      ajuste → foto → ventana con contraseña → SÍ sin ajuste ("Ajuste pagado · PRUEBA CAJA · 02/10 · S/
+      40.00"); notificaciones con los ajustes del 03/10 (moto) y 04/10 (tienda); "Abrir" desde Pedidos → la
+      Caja del moto en el 03/10 amarillo. c31 95 de 95 otra vez.
 
 - **Arreglo: pagar en la Caja ya no toca el buscador ni saca al usuario de donde estaba (8/12, subido
   el 8/12, falta el deploy; va con D-039 / D-040; solo frontend).** `js/caja.js`, `pages/caja.html`.

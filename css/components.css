@@ -1307,6 +1307,8 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
 }
 .aviso-item:last-child { border-bottom: none; }
 .aviso-item:hover { background: var(--color-bg-secondary); }
+.aviso-item-caja { cursor: default; flex-wrap: wrap; }
+.aviso-caja-botones { display: flex; gap: 6px; flex-shrink: 0; margin-left: auto; }
 .aviso-icono {
   flex-shrink: 0;
   width: 36px;
@@ -1864,6 +1866,24 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
 .pago-orden-ledebemos small { display: block; font-weight: 500; }
 .btn-pagar-orden { background: var(--color-green); color: #fff; border-color: var(--color-green); }
 .btn-pagar-orden:disabled { opacity: 0.6; }
+
+/* Autogestión de la Caja (D-041): EN REVISIÓN (ámbar claro, borde punteado)
+   y AJUSTE (amarillo, --color-amber-icon) */
+.pago-orden-revision {
+  display: inline-block; padding: 3px 8px; border-radius: 8px; white-space: nowrap;
+  border: 1px dashed var(--color-amber); background: var(--color-amber-bg); color: var(--color-amber-text);
+  font-size: 11px; font-weight: 700;
+}
+.pago-revision-acciones { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+.pago-revision-aprobar { background: var(--color-green); color: #fff; border-color: var(--color-green); }
+.pago-revision-rechazar { background: var(--color-red-bg); color: var(--color-red-text); border-color: var(--color-red-text); }
+.caja-ajuste {
+  display: inline-block; margin-top: 4px; padding: 3px 7px; border-radius: 6px; white-space: nowrap;
+  background: var(--color-amber-icon); color: var(--color-amber-text); font-size: 11px; font-weight: 700;
+}
+.caja-btn-ajuste { margin-top: 4px; background: var(--color-amber-icon); color: var(--color-amber-text); border-color: var(--color-amber); }
+.caja-dia-rechazo { margin-top: 3px; font-size: 11px; color: var(--color-red-text); line-height: 1.3; max-width: 220px; }
+.caja-dia-revision-nota { margin-top: 3px; font-size: 11px; font-weight: 600; color: var(--color-amber-text); white-space: nowrap; }
 
 /* Comprobante del prepago ("Nueva orden" y "Actualizar orden"; js/camara-foto.js) */
 .comprobante-prepago {

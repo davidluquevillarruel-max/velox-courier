@@ -75,7 +75,9 @@ async function liquidacionesDiasDe(pool, lado, id) {
            CONVERT(varchar(16), l.creado_en, 120) AS subido_en, l.usuario_nombre, l.origen,
            l.motivo_rechazo, l.revisada_por, CONVERT(varchar(16), l.revisada_en, 120) AS revisada_en,
            l.fotos_declaradas,
-           (SELECT COUNT(*) FROM ${cfg.tablaFotosLiq} f WHERE f.id_liquidacion = l.id AND f.url <> '') AS fotos_subidas
+           (SELECT COUNT(*) FROM ${cfg.tablaFotosLiq} f WHERE f.id_liquidacion = l.id AND f.url <> '') AS fotos_subidas,
+           (SELECT STRING_AGG(f.url, '|') WITHIN GROUP (ORDER BY f.id) FROM ${cfg.tablaFotosLiq} f
+            WHERE f.id_liquidacion = l.id AND f.url <> '') AS fotos_urls
     FROM caja_liquidaciones_dias d
     JOIN ${cfg.tablaLiq} l ON l.id = d.id_liquidacion
     WHERE d.lado = @lado AND d.${cfg.colDuenio} = @id
@@ -93,6 +95,7 @@ async function liquidacionesDiasDe(pool, lado, id) {
       x.revision = {
         id_liquidacion: d.id_liquidacion, tipo: d.tipo, saldo, subido_en: d.subido_en,
         usuario: d.usuario_nombre || '', origen: d.origen,
+        fotos: d.fotos_urls ? String(d.fotos_urls).split('|') : [],
         fotos_pendientes: Math.max(0, (d.fotos_declaradas || 0) - d.fotos_subidas),
       };
     } else if (d.estado === 'rechazada') {
@@ -177,7 +180,7 @@ function revisionParaPantalla(rev) {
   if (!rev) return null;
   return {
     id_liquidacion: rev.id_liquidacion, tipo: rev.tipo, monto: aSoles(rev.saldo),
-    subido_en: rev.subido_en, usuario: rev.usuario, fotos_pendientes: rev.fotos_pendientes,
+    subido_en: rev.subido_en, usuario: rev.usuario, fotos: rev.fotos || [], fotos_pendientes: rev.fotos_pendientes,
   };
 }
 function rechazoParaPantalla(r) {

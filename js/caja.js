@@ -434,14 +434,14 @@ function _diasEnProcesoTexto(lista) {
   }).join(', ');
 }
 
-/* Columna "Pendiente del día" */
+/* Columna "Pendiente del día" (con lo que está EN REVISIÓN, el último
+   rechazo y el AJUSTE de un día ya pagado, D-041) */
 function _pendienteDiaHTML(d) {
   var html;
   if (d.estado === 'pagado') {
     html = '<span class="caja-tenue">S/ 0.00</span>' +
-      '<div class="pago-orden-quien">pagado ' + _montoSignoCaja(d.liquidado.saldo_pagado) + '</div>' +
-      (d.liquidado.difiere ? '<div class="caja-difiere"><i class="ti ti-alert-triangle"></i> Difiere de lo pagado</div>' : '');
-  } else if (d.estado === 'pendiente') {
+      '<div class="pago-orden-quien">pagado ' + _montoSignoCaja(d.liquidado.saldo_pagado) + '</div>';
+  } else if (d.estado === 'pendiente' || d.estado === 'revision') {
     html = _saldoCajaHTML(d.pendiente, false);
   } else {
     html = '<span class="caja-tenue">S/ 0.00</span>';
@@ -450,6 +450,15 @@ function _pendienteDiaHTML(d) {
     html += '<div class="caja-dia-yapagado">' + _montoSignoCaja(d.pagado_por_orden) + ' ya pagado por orden' +
       (d.ordenes_pagadas > 1 ? ' (' + d.ordenes_pagadas + ')' : '') + '</div>';
   }
+  if (d.ordenes_en_revision) {
+    html += '<div class="caja-dia-revision-nota">' + _montoSignoCaja(d.monto_en_revision) + ' en revisión (' +
+      d.ordenes_en_revision + (d.ordenes_en_revision === 1 ? ' orden' : ' órdenes') + ')</div>';
+  }
+  if (_numCaja(d.ajuste)) html += _ajusteDiaHTML(d);
+  if (d.rechazo) {
+    html += '<div class="caja-dia-rechazo" title="Rechazado por ' + _escCaja(d.rechazo.revisada_por || '') + '">' +
+      '<i class="ti ti-circle-x"></i> Rechazado ' + _ddmmCaja(d.rechazo.revisada_en) + ': ' + _escCaja(d.rechazo.motivo) + '</div>';
+  }
   return html;
 }
 
@@ -457,6 +466,12 @@ function _pendienteDiaHTML(d) {
 function _pagoDiaHTML(lado, id, d, nombre) {
   var cfg = _LADOS_DIAS_UI[lado];
   var args = '\'' + lado + '\',' + id + ',\'' + d.fecha + '\'';
+  /* EN REVISIÓN: lo subió la tienda / el moto y espera aprobación (ÁMBAR) */
+  if (d.estado === 'revision' && d.revision) {
+    return _revisionPagoHTML(lado, id, nombre, { idLiq: d.revision.id_liquidacion, monto: d.revision.monto,
+      subido_en: d.revision.subido_en, usuario: d.revision.usuario, fotos: d.revision.fotos,
+      fotos_pendientes: d.revision.fotos_pendientes, fecha: d.fecha, tipo: 'dias' });
+  }
   if (d.estado === 'pagado') {
     var l = d.liquidado, titulo = cfg.tituloFoto + ' · ' + (nombre || '') + ' · día ' + _ddmmCaja(d.fecha) + ' · pagado ' + _ddmmCaja(l.fecha_pago);
     var fotos = (l.fotos || []).map(function(u, i) {
@@ -468,15 +483,34 @@ function _pagoDiaHTML(lado, id, d, nombre) {
         (l.fotos_pendientes && !(l.fotos || []).length ? '<span class="pago-orden-subiendo" title="La foto del comprobante todavía se está subiendo"><i class="ti ti-cloud-upload"></i></span>' : '') +
       '</div>' +
       '<div class="pago-orden-quien">' + _ddmmCaja(l.fecha_pago) + (l.usuario ? ' · ' + _escCaja(l.usuario) : '') + '</div>' +
-      (_esAdminCaja() ? '<button type="button" class="pago-orden-deshacer" onclick="deshacerDiaCaja(' + args + ')">Deshacer</button>' : '');
+      (_esAdminCaja() && !d.revision ? '<button type="button" class="pago-orden-deshacer" onclick="deshacerDiaCaja(' + args + ')">Deshacer</button>' : '') +
+      /* El pago del AJUSTE de este día, en revisión o para pagar */
+      (d.revision && d.revision.tipo === 'ajuste'
+        ? _revisionPagoHTML(lado, id, nombre, { idLiq: d.revision.id_liquidacion, monto: d.revision.monto,
+            subido_en: d.revision.subido_en, usuario: d.revision.usuario, fotos: d.revision.fotos,
+            fotos_pendientes: d.revision.fotos_pendientes, fecha: d.fecha, tipo: 'ajuste' })
+        : _botonAjusteHTML(lado, id, d));
   }
   if (d.estado === 'por_orden') {
-    return '<span class="pago-orden-si">SÍ</span><div class="pago-orden-quien">orden por orden</div>';
+    return '<span class="pago-orden-si">SÍ</span><div class="pago-orden-quien">orden por orden</div>' +
+      (d.revision && d.revision.tipo === 'ajuste'
+        ? _revisionPagoHTML(lado, id, nombre, { idLiq: d.revision.id_liquidacion, monto: d.revision.monto,
+            subido_en: d.revision.subido_en, usuario: d.revision.usuario, fotos: d.revision.fotos,
+            fotos_pendientes: d.revision.fotos_pendientes, fecha: d.fecha, tipo: 'ajuste' })
+        : _botonAjusteHTML(lado, id, d));
   }
   if (d.estado !== 'pendiente') return '<span class="caja-tenue" title="Este día no tiene saldo">—</span>';
   if (d.en_proceso) {
     return '<button type="button" class="pago-orden-no" disabled title="Tiene órdenes en proceso">NO</button>' +
       '<div class="caja-dia-enproceso">' + d.en_proceso + (d.en_proceso === 1 ? ' orden' : ' órdenes') + ' en proceso: se paga cuando se cierren</div>';
+  }
+  if (d.ordenes_en_revision) {
+    return '<button type="button" class="pago-orden-no" disabled title="Tiene una orden en revisión">NO</button>' +
+      '<div class="caja-dia-enproceso">Hay una orden en revisión: el día se paga cuando la revisen</div>';
+  }
+  /* La tienda / el moto solo paga lo que le debe a Velox; lo demás se lo paga la oficina */
+  if (_esDuenioCaja() && !(_numCaja(d.pendiente) > 0)) {
+    return '<span class="pago-orden-no solo-lectura">NO</span><div class="pago-orden-quien">te lo paga Velox</div>';
   }
   return '<button type="button" class="pago-orden-no" title="Pagar lo pendiente de este día (pide el comprobante y tu contraseña)" ' +
     'onclick="pagarDiaCaja(' + args + ',this)">NO</button>';
@@ -524,7 +558,9 @@ function _detalleDiasHTML(lado, id, nombre) {
   var filas = visibles.map(function(d) {
     var abierto = !!st.abiertos[d.fecha];
     /* data-l: el nombre de la columna, que el celular muestra adentro de la tarjeta */
-    return '<tr class="cd-fila cd-' + nCols + (abierto ? ' caja-fila-abierta' : '') + '">' +
+    var claseEstado = d.estado === 'revision' || (d.revision && d.revision.tipo === 'ajuste') ? ' caja-fila-revision'
+      : _numCaja(d.ajuste) ? ' caja-fila-ajuste' : '';
+    return '<tr class="cd-fila cd-' + nCols + claseEstado + (abierto ? ' caja-fila-abierta' : '') + '">' +
         '<td class="cd-dia" style="white-space:nowrap"><strong>' + _fechaDisplayCaja(d.fecha) + '</strong></td>' +
         '<td class="cd-ped" data-l="Pedidos">' + d.pedidos + '</td>' +
         cfg.columnas.map(function(c, i) {
@@ -749,6 +785,7 @@ window.renderTiendasCaja = async function() {
     guardar();
     pintarTiendasCaja();
     _cargarDiasCaja('tienda');
+    _cargarRevisionCaja();
   } catch (err) { console.error('Error caja tiendas:', err); }
 };
 
@@ -1013,18 +1050,27 @@ window.continuarPagoTienda = function() {
   if (ov) ov.style.display = 'none';   /* la ventana va arriba; las fotos siguen en memoria */
 
   var pg = actual.pg, nFotos = actual.fotos.length;
+  var duenio = _esDuenioCaja(), ajuste = actual.ajuste;
   var afuera = pg.dias_en_proceso && pg.dias_en_proceso.length
     ? '<div class="caja-dia-enproceso" style="margin-bottom:8px;max-width:none">No se pagan (órdenes en proceso): ' + escHTML(_diasEnProcesoTexto(pg.dias_en_proceso)) + '. Se pagan cuando se cierren.</div>'
     : '';
   abrirVentanaConfirmar({
-    titulo: 'Marcar pagado · ' + actual.nombre,
+    titulo: (duenio ? 'Pagarle a Velox' : ajuste ? 'Pagar el ajuste' : 'Marcar pagado') + ' · ' + actual.nombre,
     icono: 'ti-cash',
-    infoHTML: 'Vas a marcar pagado a <strong>' + escHTML(actual.nombre) + '</strong> ' + escHTML(actual.texto) +
-      ': <strong>' + _solesCaja(pg.monto) + '</strong>.',
+    infoHTML: duenio
+      ? 'Vas a pagarle a Velox ' + escHTML(actual.texto) + ': <strong>' + _solesCaja(pg.monto) + '</strong>.'
+      : ajuste
+        ? 'Vas a pagar ' + escHTML(actual.texto) + ' de <strong>' + escHTML(actual.nombre) + '</strong>: <strong>' + _solesCaja(pg.monto) + '</strong>.'
+        : 'Vas a marcar pagado a <strong>' + escHTML(actual.nombre) + '</strong> ' + escHTML(actual.texto) +
+          ': <strong>' + _solesCaja(pg.monto) + '</strong>.',
     cuerpoHTML:
-      '<div style="font-weight:600;margin-bottom:6px">' + escHTML(cfg.sentidoLargo(pg.monto)) + ' ' + _solesCaja(pg.monto) + '</div>' +
-      '<div style="font-size:13px;margin-bottom:8px">' + pg.dias + ' día' + (pg.dias === 1 ? '' : 's') + ' pendiente' + (pg.dias === 1 ? '' : 's') +
-        ' · ' + nFotos + ' foto' + (nFotos === 1 ? '' : 's') + ' del comprobante. Solo se paga lo pendiente: lo ya pagado orden por orden no se vuelve a pagar.</div>' +
+      '<div style="font-weight:600;margin-bottom:6px">' + escHTML(duenio ? 'Le pagás a Velox' : cfg.sentidoLargo(pg.monto)) + ' ' + _solesCaja(pg.monto) + '</div>' +
+      '<div style="font-size:13px;margin-bottom:8px">' +
+        (ajuste ? 'La diferencia de un día que ya estaba pagado'
+                : pg.dias + ' día' + (pg.dias === 1 ? '' : 's') + ' pendiente' + (pg.dias === 1 ? '' : 's')) +
+        ' · ' + nFotos + ' foto' + (nFotos === 1 ? '' : 's') + ' del comprobante.' +
+        (ajuste ? '' : ' Solo se paga lo pendiente: lo ya pagado orden por orden no se vuelve a pagar.') +
+        (duenio ? ' <strong>Queda en revisión</strong> hasta que la oficina lo apruebe.' : '') + '</div>' +
       afuera +
       _formPasswordPagoHTML() +
       '<div style="font-size:11px;color:var(--color-text-tertiary);margin-top:4px">Para confirmar que lo pagás vos. Los intentos fallidos cuentan como los del inicio de sesión.</div>',
@@ -1038,14 +1084,16 @@ window.continuarPagoTienda = function() {
       var body = { fotos: nFotos, password: password, monto: pg.monto };
       body[cfg.campoId] = actual.id;
       if (actual.rango) { body.desde = actual.rango.desde; body.hasta = actual.rango.hasta; }
-      var resp = await fetch(API + '/caja/' + cfg.api + '/pagar', {
+      if (ajuste) body.fecha = ajuste.fecha;
+      var resp = await fetch(API + '/caja/' + cfg.api + (ajuste ? '/ajuste/pagar' : '/pagar'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       var json = await resp.json().catch(function() { return {}; });
       if (!resp.ok || !json.ok) {
-        if (json.montoCambio && json.pagable) {
+        if (json.montoCambio && (json.pagable || json.ajuste !== undefined)) {
           /* El monto cambió: vuelve a las fotos con el nuevo, para confirmar otra vez */
-          actual.pg = json.pagable;
+          actual.pg = json.pagable || { monto: json.ajuste, dias: 1, dias_en_proceso: [] };
+          json.pagable = actual.pg;
           var sub = document.getElementById('pago-foto-sub');
           if (sub) sub.textContent = actual.texto + ' · ahora ' + cfg.sentidoCorto(json.pagable.monto);
           volverAFotos();
@@ -1070,11 +1118,15 @@ window.continuarPagoTienda = function() {
       }
       _cerrarFotosPago();
       _recargarListaLado(lado);
+      var hecho = json.en_revision
+        ? 'Pago enviado: ' + _solesCaja(json.monto) + ' · queda en revisión hasta que la oficina lo apruebe'
+        : ajuste ? 'Ajuste pagado · ' + actual.nombre + ' · ' + _ddmmCaja(ajuste.fecha) + ' · ' + _solesCaja(json.monto)
+        : 'Pago registrado · ' + actual.nombre + ' · ' + json.dias + ' día' + (json.dias === 1 ? '' : 's') + ' · ' + _solesCaja(json.monto);
       return {
         cerrar: true,
         aviso: fallaronCola
-          ? 'Pago registrado, pero ' + fallaronCola + ' foto(s) no se pudieron guardar en este dispositivo.'
-          : 'Pago registrado · ' + actual.nombre + ' · ' + json.dias + ' día' + (json.dias === 1 ? '' : 's') + ' · ' + _solesCaja(json.monto),
+          ? (json.en_revision ? 'Pago enviado' : 'Pago registrado') + ', pero ' + fallaronCola + ' foto(s) no se pudieron guardar en este dispositivo.'
+          : hecho,
       };
     },
   });
@@ -1385,6 +1437,7 @@ window.renderMotosCaja = async function() {
     guardar();
     pintarMotosCaja();
     _cargarDiasCaja('moto');
+    _cargarRevisionCaja();
   } catch (err) { console.error('Error motos caja:', err); }
 };
 
@@ -1400,6 +1453,7 @@ window.initCaja = function() {
   _motoFiltroPago  = 'pendientes';
   _motoResumen = null; _motoDetalles = {}; _motoFirma = '';
   _liquidezFirma = '';
+  _cajaRevision = null; _cajaRevisionFirma = { tienda: '', moto: '' }; _cajaRevisionHora = 0;
   ['tiendas','liquidez','motorizados'].forEach(function(t){
     var el = document.getElementById('tab-'+t);
     if (el) el.style.display = t==='tiendas' ? 'block' : 'none';
@@ -1412,6 +1466,12 @@ window.initCaja = function() {
   _aplicarRangoCaja();
   _pintarFiltroCaja();
   renderTiendasCaja();
+  /* "Abrir" de una notificación de la Caja desde otra página */
+  if (_cajaAbrirAlEntrar) {
+    var ir = _cajaAbrirAlEntrar;
+    _cajaAbrirAlEntrar = null;
+    abrirDuenioEnCaja(ir.lado, ir.id, ir.fecha, ir.nombre);
+  }
 
   /* _refrescarCajaActual() ya repinta las 3 tabs y cualquier panel de
      detalle abierto sin importar cuál esté activa — un solo refresco
@@ -1515,6 +1575,13 @@ function _sentidoPagoOrdenCaja(saldo, lado) {
 /* Celda "Pago" de una orden. nombre = la tienda o el moto (para el visor) */
 function _celdaPagoOrdenHTML(p, lado, nombre) {
   var pd = p.pago_detalle || { forma: null };
+  /* EN REVISIÓN: la tienda / el moto pagó esta orden y espera aprobación */
+  if (p.pago_revision) {
+    var pr = p.pago_revision;
+    return _revisionPagoHTML(lado, null, nombre, { idPo: pr.id_pago_orden, monto: pr.saldo, subido_en: pr.subido_en,
+      usuario: pr.usuario, fotos: pr.foto_url ? [pr.foto_url] : [], fotos_pendientes: pr.foto_pendiente ? 1 : 0,
+      codigo: p.codigo, fecha: p.fecha, tipo: 'orden' });
+  }
   if (pd.forma === 'orden') {
     var titulo = 'Comprobante · #' + p.codigo + ' · ' + (lado === 'moto' ? 'Pago al motorizado' : 'Pago a tienda') +
       (nombre ? ' · ' + nombre : '') + ' · ' + _fechaDisplayCaja(pd.fecha_pago);
@@ -1533,6 +1600,9 @@ function _celdaPagoOrdenHTML(p, lado, nombre) {
       '<div class="pago-orden-quien">día liquidado' + (pd.fecha_pago ? ' ' + _fechaDisplayCaja(pd.fecha_pago) : '') + '</div>';
   }
   if (!(parseFloat(p.saldo) || 0)) return '<span class="caja-tenue" title="Esta orden no tiene saldo">—</span>';
+  if (_esDuenioCaja() && !(parseFloat(p.saldo) > 0)) {
+    return '<span class="pago-orden-no solo-lectura">NO</span><div class="pago-orden-quien">te lo paga Velox</div>';
+  }
   return '<button type="button" class="pago-orden-no" title="Pagar esta orden (pide el comprobante)" ' +
     'onclick="pagarOrdenCaja(\'' + _escCaja(String(p.id)) + '\',\'' + lado + '\',this)">NO</button>';
 }
@@ -1608,25 +1678,37 @@ window.pagarOrdenCaja = async function(idOrden, lado, btn) {
     infoHTML: '#' + escHTML(p.codigo) + ' · ' + escHTML(p.dest_nombre || '—') + (duenio ? ' · ' + escHTML(duenio) : '') +
       ' · ' + _fechaDisplayCaja(p.fecha),
     cuerpoHTML:
-      '<div style="font-weight:600;margin-bottom:8px">' + escHTML(_sentidoPagoOrdenCaja(p.saldo, lado)) + '</div>' +
+      '<div style="font-weight:600;margin-bottom:8px">' + escHTML(_esDuenioCaja() ? 'Le pagás a Velox ' + _solesCaja(p.saldo) : _sentidoPagoOrdenCaja(p.saldo, lado)) + '</div>' +
       '<img src="' + urlVista + '" alt="Comprobante" style="display:block;max-width:100%;max-height:200px;border-radius:var(--radius-md);margin-bottom:8px" />' +
-      '<div style="font-size:12px;color:var(--color-text-secondary)">La orden queda en <strong>SÍ</strong>, con este comprobante, tu nombre y la fecha de hoy. ' +
-      '"Marcar pagado" ya no la vuelve a pagar.</div>',
+      (_esDuenioCaja()
+        ? '<div style="font-size:12px;color:var(--color-text-secondary);margin-bottom:8px">La orden queda <strong>en revisión</strong> hasta que la oficina la apruebe.</div>' +
+          _formPasswordPagoHTML()
+        : '<div style="font-size:12px;color:var(--color-text-secondary)">La orden queda en <strong>SÍ</strong>, con este comprobante, tu nombre y la fecha de hoy. ' +
+          '"Marcar pagado" ya no la vuelve a pagar.</div>'),
     textoConfirmar: 'Confirmar pago',
     claseConfirmar: 'btn-pagar-orden',
     textoEnCurso: 'Pagando…',
     botonOrigen: btn,
     onCancelar: function() { URL.revokeObjectURL(urlVista); },
-    onConfirmar: async function() {
+    onConfirmar: async function(el) {
+      var body = { lado: lado, idSubida: idSubida };
+      if (_esDuenioCaja()) {
+        body.password = (el.querySelector('#pago-tienda-password') || {}).value || '';
+        if (!body.password) return { error: 'Escribí tu contraseña para confirmar el pago.' };
+      }
       var r = await fetch(API + '/caja/ordenes/' + encodeURIComponent(idOrden) + '/pagar', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lado: lado, idSubida: idSubida }),
+        body: JSON.stringify(body),
       });
       var json = await r.json().catch(function() { return {}; });
       if (r.status === 409) { _refrescarCajaLado(lado); return { cerrar: true, aviso: json.error || 'Esta orden ya estaba pagada.' }; }
-      if (!r.ok) return { error: json.error || 'No se pudo registrar el pago.' };
+      if (!r.ok) {
+        var campo = el.querySelector('#pago-tienda-password');
+        if (json.passwordIncorrecta && campo) campo.value = '';
+        return { error: json.error || 'No se pudo registrar el pago.' };
+      }
       /* El pago ya existe: el comprobante entra a la cola con su id */
-      var aviso = '#' + p.codigo + ': pagada (SÍ)';
+      var aviso = json.en_revision ? '#' + p.codigo + ': pago enviado, queda en revisión' : '#' + p.codigo + ': pagada (SÍ)';
       try {
         await encolarFoto(idOrden, lado === 'moto' ? 'comprobante_pago_moto' : 'comprobante_pago_tienda', blob, p.codigo, idSubida);
       } catch (errCola) {
@@ -1679,3 +1761,277 @@ window.addEventListener('velox:foto-subida', function(e) {
   if (t === 'comprobante_pago_tienda' || t === 'comprobante_prepago') _refrescarCajaLado('tienda');
   if (t === 'comprobante_pago_moto') _refrescarCajaLado('moto');
 });
+
+/* ════════════════════════════════════════════
+   AUTOGESTIÓN (D-041): pagos EN REVISIÓN y AJUSTES
+   · La tienda / el moto paga lo que le debe a Velox: queda EN REVISIÓN
+     (ÁMBAR) con su comprobante hasta que un admin u operador lo aprueba
+     (→ SÍ) o lo rechaza con el motivo (→ NO, el motivo lo ve quien pagó).
+   · AJUSTE (AMARILLO): un día ya pagado cuyas órdenes cambiaron después;
+     se paga aparte con el mismo camino (foto + contraseña). Lo calcula
+     el servidor (caja-revision.js): la pantalla no calcula plata.
+   · Arriba de Tiendas y de Motorizados, "Pagos en revisión" con todo lo
+     que espera, para aprobar o rechazar sin buscarlo.
+════════════════════════════════════════════ */
+function _numCaja(v) { return parseFloat(v) || 0; }
+function _rolCaja() {
+  try { return JSON.parse(localStorage.getItem('velox_usuario') || '{}').rol || ''; } catch (e) { return ''; }
+}
+function _esDuenioCaja() { var r = _rolCaja(); return r === 'tienda' || r === 'motorizado'; }
+function _esGestorCaja() { var r = _rolCaja(); return r === 'admin' || r === 'operador'; }
+
+/* "AJUSTE: nos debe S/ x" / "le debemos S/ x" (para la tienda / el moto:
+   "tenés que pagar" / "Velox te debe") */
+function _textoAjusteCaja(m) {
+  if (_esDuenioCaja()) return m > 0 ? 'AJUSTE: le debés a Velox ' + _solesCaja(m) : 'AJUSTE: Velox te debe ' + _solesCaja(m);
+  return m > 0 ? 'AJUSTE: nos debe ' + _solesCaja(m) : 'AJUSTE: le debemos ' + _solesCaja(m);
+}
+function _ajusteDiaHTML(d) {
+  return '<div class="caja-ajuste" title="El día ya estaba pagado y sus órdenes cambiaron después: la diferencia se paga aparte">' +
+    '<i class="ti ti-scale"></i> ' + _textoAjusteCaja(_numCaja(d.ajuste)) + '</div>';
+}
+/* El botón para pagar el ajuste (gestor: cualquier signo; la tienda / el
+   moto: solo lo que le debe a Velox) */
+function _botonAjusteHTML(lado, id, d) {
+  var m = _numCaja(d.ajuste);
+  if (!m) return '';
+  if (_esDuenioCaja() && m < 0) return '<div class="pago-orden-quien">el ajuste te lo paga Velox</div>';
+  if (!_esDuenioCaja() && !_esGestorCaja()) return '';
+  return '<button type="button" class="btn btn-sm caja-btn-ajuste" title="Pagar la diferencia (pide el comprobante y tu contraseña)" ' +
+    'onclick="pagarAjusteCaja(\'' + lado + '\',' + id + ',\'' + d.fecha + '\',this)">Pagar ajuste</button>';
+}
+
+/* El pago EN REVISIÓN (de un día, de su ajuste o de una orden), en ÁMBAR.
+   x = { idLiq | idPo, monto, subido_en, usuario, fotos, fotos_pendientes,
+         fecha, tipo: 'dias' | 'ajuste' | 'orden', codigo } */
+function _revisionPagoHTML(lado, idDuenio, nombre, x) {
+  var titulo = 'Pago en revisión · ' + (nombre || '') + ' · ' + (x.tipo === 'orden' ? '#' + x.codigo : 'día ' + _ddmmCaja(x.fecha));
+  var fotos = (x.fotos || []).map(function(u, i) {
+    return i === 0 ? _miniComprobanteHTML(u, titulo) : '<span hidden' + atributosVisor(u, titulo) + '></span>';
+  }).join('');
+  var ref = x.idLiq ? '\'liq\',\'' + _escCaja(String(x.idLiq)) + '\'' : '\'po\',\'' + _escCaja(String(x.idPo)) + '\'';
+  var acciones = _esGestorCaja()
+    ? '<div class="pago-revision-acciones">' +
+        '<button type="button" class="btn btn-sm pago-revision-aprobar" onclick="aprobarPagoCaja(\'' + lado + '\',' + ref + ',this)">Aprobar</button>' +
+        '<button type="button" class="btn btn-sm pago-revision-rechazar" onclick="rechazarPagoCaja(\'' + lado + '\',' + ref + ',this)">Rechazar</button>' +
+      '</div>'
+    : '';
+  return '<div class="pago-revision" data-visor-grupo>' +
+      '<div class="pago-orden"><span class="pago-orden-revision">' + (x.tipo === 'ajuste' ? 'AJUSTE EN REVISIÓN' : 'EN REVISIÓN') + '</span>' + fotos +
+        (x.fotos_pendientes && !(x.fotos || []).length ? '<span class="pago-orden-subiendo" title="La foto del comprobante todavía se está subiendo"><i class="ti ti-cloud-upload"></i></span>' : '') +
+      '</div>' +
+      '<div class="pago-orden-quien">' + _montoSignoCaja(x.monto) + ' · subido ' + _fechaAvisoCaja(x.subido_en) +
+        (x.usuario && !_esDuenioCaja() ? ' · ' + _escCaja(x.usuario) : '') + '</div>' +
+      acciones +
+    '</div>';
+}
+/* 'YYYY-MM-DD HH:mm' → 'dd/mm HH:mm' */
+function _fechaAvisoCaja(s) {
+  var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?/);
+  return m ? m[3] + '/' + m[2] + (m[4] ? ' ' + m[4] + ':' + m[5] : '') : '';
+}
+
+/* Pagar el AJUSTE de un día: el mismo paso de foto y la misma ventana con
+   contraseña que "Marcar pagado" (continuarPagoTienda, modo ajuste) */
+window.pagarAjusteCaja = function(lado, id, fecha, btn) {
+  var st = _mapaDiasCaja(lado)[id];
+  var d = st && st.data && st.data.dias.find(function(x) { return x.fecha === fecha; });
+  if (!d || !_numCaja(d.ajuste)) return;
+  var cfg = _LADOS_DIAS_UI[lado];
+  var nombre = cfg.nombre(id);
+  var m = _numCaja(d.ajuste);
+  _abrirPasoFotoPago(lado, id, nombre, 'Ajuste del ' + _ddmmCaja(fecha) + ' · ' +
+    (_esDuenioCaja() ? 'Le pagás a Velox ' + _solesCaja(m) : cfg.sentidoCorto(m).charAt(0).toUpperCase() + cfg.sentidoCorto(m).slice(1)));
+  _pagoFotos.ajuste = { fecha: fecha };
+  _pagoFotos.texto = 'el ajuste del ' + _ddmmCaja(fecha);
+  _pagoFotos.pg = { monto: m, dias: 1, dias_en_proceso: [] };
+  _pagoFotos.rango = null;
+};
+
+/* Lo que está en revisión (GET /caja/revision), para la franja de arriba */
+var _cajaRevision = null;
+var _cajaRevisionFirma = { tienda: '', moto: '' };
+var _cajaRevisionHora = 0;
+async function _cargarRevisionCaja() {
+  if (!_esGestorCaja()) return;
+  /* El refresco de 8 s pide las dos listas: una sola lectura por vuelta */
+  if (Date.now() - _cajaRevisionHora < 2000) return;
+  _cajaRevisionHora = Date.now();
+  try {
+    var r = await fetch(API + '/caja/revision');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    _cajaRevision = await r.json();
+  } catch (err) { console.error('Pagos en revisión:', err); return; }
+  _pintarRevisionCaja('tienda');
+  _pintarRevisionCaja('moto');
+}
+
+/* Una línea de la franja: quién, qué, cuánto, el comprobante y los botones */
+function _itemRevisionCajaHTML(x) {
+  var cfg = _LADOS_DIAS_UI[x.lado];
+  var que = x.id_pago_orden ? 'la orden #' + _escCaja(x.codigo)
+          : x.tipo === 'ajuste' ? 'el ajuste del ' + _ddmmCaja(x.desde)
+          : (x.desde === x.hasta ? 'el ' + _ddmmCaja(x.desde) : 'del ' + _ddmmCaja(x.desde) + ' al ' + _ddmmCaja(x.hasta)) +
+            ' (' + x.dias + ' día' + (x.dias === 1 ? '' : 's') + ')';
+  var fotos = x.fotos || (x.foto_url ? [x.foto_url] : []);
+  var titulo = 'Pago en revisión · ' + x.nombre + ' · ' + que.replace(/<[^>]*>/g, '');
+  var ref = x.id_liquidacion ? '\'liq\',\'' + _escCaja(x.id_liquidacion) + '\'' : '\'po\',\'' + _escCaja(x.id_pago_orden) + '\'';
+  var fecha = x.id_pago_orden ? x.fecha : x.desde;
+  return '<div class="caja-rev-item" data-visor-grupo>' +
+      '<span class="pago-orden-revision">EN REVISIÓN</span>' +
+      '<div class="caja-rev-texto"><strong>' + _escCaja(x.nombre) + '</strong> · ' + que + ' · ' +
+        '<strong>' + _escCaja(cfg.sentidoCorto(x.monto)) + '</strong>' +
+        '<div class="caja-tenue" style="font-size:11px">subido ' + _fechaAvisoCaja(x.subido_en) + (x.usuario ? ' por ' + _escCaja(x.usuario) : '') + '</div></div>' +
+      '<div class="caja-rev-fotos">' +
+        (fotos.length ? fotos.map(function(u, i) {
+          return i === 0 ? _miniComprobanteHTML(u, titulo) : '<span hidden' + atributosVisor(u, titulo) + '></span>';
+        }).join('') : (x.fotos_pendientes || x.foto_pendiente ? '<span class="pago-orden-subiendo" title="La foto todavía se está subiendo"><i class="ti ti-cloud-upload"></i></span>' : '')) +
+      '</div>' +
+      '<div class="caja-rev-acciones">' +
+        '<button type="button" class="btn btn-sm" data-nombre="' + _escCaja(x.nombre) + '" ' +
+          'onclick="abrirDuenioEnCaja(\'' + x.lado + '\',' + x.id_duenio + ',\'' + (fecha || '') + '\',this.dataset.nombre)"><i class="ti ti-eye"></i> Ver</button>' +
+        '<button type="button" class="btn btn-sm pago-revision-aprobar" onclick="aprobarPagoCaja(\'' + x.lado + '\',' + ref + ',this)">Aprobar</button>' +
+        '<button type="button" class="btn btn-sm pago-revision-rechazar" onclick="rechazarPagoCaja(\'' + x.lado + '\',' + ref + ',this)">Rechazar</button>' +
+      '</div>' +
+    '</div>';
+}
+
+function _pintarRevisionCaja(lado) {
+  var cont = document.getElementById(lado === 'moto' ? 'caja-revision-motorizados' : 'caja-revision-tiendas');
+  if (!cont || !_cajaRevision) return;
+  var items = _cajaRevision.liquidaciones.concat(_cajaRevision.ordenes).filter(function(x) { return x.lado === lado; });
+  var html = items.length
+    ? '<div class="caja-rev"><div class="caja-rev-head"><i class="ti ti-hourglass"></i> Pagos en revisión (' + items.length + ')' +
+        '<span class="caja-tenue" style="font-weight:400"> · los subió ' + (lado === 'moto' ? 'el motorizado' : 'la tienda') + ': aprobalos o rechazalos</span></div>' +
+        items.map(_itemRevisionCajaHTML).join('') + '</div>'
+    : '';
+  if (html === _cajaRevisionFirma[lado]) return;
+  _cajaRevisionFirma[lado] = html;
+  cont.innerHTML = html;
+}
+
+/* Lo que se revisa, para la ventana: busca en la franja y en los días abiertos */
+function _datosRevisionCaja(lado, tipoRef, idRef) {
+  var lista = _cajaRevision ? _cajaRevision.liquidaciones.concat(_cajaRevision.ordenes) : [];
+  var x = lista.find(function(i) {
+    return i.lado === lado && (tipoRef === 'liq' ? String(i.id_liquidacion) === String(idRef) : String(i.id_pago_orden) === String(idRef));
+  });
+  if (!x) return { texto: 'este pago', nombre: '' };
+  var que = x.id_pago_orden ? 'la orden #' + x.codigo
+          : x.tipo === 'ajuste' ? 'el ajuste del ' + _ddmmCaja(x.desde)
+          : (x.desde === x.hasta ? 'el ' + _ddmmCaja(x.desde) : 'del ' + _ddmmCaja(x.desde) + ' al ' + _ddmmCaja(x.hasta));
+  return { texto: que + ' · ' + _solesCaja(x.monto), nombre: x.nombre, x: x };
+}
+
+function _trasRevisarCaja(lado) {
+  _cajaRevisionFirma[lado] = '';
+  _cajaRevisionHora = 0;      /* sin la espera de 2 s: lo revisado se va ya */
+  _cargarRevisionCaja();
+  _refrescarCajaLado(lado);
+  if (typeof _refrescarContadorAvisos === 'function') _refrescarContadorAvisos(true);
+}
+
+window.aprobarPagoCaja = function(lado, tipoRef, idRef, btn) {
+  var info = _datosRevisionCaja(lado, tipoRef, idRef);
+  abrirVentanaConfirmar({
+    titulo: 'Aprobar el pago' + (info.nombre ? ' · ' + info.nombre : ''),
+    icono: 'ti-circle-check',
+    infoHTML: 'Pago de <strong>' + escHTML(info.nombre || '—') + '</strong>: ' + escHTML(info.texto) + '.',
+    cuerpoHTML: '<div style="font-size:13px">Queda en <strong>SÍ</strong> con la fecha de hoy y lo que pagó. ' +
+      'Si mientras tanto cambió alguna orden, la diferencia queda como <strong>ajuste</strong> del día.</div>',
+    textoConfirmar: 'Aprobar',
+    claseConfirmar: 'btn-pagar-orden',
+    textoEnCurso: 'Aprobando…',
+    botonOrigen: btn,
+    onConfirmar: async function() {
+      var body = { lado: lado };
+      body[tipoRef === 'liq' ? 'id_liquidacion' : 'id_pago_orden'] = idRef;
+      var r = await fetch(API + '/caja/revision/aprobar', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      var json = await r.json().catch(function() { return {}; });
+      if (r.status === 409) { _trasRevisarCaja(lado); return { cerrar: true, aviso: json.error || 'Ese pago ya se revisó.' }; }
+      if (!r.ok) return { error: json.error || 'No se pudo aprobar el pago.' };
+      _trasRevisarCaja(lado);
+      return { cerrar: true, aviso: 'Pago aprobado' + (info.nombre ? ' · ' + info.nombre : '') };
+    },
+  });
+};
+
+window.rechazarPagoCaja = function(lado, tipoRef, idRef, btn) {
+  var info = _datosRevisionCaja(lado, tipoRef, idRef);
+  abrirVentanaConfirmar({
+    titulo: 'Rechazar el pago' + (info.nombre ? ' · ' + info.nombre : ''),
+    icono: 'ti-circle-x',
+    infoHTML: 'Pago de <strong>' + escHTML(info.nombre || '—') + '</strong>: ' + escHTML(info.texto) + '.',
+    cuerpoHTML:
+      '<div style="margin-bottom:8px">Vuelve a <strong>NO</strong>. ' + (lado === 'moto' ? 'El motorizado' : 'La tienda') +
+        ' ve el motivo y puede volver a pagarlo.</div>' +
+      '<label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px" for="rechazo-pago-motivo">Motivo</label>' +
+      '<textarea id="rechazo-pago-motivo" maxlength="300" rows="3" style="width:100%;box-sizing:border-box" placeholder="Ej.: la foto no se ve / el monto no llegó"></textarea>',
+    textoConfirmar: 'Rechazar',
+    claseConfirmar: 'btn-danger',
+    textoEnCurso: 'Rechazando…',
+    botonOrigen: btn,
+    onConfirmar: async function(el) {
+      var motivo = (el.querySelector('#rechazo-pago-motivo').value || '').trim();
+      if (motivo.length < 3) return { error: 'Escribí el motivo del rechazo: lo ve quien pagó.' };
+      var body = { lado: lado, motivo: motivo };
+      body[tipoRef === 'liq' ? 'id_liquidacion' : 'id_pago_orden'] = idRef;
+      var r = await fetch(API + '/caja/revision/rechazar', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      var json = await r.json().catch(function() { return {}; });
+      if (r.status === 409) { _trasRevisarCaja(lado); return { cerrar: true, aviso: json.error || 'Ese pago ya se revisó.' }; }
+      if (!r.ok) return { error: json.error || 'No se pudo rechazar el pago.' };
+      _trasRevisarCaja(lado);
+      return { cerrar: true, aviso: 'Pago rechazado' + (info.nombre ? ' · ' + info.nombre : '') };
+    },
+  });
+  setTimeout(function() { var c = document.getElementById('rechazo-pago-motivo'); if (c) c.focus(); }, 0);
+};
+
+/* Abre una tienda / un moto en su pestaña, con el detalle en ese día (lo
+   usan "Ver" de la franja y "Abrir" de las notificaciones). La lista pasa
+   a "Todos" (la fila tiene que estar aunque el día ya esté pagado) y el
+   buscador queda con su nombre, así la fila sale primera. */
+window.abrirDuenioEnCaja = async function(lado, id, fecha, nombre) {
+  id = parseInt(id, 10);
+  if (!id) return;
+  var tab = lado === 'moto' ? 'motorizados' : 'tiendas';
+  var btn = Array.prototype.find.call(document.querySelectorAll('.caja-tab'), function(b) {
+    return (b.getAttribute('onclick') || '').indexOf("'" + tab + "'") >= 0;
+  });
+  _mapaDiasCaja(lado)[id] = {
+    per: fecha ? { modo: 'periodo', tipo: 'rango', desde: fecha, hasta: fecha } : { modo: 'dias', tipo: '', desde: '', hasta: '' },
+    pagina: 1, abiertos: {}, data: null, error: false,
+  };
+  var buscar = document.getElementById(lado === 'moto' ? 'caja-buscar-moto' : 'caja-buscar-tienda');
+  if (buscar && nombre) buscar.value = nombre;
+  /* Sin el render de cambiarTab: uno solo, ya con "Todos" */
+  ['tiendas', 'liquidez', 'motorizados'].forEach(function(t) {
+    var el = document.getElementById('tab-' + t);
+    if (el) el.style.display = t === tab ? 'block' : 'none';
+  });
+  document.querySelectorAll('.caja-tab').forEach(function(b) { b.classList.toggle('active', b === btn); });
+  var estados = ['pendientes', 'pagados', 'todos'];
+  if (lado === 'moto') {
+    _motoFiltroPago = 'todos';
+    estados.forEach(function(e) { var b = document.getElementById('btn-moto-' + e); if (b) b.classList.toggle('active', e === 'todos'); });
+    await renderMotosCaja();
+  } else {
+    _cajaFiltroPago = 'todos';
+    estados.forEach(function(e) { var b = document.getElementById('btn-pago-' + e); if (b) b.classList.toggle('active', e === 'todos'); });
+    await renderTiendasCaja();
+  }
+  var det = document.querySelector('#' + (lado === 'moto' ? 'tbody-motos-caja' : 'tbody-tiendas-caja') + ' .caja-tienda-dias');
+  if (det && det.scrollIntoView) det.scrollIntoView({ block: 'start' });
+};
+
+/* "Abrir" de una notificación desde otra página: Caja lo abre al entrar */
+var _cajaAbrirAlEntrar = null;
+window.abrirDuenioDesdeAviso = function(lado, id, fecha, nombre) {
+  if (document.getElementById('tbody-tiendas-caja')) { abrirDuenioEnCaja(lado, id, fecha, nombre); return; }
+  _cajaAbrirAlEntrar = { lado: lado, id: id, fecha: fecha, nombre: nombre };
+  if (typeof showPage === 'function') showPage('caja');
+};

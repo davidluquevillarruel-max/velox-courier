@@ -396,6 +396,7 @@ router.get('/tiendas/:id/detalle', async (req, res) => {
         pago: o.pagado_tienda ? 'PAGADO' : 'pendiente',
         pago_detalle: pagoParaDetalle(o, 'tienda'),
         pago_revision: revisionParaDetalle(o, 'tienda'),
+        pago_rechazo: rechazoOrdenParaDetalle(o, 'tienda'),
         dia_pagado: o.dia_pagado, fecha_pago: o.fecha_pago,
       };
     });
@@ -1993,6 +1994,7 @@ router.get('/motorizados/:id/detalle', async (req, res) => {
         pago: o.pagado_moto ? 'PAGADO' : 'pendiente',
         pago_detalle: pagoParaDetalle(o, 'moto'),
         pago_revision: revisionParaDetalle(o, 'moto'),
+        pago_rechazo: rechazoOrdenParaDetalle(o, 'moto'),
         dia_pagado: o.dia_pagado_moto, fecha_pago: o.fecha_pago_moto,
       };
     });
@@ -2669,6 +2671,13 @@ router.get('/revision', requireRol('admin', 'operador'), async (req, res) => {
 });
 
 /* Lee lo que se revisa: { lado, id_liquidacion } o { lado, id_pago_orden } */
+/* El rechazo de la orden (motivo y quién), si hoy sigue sin pagar ni en revisión, o null */
+function rechazoOrdenParaDetalle(o, lado) {
+  const r = lado === 'moto' ? o.pago_orden_moto_rechazo : o.pago_orden_rechazo;
+  if (!r || (lado === 'moto' ? o.pago_orden_moto_revision : o.pago_orden_revision)) return null;
+  return { motivo: r.motivo, por: r.por, en: r.en };
+}
+
 function leerRevision(req, res) {
   const lado = req.body && req.body.lado;
   if (!['tienda', 'moto'].includes(lado)) { res.status(400).json({ error: 'Falta el lado (tienda o moto).' }); return null; }
@@ -2684,7 +2693,9 @@ function textoPagoDuenio(lado, tipo, monto, desde, hasta, codigo) {
   return `tu pago de ${solesTexto(monto)} ${rangoTexto(desde, hasta)}`;
 }
 
-/* POST /api/caja/revision/aprobar  { lado, id_liquidacion | id_pago_orden } */
+/* POST /api/caja/revision/aprobar  { lado, id_liquidacion | id_pago_orden, password }
+   Pide la contraseña de quien aprueba, igual que pagar (decisión del 8/12);
+   los fallos cuentan para el freno del login. Rechazar pide el motivo. */
 router.post('/revision/aprobar', requireRol('admin', 'operador'), async (req, res) => {
   const rv = leerRevision(req, res);
   if (!rv) return;
@@ -2692,6 +2703,8 @@ router.post('/revision/aprobar', requireRol('admin', 'operador'), async (req, re
   let tx, idDuenio = 0;
   try {
     const pool = await getPool();
+    const malPassword = await revisarPasswordConfirmacion(pool, sql, req, req.body.password);
+    if (malPassword) return res.status(malPassword.status).json(malPassword);
     const hoy = hoyEnLima();
     const ahora = ahoraLima();
     tx = new sql.Transaction(pool);

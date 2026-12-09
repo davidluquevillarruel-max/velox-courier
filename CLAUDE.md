@@ -178,6 +178,21 @@ Velox Courier — internal management system for a courier/delivery company in L
       en el 01/10. Moto: "Pagar · días seleccionados (S/ 114.00)", NO del 01/10 → foto → "Pagarle a Velox"
       → contraseña → el 01/10 en ámbar y los botones en S/ 0.00; la oficina lo aprueba → "Pago aprobado …
       S/ 114.00 del 01/10" → Entendido → contador en 0. Datos de la prueba borrados.
+  - **Decisiones del 8/12 (después de la parte 3; commit local).** `server/routes/caja.js`,
+    `server/caja-motor.js`, `js/caja.js`.
+    - **Aprobar un pago (día, orden o ajuste) pide la contraseña de quien aprueba**, igual que pagar
+      (`POST /caja/revision/aprobar {…, password}` → `revisarPasswordConfirmacion`; los fallos cuentan para el
+      freno del login; mal → 400 `passwordIncorrecta`, nada aprobado). La ventana "Aprobar el pago" lleva el
+      form de contraseña de siempre (`_formPasswordPagoHTML`, con el foco). **Rechazar pide solo el motivo.**
+    - **El motivo del rechazo de UNA orden se ve en la orden misma** (en rojo debajo del NO, "Rechazado dd/mm:
+      motivo"; `_rechazoOrdenHTML`), para los gestores y para la tienda / el moto, **hasta que se vuelva a
+      pagar**: `SQL_PAGO_ORDEN_RECHAZO(lado)` = el ÚLTIMO pago de esa orden y lado, solo si es `rechazado`
+      (un pago nuevo lo tapa); `ordenesCaja` trae `pago_orden_rechazo` / `pago_orden_moto_rechazo`
+      `{motivo, por, en}` (null si la orden ya quedó pagada, sola o con su día) y el `/detalle`, `pago_rechazo`
+      (null si hay un pago en revisión).
+    - **Probado el 8/12** (3001): c31 **107 de 107** (aprobar sin contraseña 400, mal 400 y no aprueba, bien ok;
+      rechazar PRB-04 → el gestor y la tienda ven el motivo en la orden, las demás no; volver a pagar → sin
+      rechazo y en revisión; aprobar → SÍ sin rechazo).
 
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 8/12/2026, D-009 a
   D-040, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle

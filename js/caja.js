@@ -1626,7 +1626,15 @@ function _celdaPagoOrdenHTML(p, lado, nombre) {
     return '<span class="pago-orden-no solo-lectura">NO</span><div class="pago-orden-quien">te lo paga Velox</div>';
   }
   return '<button type="button" class="pago-orden-no" title="Pagar esta orden (pide el comprobante)" ' +
-    'onclick="pagarOrdenCaja(\'' + _escCaja(String(p.id)) + '\',\'' + lado + '\',this)">NO</button>';
+    'onclick="pagarOrdenCaja(\'' + _escCaja(String(p.id)) + '\',\'' + lado + '\',this)">NO</button>' +
+    _rechazoOrdenHTML(p.pago_rechazo);
+}
+
+/* El motivo del último pago rechazado de la orden (en rojo, debajo del NO),
+   hasta que se vuelva a pagar. r = { motivo, por, en } o null */
+function _rechazoOrdenHTML(r) {
+  if (!r || !r.motivo) return '';
+  return '<div class="caja-dia-rechazo pago-orden-rechazo">Rechazado ' + _ddmmCaja(r.en) + ': ' + _escCaja(r.motivo) + '</div>';
 }
 
 /* La misma marca, de SOLO LECTURA, para las pantallas de la tienda ("Mi
@@ -1654,8 +1662,13 @@ function pagoOrdenSoloLecturaHTML(k, saldo, titulo) {
       '<div class="pago-orden-quien">con el día ' + _ddmmCaja(k.fecha_pago) + '</div>';
   }
   if (!k.cobrable || !(parseFloat(saldo) || 0)) return '';
+  /* EN REVISIÓN: la tienda / el moto la pagó desde su Caja y espera a la oficina */
+  if (k.pago_revision) {
+    return '<span class="pago-orden-revision solo-lectura" title="Pagada desde la Caja: espera que la oficina la apruebe">⏳ en revisión</span>' +
+      '<div class="pago-orden-quien">' + _solesCaja(k.pago_revision.saldo) + ' · subido ' + _ddmmCaja(k.pago_revision.subido_en) + '</div>';
+  }
   return '<span class="pago-orden-no solo-lectura" title="Todavía no se pagó">NO</span>' +
-    '<div class="pago-orden-quien">pendiente</div>';
+    '<div class="pago-orden-quien">pendiente</div>' + _rechazoOrdenHTML(k.pago_rechazo);
 }
 
 /* Columna Delivery del detalle de la tienda: el prepago, en verde y
@@ -1960,25 +1973,33 @@ window.aprobarPagoCaja = function(lado, tipoRef, idRef, btn) {
     titulo: 'Aprobar el pago' + (info.nombre ? ' · ' + info.nombre : ''),
     icono: 'ti-circle-check',
     infoHTML: 'Pago de <strong>' + escHTML(info.nombre || '—') + '</strong>: ' + escHTML(info.texto) + '.',
-    cuerpoHTML: '<div style="font-size:13px">Queda en <strong>SÍ</strong> con la fecha de hoy y lo que pagó. ' +
-      'Si mientras tanto cambió alguna orden, la diferencia queda como <strong>ajuste</strong> del día.</div>',
+    cuerpoHTML: '<div style="font-size:13px;margin-bottom:8px">Queda en <strong>SÍ</strong> con la fecha de hoy y lo que pagó. ' +
+      'Si mientras tanto cambió alguna orden, la diferencia queda como <strong>ajuste</strong> del día.</div>' +
+      _formPasswordPagoHTML(),
     textoConfirmar: 'Aprobar',
     claseConfirmar: 'btn-pagar-orden',
     textoEnCurso: 'Aprobando…',
     botonOrigen: btn,
-    onConfirmar: async function() {
-      var body = { lado: lado };
+    onConfirmar: async function(el) {
+      /* Aprobar pide la contraseña de quien aprueba, igual que pagar */
+      var campo = el.querySelector('#pago-tienda-password');
+      var body = { lado: lado, password: (campo && campo.value) || '' };
+      if (!body.password) return { error: 'Escribí tu contraseña para aprobar el pago.' };
       body[tipoRef === 'liq' ? 'id_liquidacion' : 'id_pago_orden'] = idRef;
       var r = await fetch(API + '/caja/revision/aprobar', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       var json = await r.json().catch(function() { return {}; });
       if (r.status === 409) { _trasRevisarCaja(lado); return { cerrar: true, aviso: json.error || 'Ese pago ya se revisó.' }; }
-      if (!r.ok) return { error: json.error || 'No se pudo aprobar el pago.' };
+      if (!r.ok) {
+        if (json.passwordIncorrecta && campo) campo.value = '';
+        return { error: json.error || 'No se pudo aprobar el pago.' };
+      }
       _trasRevisarCaja(lado);
       return { cerrar: true, aviso: 'Pago aprobado' + (info.nombre ? ' · ' + info.nombre : '') };
     },
   });
+  setTimeout(function() { var c = document.getElementById('pago-tienda-password'); if (c) c.focus(); }, 0);
 };
 
 window.rechazarPagoCaja = function(lado, tipoRef, idRef, btn) {

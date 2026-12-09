@@ -109,6 +109,16 @@ const SQL_PAGO_ORDEN_REVISION = (lado) => `
       FROM caja_pagos_ordenes p
       WHERE p.id_orden = o.id AND p.lado = '${lado}' AND p.anulado_en IS NULL AND p.estado = 'pendiente'`;
 
+/* El ÚLTIMO pago de la orden y ese lado, solo si fue RECHAZADO (D-041):
+   el motivo se ve en la orden misma hasta que se vuelva a pagar (un pago
+   nuevo, en revisión o aprobado, lo tapa porque pasa a ser el último). */
+const SQL_PAGO_ORDEN_RECHAZO = (lado) => `
+      SELECT x.motivo_anulacion AS motivo, x.revisado_por, CONVERT(varchar(16), x.revisado_en, 120) AS revisado_en
+      FROM (SELECT TOP 1 p.estado, p.motivo_anulacion, p.revisado_por, p.revisado_en
+            FROM caja_pagos_ordenes p WHERE p.id_orden = o.id AND p.lado = '${lado}'
+            ORDER BY p.id DESC) x
+      WHERE x.estado = 'rechazado'`;
+
 function pagoOrdenDeFila(o, pre) {
   if (!o[pre + '_id']) return null;
   return {
@@ -158,6 +168,8 @@ function sinColsPagoOrden(o, pre) {
    · pagado_tienda / pagado_moto: cualquiera de las dos.
    · pago_orden_revision / pago_orden_moto_revision: el pago que subió la
      tienda / el moto y espera que lo apruebe un gestor (no es pagado).
+   · pago_orden_rechazo / pago_orden_moto_rechazo: { motivo, por, en } del
+     último pago rechazado, mientras la orden siga sin pagar.
    dia_moto_sin_liquidacion = día del moto pagado antes de las
    liquidaciones: su monto guardado salió de la regla vieja, que sumaba
    toda la plata cobrada.
@@ -193,6 +205,8 @@ async function ordenesCaja(pool, { desde, hasta, idTienda, idMotorizado, idOrden
            ${SQL_COLS_PAGO_ORDEN('pm')},
            ${SQL_COLS_PAGO_ORDEN('rt')},
            ${SQL_COLS_PAGO_ORDEN('rm')},
+           jt.motivo AS jt_motivo, jt.revisado_por AS jt_por, jt.revisado_en AS jt_en,
+           jm.motivo AS jm_motivo, jm.revisado_por AS jm_por, jm.revisado_en AS jm_en,
            (SELECT TOP 1 f.url FROM ordenes_fotos f
             WHERE f.id_orden = o.id AND f.tipo = '${TIPO_COMPROBANTE_PREPAGO}' AND f.url <> ''
             ORDER BY f.subido_en DESC, f.id DESC) AS comprobante_prepago_url
@@ -208,6 +222,8 @@ async function ordenesCaja(pool, { desde, hasta, idTienda, idMotorizado, idOrden
     OUTER APPLY (${SQL_PAGO_ORDEN_VIGENTE('moto')}) pm
     OUTER APPLY (${SQL_PAGO_ORDEN_REVISION('tienda')}) rt
     OUTER APPLY (${SQL_PAGO_ORDEN_REVISION('moto')}) rm
+    OUTER APPLY (${SQL_PAGO_ORDEN_RECHAZO('tienda')}) jt
+    OUTER APPLY (${SQL_PAGO_ORDEN_RECHAZO('moto')}) jm
     WHERE o.estado IN (${ESTADOS_COBRABLES.map(e => `'${e}'`).join(',')})
       ${fFecha} ${filtros}
     ORDER BY t.nombre, o.fecha_reparto DESC, o.id DESC
@@ -218,7 +234,7 @@ async function ordenesCaja(pool, { desde, hasta, idTienda, idMotorizado, idOrden
     const dia_pagado      = !!o.dia_pagado && !pago_orden;
     const dia_pagado_moto = !!o.dia_pagado_moto && !pago_orden_moto;
     const limpia = { ...o };
-    for (const k of Object.keys(limpia)) if (/^[pr][tm]_/.test(k)) delete limpia[k];
+    for (const k of Object.keys(limpia)) if (/^[prj][tm]_/.test(k)) delete limpia[k];
     return {
       ...limpia,
       dia_pagado_raw: !!o.dia_pagado, dia_pagado_moto_raw: !!o.dia_pagado_moto,
@@ -226,6 +242,11 @@ async function ordenesCaja(pool, { desde, hasta, idTienda, idMotorizado, idOrden
       pago_orden, pago_orden_moto,
       pago_orden_revision: pagoOrdenDeFila(o, 'rt'),
       pago_orden_moto_revision: pagoOrdenDeFila(o, 'rm'),
+      /* El último rechazo de la orden, mientras siga sin pagar */
+      pago_orden_rechazo: (!o.jt_motivo || dia_pagado || pago_orden) ? null
+        : { motivo: o.jt_motivo, por: o.jt_por || '', en: o.jt_en },
+      pago_orden_moto_rechazo: (!o.jm_motivo || dia_pagado_moto || pago_orden_moto) ? null
+        : { motivo: o.jm_motivo, por: o.jm_por || '', en: o.jm_en },
       pagado_tienda: dia_pagado || !!pago_orden,
       pagado_moto: dia_pagado_moto || !!pago_orden_moto,
       dia_moto_sin_liquidacion: !!o.dia_moto_sin_liquidacion,
@@ -296,5 +317,5 @@ module.exports = {
   aCentimos, aSoles,
   calcularOrdenCaja, filtroFecha, ordenesCaja, ordenesPrepagadas, cuadreCaja,
   TIPO_COMPROBANTE_PREPAGO, TIPO_COMPROBANTE_PAGO_TIENDA, TIPO_COMPROBANTE_PAGO_MOTO,
-  SQL_PAGO_ORDEN_VIGENTE, SQL_PAGO_ORDEN_REVISION, SQL_COLS_PAGO_ORDEN, pagoOrdenDeFila, pagoOrdenParaPantalla, sinColsPagoOrden,
+  SQL_PAGO_ORDEN_VIGENTE, SQL_PAGO_ORDEN_REVISION, SQL_PAGO_ORDEN_RECHAZO, SQL_COLS_PAGO_ORDEN, pagoOrdenDeFila, pagoOrdenParaPantalla, sinColsPagoOrden,
 };

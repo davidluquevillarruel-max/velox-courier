@@ -92,10 +92,10 @@ async function facturasVigentes(pool, { desde, hasta, idTienda } = {}) {
   const facturas = r.recordset.map(f => ({ ...f, monto: aCentimos(f.monto), archivos_esperados: f.archivos, archivos: [] }));
   if (facturas.length) {
     const ar = await pool.request().query(`
-      SELECT CAST(id AS varchar(20)) AS id, CAST(id_factura AS varchar(20)) AS id_factura, url, tipo
-      FROM caja_facturas_archivos
-      WHERE url <> '' AND id_factura IN (${facturas.map(f => parseInt(f.id, 10)).join(',')})
-      ORDER BY id
+      SELECT CAST(a.id AS varchar(20)) AS id, CAST(a.id_factura AS varchar(20)) AS id_factura, a.url, a.tipo
+      FROM caja_facturas_archivos a
+      WHERE a.url <> '' AND a.id_factura IN (${facturas.map(f => parseInt(f.id, 10)).join(',')})
+      ORDER BY a.id  -- a.id (BIGINT), no el alias id (texto: "100" quedaría antes que "99")
     `);
     const porId = new Map(facturas.map(f => [f.id, f]));
     for (const a of ar.recordset) {

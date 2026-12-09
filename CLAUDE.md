@@ -10,9 +10,9 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 9 de diciembre de 2026 (Caja: las pestañas filtran también los días y los días en S/ 0.00 no se pagan).
+Última actualización: 9 de diciembre de 2026 (Facturas por tienda: campo Factura SÍ / NO y pestaña "Facturas" en la Caja, solo admin).
 
-- **Sin migraciones pendientes. Último commit en producción: `7f8427c`** (deploys del 9/12: D-039, D-040 y
+- **Migración pendiente: `velox_agregar_facturas.sql` (ver abajo). Último commit en producción: `7f8427c`** (deploys del 9/12: D-039, D-040 y
   D-041 de madrugada, `f4a72fc`, con sus 3 migraciones, y el Almacén con fotos y filtros; detalle en `HISTORIAL.md`).
 
 - **DEPLOY PENDIENTE: arreglo del filtro por tienda con órdenes "Por completar" (9/12, subido el 9/12; SOLO
@@ -104,6 +104,37 @@ Velox Courier — internal management system for a courier/delivery company in L
     y 375 px sin deslizar de costado. c29 60/60, c30 65/65, c31 107/107, cuadre 818.50 = 818.50. Datos de
     prueba borrados (el estado final de la autogestión igual que antes: 3 días, 4 avisos).
 
+- **SIN PUSH TODAVÍA: Facturas por tienda (9/12; MIGRACIÓN `velox_agregar_facturas.sql` + servidor y frontend:
+  migración con `sa` ANTES del `git pull`, después `pm2 restart velox`).** Commits `05dd3fc` (campo), `24ea498`
+  (servidor), `7d6ea95` (cola), `c859795` (pestaña).
+  - **Campo "Factura" SÍ / NO** en "Editar tienda cliente" (`tiendas.factura`, BIT 0): solo lo ve y lo cambia el
+    admin (`routes/tiendas.js` no lo manda a otros roles; el PUT del operador no lo pisa: `ISNULL(@factura, factura)`).
+  - **Pestaña Caja → "Facturas"** (`js/facturas.js`, solo admin; `routes/facturas.js` en `/api/caja/facturas` con
+    `requireRol('admin')`): tiendas con Factura = SÍ, una fila por tienda y semana (lunes a domingo, por
+    `fecha_reparto`), servicio de Velox = delivery (base + adicional) de entregado / ausente / devolución con
+    `calcularOrdenCaja` (`server/caja-facturas.js`). El prepago cuenta igual (se muestra "N prepagos"). Filtro de período
+    como la Caja (semanas enteras que tocan el período); Pendientes / Facturadas / Todas (Pendientes también muestra
+    las facturadas con cambio); ojito con las órdenes de la semana. En el celular cada semana es una tarjeta.
+  - **Subir factura** (solo semanas cerradas): número, fecha de emisión (≤ hoy) y 1 a 3 archivos (PDF o foto: cámara,
+    galería o archivo; fotos comprimidas, PDF tal cual, ≤ 10 MB). Se guarda la factura (`caja_facturas`, con el monto y
+    las órdenes de ese momento) y los archivos van por la cola (`encolarArchivoFactura`) a R2
+    `facturas/tienda-<id>/factura-<id>/` (`caja_facturas_archivos`); el tamaño va firmado (`ContentLength`), si no
+    coincide R2 da 403. **Deshacer**: solo admin, con motivo (la factura queda anulada en el historial).
+  - **Monto que cambia después de facturar:** la fila en ámbar ("facturado S/ x, hoy S/ y") y un aviso
+    `factura_cambio` para `admins` en Notificaciones ("Abrir" lleva a la semana; "Entendido" lo cierra y no vuelve
+    con la misma diferencia). Lo abre / actualiza / cierra `revisarFacturasTienda`, llamado desde
+    `revisarCajaTrasOrden`. Una orden nueva cargada en una semana ya facturada avisa recién cuando se toca una
+    orden de esa tienda. La plata de la Caja no cambia. Mi cuenta (tienda) no ve facturas por ahora.
+  - **Suite c35** (`prueba_c35_api.js`, en `correr_todo.sh`): 69 OK, no deja nada en la base.
+  - **Probado el 9/12** (3001, PRUEBA CAJA con Factura = SÍ): semana 28/09 13 órdenes S/ 130 (3 prepagos), 05/10
+    S/ 10; subir con toques reales (sin archivo pide uno, un PDF de 11 MB y un .txt quedan afuera), ámbar + aviso al
+    pasar PRB-18 a ausente y "Abrir" desde Notificaciones, Deshacer con motivo (cierra el aviso), operador sin pestaña
+    y 403; PC y 375 px sin deslizar de costado. Subida real a R2 probada desde Node (PDF y JPG 200, tamaño mal 403):
+    **el CORS del bucket no permite `localhost:3001`**, así que desde el 3001 el navegador no puede subir (en el 3000
+    y en producción sí). **Quedaron 2 archivos de prueba en el bucket para borrar:**
+    `facturas/tienda-2280/factura-10/9fc728a2-3cf1-46e3-9ac0-00fe93f70d7f.pdf` y
+    `facturas/tienda-2280/factura-10/e11b125d-eecd-4ba7-a0c4-6052ee7ab70b.jpg`.
+
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 9/12/2026, D-009 a
   D-041, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle
   de una función ya hecha. Al subir una parte nueva, su detalle pasa de acá a `HISTORIAL.md` (arriba de
@@ -173,6 +204,8 @@ Velox Courier — internal management system for a courier/delivery company in L
   (`autocomplete="username"`, readonly) y `autocomplete="current-password"`; los buscadores con `autocomplete="off"`.
 - **La plata la calcula SOLO el servidor** con `server/caja-motor.js` (`calcularOrdenCaja`, en céntimos); el
   navegador suma lo que recibe y pinta. Montos en SQL: `sql.Decimal(10,2)`.
+- **Facturas: solo admin** (servidor con `requireRol('admin')`, campo `tiendas.factura` solo en las respuestas al admin);
+  el monto de la semana sale de `calcularOrdenCaja` (`caja-facturas.js`), nunca del navegador.
 - **Pestañas de la Caja (Pendientes / Pagados) y "sin saldo": una sola regla, `claseDia`** (`caja-revision.js`),
   para el detalle por días y para las listas; no recalcularla en el navegador.
 - **Recorte por rol** (`server/middleware/recortar-por-rol.js`, `CAMPOS_PROHIBIDOS`): un campo nuevo con plata de la

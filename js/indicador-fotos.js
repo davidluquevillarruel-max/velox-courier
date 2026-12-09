@@ -22,6 +22,7 @@ var _TIPOS_FOTO_LABEL = {
   evidencia_medio_pago: 'Evidencia de pago',
   foto_pago_tienda:     'Pago a tienda',
   foto_pago_moto:       'Pago a motorizado',
+  archivo_factura:      'Factura',
 };
 
 function _escIndicador(txt) {

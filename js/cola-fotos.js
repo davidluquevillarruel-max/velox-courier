@@ -185,7 +185,10 @@ async function _colaErrorHttp(res, mensaje) {
    El mismo camino que tenía _subirFotoProducto (js/pedidos.js),
    generalizado a los dos tipos de foto y con idSubida. */
 async function _colaSubir(item) {
-  var blob = new Blob([item.datos], { type: 'image/jpeg' });
+  /* mime: las fotos son siempre JPEG; un archivo de factura puede ser
+     un PDF (encolarArchivoFactura). Su tamaño va en la URL firmada. */
+  var mime = item.mime || 'image/jpeg';
+  var blob = new Blob([item.datos], { type: mime });
   /* destino: fotos que no son de una orden (las del pago de la Caja,
      encolarFotoPagoTienda / encolarFotoPagoMoto) usan las mismas tres
      rutas bajo otra base */
@@ -194,7 +197,7 @@ async function _colaSubir(item) {
   var rPre = await _colaFetch(base + '/evidencia/presigned', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ contentType: 'image/jpeg', tipo: item.tipo, idSubida: item.idSubida }),
+    body: JSON.stringify({ contentType: mime, tipo: item.tipo, idSubida: item.idSubida, tamano: item.datos.byteLength }),
   }, _COLA_TIMEOUT_JSON);
 
   if (rPre.ok) {
@@ -204,7 +207,7 @@ async function _colaSubir(item) {
        por firma vencida) se reintenta: cada intento pide una nueva */
     var rPut = await _colaFetch(pre.uploadUrl, {
       method: 'PUT',
-      headers: { 'Content-Type': 'image/jpeg' },
+      headers: { 'Content-Type': mime },
       body: blob,
       credentials: 'omit',
     }, _COLA_TIMEOUT_FOTO);
@@ -225,7 +228,7 @@ async function _colaSubir(item) {
   var rLocal = await _colaFetch(base + '/foto/local?tipo=' + encodeURIComponent(item.tipo) +
     '&idSubida=' + encodeURIComponent(item.idSubida), {
     method: 'POST',
-    headers: { 'Content-Type': 'image/jpeg' },
+    headers: { 'Content-Type': mime },
     body: blob,
   }, _COLA_TIMEOUT_FOTO);
   if (!rLocal.ok) throw await _colaErrorHttp(rLocal, 'No se pudo guardar la foto');
@@ -455,6 +458,22 @@ async function encolarFotoPagoTienda(idLiquidacion, blob, etiqueta) {
 async function encolarFotoPagoMoto(idLiquidacion, blob, etiqueta) {
   var item = await _colaNuevoItem(null, 'foto_pago_moto', blob, etiqueta);
   item.destino = { base: '/caja/motorizados/liquidaciones/' + encodeURIComponent(idLiquidacion) };
+  return _colaAgregar(item);
+}
+
+/**
+ * Archivo de una factura (Caja → Facturas, solo admin): la factura ya se
+ * creó en el servidor (POST /caja/facturas) y el archivo se cuelga de
+ * ella. Misma cola, mismos reintentos e idSubida. Puede ser un PDF.
+ * @param {number|string} idFactura - id que devolvió POST /caja/facturas.
+ * @param {Blob}   blob     - PDF tal cual, o la imagen ya comprimida (JPEG).
+ * @param {string} mime     - 'application/pdf' o 'image/jpeg'.
+ * @param {string} etiqueta - Texto para el indicador (la tienda).
+ */
+async function encolarArchivoFactura(idFactura, blob, mime, etiqueta) {
+  var item = await _colaNuevoItem(null, 'archivo_factura', blob, etiqueta);
+  item.mime = mime === 'application/pdf' ? 'application/pdf' : 'image/jpeg';
+  item.destino = { base: '/caja/facturas/' + encodeURIComponent(idFactura) };
   return _colaAgregar(item);
 }
 

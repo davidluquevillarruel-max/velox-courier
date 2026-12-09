@@ -35,6 +35,32 @@ Velox Courier — internal management system for a courier/delivery company in L
     en el combo de tienda, en PC (2BLEA) y a 375 px (ADDIR, 8, sin deslizar de costado). Usuarios de prueba
     borrados, 3001 apagado.
 
+- **SIN PUSH TODAVÍA: Caja — cuáles órdenes traban un día y foto de un pago de varios días (9/12; servidor y
+  frontend: `git pull` + `pm2 restart velox`, sin migración).** `server/routes/caja.js`, `js/caja.js`,
+  `pages/caja.html`, `server/scripts/listar_ordenes_en_proceso.sql` (nuevo, SOLO LECTURA).
+  - **"N órdenes en proceso" (causa):** el servidor cuenta bien (estado `en-proceso`, mismo día `fecha_reparto`
+    que la Caja y Todos los pedidos, misma tienda con moto / mismo moto; no cuenta anuladas, cerradas ni otra
+    tienda), pero la lista del día de la Caja solo trae las CERRADAS (`ESTADOS_COBRABLES`), así que la que
+    traba el día no se ve: el usuario ve 13 entregadas y no la 14ª. Ejemplo local: ADDIR 14/11 muestra 2
+    (C-1277 y C-1281, ausentes) y lo trababan C-1287 y C-1288, sus REINTENTOS (copias) para el mismo 14/11
+    con ALEX, nunca cerrados. En producción además las ráfaga "Por completar" con moto no salían en Todos los
+    pedidos al filtrar por tienda (arreglado en `b8c0650`, deploy pendiente arriba). No se cambió la regla:
+    son órdenes de verdad abiertas (al cerrarse cambian la plata del día).
+  - **Arreglo:** `diasEnProceso` devuelve Map fecha → [órdenes] (id, código, moto, tienda, estado,
+    `por_completar`); `por-dia` manda `en_proceso` (cuántas) + `en_proceso_ordenes`, y `dias_en_proceso` lleva
+    `lista`. El aviso del día, el de arriba de los botones y la ventana de pagar muestran `#código · moto ·
+    En proceso · dd/mm` (y la tienda en la Caja del moto), con link para gestores (`abrirOrdenEnProcesoCaja` →
+    "Actualizar orden").
+  - **Foto de un pago de varios días:** `liquidadosPorDia` suma `pago_varios` { dias, desde, hasta, total } (días
+    pagados de esa liquidación en `caja_pagos_*` y su monto total); debajo de la miniatura y en el título del
+    visor: "Foto referencial del dd/mm al dd/mm · pago total S/ x". Un pago de un día queda como antes. No se
+    tocó la foto de un pago EN REVISIÓN.
+  - **Probado el 9/12** (3001, base local): ADDIR 14/11 lista C-1287/C-1288 en el día y arriba, link real abre
+    "Actualizar orden #C-1287" (cerrada sin guardar); Caja del moto ALEX lista las 7 del 14/11 con su tienda;
+    pago de ALEX de 2 días (20/10 y 28/10, liquidación 20032) con el texto debajo y en el visor (toque real),
+    03/11 de un día sin texto; PC y 375 px sin deslizar de costado; como tienda (PRUEBA CAJA) la API devuelve sus
+    2 (PRB-13, PRB-18). La consulta SQL probada contra la base local. Usuarios de prueba borrados, 3001 apagado.
+
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 9/12/2026, D-009 a
   D-041, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle
   de una función ya hecha. Al subir una parte nueva, su detalle pasa de acá a `HISTORIAL.md` (arriba de

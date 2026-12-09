@@ -436,6 +436,37 @@ function _tablaPedidosMotoHTML(idMoto, fecha, d, nombre) {
     '<tbody>' + filas + '</tbody></table></div>';
 }
 
+/* CUÁLES son las órdenes en proceso de un día (o de varios): código,
+   moto, estado y fecha (y la tienda en la Caja del moto). La lista del
+   día solo trae las órdenes cerradas, así que la que está en proceso no
+   se ve ahí: con el link (gestores) se abre en "Actualizar orden". */
+function _ordenesEnProcesoHTML(ordenes, lado) {
+  if (!ordenes || !ordenes.length) return '';
+  var gestor = _esGestorCaja();
+  return '<ul class="caja-enproceso-lista">' + ordenes.map(function(o) {
+    var codigo = '#' + _escCaja(o.codigo);
+    var link = gestor
+      ? '<a href="#" title="Abrir la orden ' + codigo + '" onclick="abrirOrdenEnProcesoCaja(\'' + _escCaja(String(o.id)) + '\');return false">' + codigo + '</a>'
+      : '<strong>' + codigo + '</strong>';
+    return '<li>' + link +
+      (lado === 'moto' ? ' · ' + _escCaja(o.tienda || '') : '') +
+      ' · ' + _escCaja(o.motorizado || 'Sin moto') +
+      ' · En proceso' + (o.por_completar ? ' (Por completar)' : '') +
+      ' · ' + _ddmmCaja(o.fecha) + '</li>';
+  }).join('') + '</ul>';
+}
+
+/* Todas las órdenes de una lista de días en proceso ([{ fecha, lista }]) */
+function _ordenesDeDiasEnProceso(dias) {
+  var todas = [];
+  (dias || []).forEach(function(x) { todas = todas.concat(x.lista || []); });
+  return todas;
+}
+
+window.abrirOrdenEnProcesoCaja = function(ordenId) {
+  if (typeof abrirActualizarEstadoOrden === 'function') abrirActualizarEstadoOrden(ordenId);
+};
+
 /* Los días que quedan afuera por tener órdenes en proceso */
 function _diasEnProcesoTexto(lista) {
   return (lista || []).map(function(x) {
@@ -482,7 +513,14 @@ function _pagoDiaHTML(lado, id, d, nombre) {
       fotos_pendientes: d.revision.fotos_pendientes, fecha: d.fecha, tipo: 'dias' });
   }
   if (d.estado === 'pagado') {
-    var l = d.liquidado, titulo = cfg.tituloFoto + ' · ' + (nombre || '') + ' · día ' + _ddmmCaja(d.fecha) + ' · pagado ' + _ddmmCaja(l.fecha_pago);
+    var l = d.liquidado, varios = l.pago_varios;
+    /* Pago de varios días: la misma foto sale en cada uno; se aclara que es
+       la del pago entero (sus días y su monto total), no la de este día */
+    var referencial = varios
+      ? 'Foto referencial del ' + _ddmmCaja(varios.desde) + ' al ' + _ddmmCaja(varios.hasta) + ' · pago total ' + _solesCaja(varios.total)
+      : '';
+    var titulo = cfg.tituloFoto + ' · ' + (nombre || '') +
+      (varios ? ' · ' + referencial : ' · día ' + _ddmmCaja(d.fecha)) + ' · pagado ' + _ddmmCaja(l.fecha_pago);
     var fotos = (l.fotos || []).map(function(u, i) {
       return i === 0 ? _miniComprobanteHTML(u, titulo)
         : '<span hidden' + atributosVisor(u, titulo) + '></span>';   /* las demás, para las flechas del visor */
@@ -491,6 +529,7 @@ function _pagoDiaHTML(lado, id, d, nombre) {
         '<span class="pago-orden-si">SÍ</span>' + fotos +
         (l.fotos_pendientes && !(l.fotos || []).length ? '<span class="pago-orden-subiendo" title="La foto del comprobante todavía se está subiendo"><i class="ti ti-cloud-upload"></i></span>' : '') +
       '</div>' +
+      (varios && (l.fotos || []).length ? '<div class="pago-orden-referencial">' + _escCaja(referencial) + '</div>' : '') +
       '<div class="pago-orden-quien">' + _ddmmCaja(l.fecha_pago) + (l.usuario ? ' · ' + _escCaja(l.usuario) : '') + '</div>' +
       (_esAdminCaja() && !d.revision ? '<button type="button" class="pago-orden-deshacer" onclick="deshacerDiaCaja(' + args + ')">Deshacer</button>' : '') +
       /* El pago del AJUSTE de este día, en revisión o para pagar */
@@ -511,7 +550,8 @@ function _pagoDiaHTML(lado, id, d, nombre) {
   if (d.estado !== 'pendiente') return '<span class="caja-tenue" title="Este día no tiene saldo">—</span>';
   if (d.en_proceso) {
     return '<button type="button" class="pago-orden-no" disabled title="Tiene órdenes en proceso">NO</button>' +
-      '<div class="caja-dia-enproceso">' + d.en_proceso + (d.en_proceso === 1 ? ' orden' : ' órdenes') + ' en proceso: se paga cuando se cierren</div>';
+      '<div class="caja-dia-enproceso">' + d.en_proceso + (d.en_proceso === 1 ? ' orden' : ' órdenes') + ' en proceso: se paga cuando se cierren' +
+        _ordenesEnProcesoHTML(d.en_proceso_ordenes, lado) + '</div>';
   }
   if (d.ordenes_en_revision) {
     return '<button type="button" class="pago-orden-no" disabled title="Tiene una orden en revisión">NO</button>' +
@@ -547,8 +587,11 @@ function _detalleDiasHTML(lado, id, nombre) {
   var pg = j.pagable, dt = j.deuda;
   var nota = function(x) {
     var partes = [];
-    if (x.dias_en_proceso && x.dias_en_proceso.length) partes.push('No se pagan (órdenes en proceso): ' + _escCaja(_diasEnProcesoTexto(x.dias_en_proceso)));
     if (x.dias_en_revision && x.dias_en_revision.length) partes.push('En revisión: ' + x.dias_en_revision.map(_ddmmCaja).join(', '));
+    if (x.dias_en_proceso && x.dias_en_proceso.length) {
+      partes.push('No se pagan (órdenes en proceso): ' + _escCaja(_diasEnProcesoTexto(x.dias_en_proceso)) +
+        _ordenesEnProcesoHTML(_ordenesDeDiasEnProceso(x.dias_en_proceso), lado));
+    }
     return partes.join(' · ');
   };
   /* La tienda / el moto: lo que le debe a Velox (el servidor ya los suma así) */
@@ -1071,7 +1114,8 @@ window.continuarPagoTienda = function() {
   var pg = actual.pg, nFotos = actual.fotos.length;
   var duenio = _esDuenioCaja(), ajuste = actual.ajuste;
   var afuera = pg.dias_en_proceso && pg.dias_en_proceso.length
-    ? '<div class="caja-dia-enproceso" style="margin-bottom:8px;max-width:none">No se pagan (órdenes en proceso): ' + escHTML(_diasEnProcesoTexto(pg.dias_en_proceso)) + '. Se pagan cuando se cierren.</div>'
+    ? '<div class="caja-dia-enproceso" style="margin-bottom:8px;max-width:none">No se pagan (órdenes en proceso): ' + escHTML(_diasEnProcesoTexto(pg.dias_en_proceso)) + '. Se pagan cuando se cierren.' +
+        _ordenesEnProcesoHTML(_ordenesDeDiasEnProceso(pg.dias_en_proceso), lado) + '</div>'
     : '';
   abrirVentanaConfirmar({
     titulo: (duenio ? 'Pagarle a Velox' : ajuste ? 'Pagar el ajuste' : 'Marcar pagado') + ' · ' + actual.nombre,

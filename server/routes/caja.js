@@ -495,17 +495,30 @@ const LADOS_DIA = {
 
 /* Días con órdenes EN PROCESO de una tienda / un moto: no se liquidan
    (cuando la orden se cierre, su plata cambiaría un día ya pagado).
-   Map fecha → cuántas. */
+   El día es el mismo que usa la Caja y Todos los pedidos (fecha_reparto)
+   y el estado el mismo que se ve en pantalla (ordenes.estado). Como la
+   lista del día en la Caja solo trae las órdenes cerradas, la que está en
+   proceso no se ve ahí: por eso va CUÁL es (código, moto, tienda, estado,
+   "Por completar"), para el aviso. Map fecha → [órdenes]. */
 async function diasEnProceso(pool, cfg, id, { desde, hasta } = {}) {
   const request = pool.request().input('id', sql.Int, id);
   const fFecha = filtroFecha(request, desde, hasta);
   const r = await request.query(`
-    SELECT CONVERT(varchar, o.fecha_reparto, 23) AS fecha, COUNT(*) AS n
+    SELECT o.id, o.codigo, CONVERT(varchar, o.fecha_reparto, 23) AS fecha, o.estado,
+           t.nombre AS tienda, m.nombre AS motorizado, o.datos_pendientes
     FROM ordenes o
+    JOIN tiendas t ON t.id = o.id_tienda
+    LEFT JOIN motorizados m ON m.id = o.id_motorizado
     WHERE o.estado = 'en-proceso' AND ${cfg.sqlDeOrden} ${fFecha}
-    GROUP BY o.fecha_reparto
+    ORDER BY o.fecha_reparto, o.id
   `);
-  return new Map(r.recordset.map(d => [d.fecha, d.n]));
+  const m = new Map();
+  for (const o of r.recordset) {
+    if (!m.has(o.fecha)) m.set(o.fecha, []);
+    m.get(o.fecha).push({ id: String(o.id), codigo: o.codigo, fecha: o.fecha, estado: o.estado,
+      tienda: o.tienda, motorizado: o.motorizado || null, por_completar: !!o.datos_pendientes });
+  }
+  return m;
 }
 
 /* Lo pagable de las órdenes pendientes: agrupa por día con lo que
@@ -520,7 +533,7 @@ async function diasEnProceso(pool, cfg, id, { desde, hasta } = {}) {
    deben a Velox (lo que Velox les debe lo paga un gestor). */
 function pagableDias(cfg, pendientes, enProceso, opts = {}) {
   const revision = opts.revision || new Set();
-  const excluidos = new Map();     /* fecha → órdenes en proceso */
+  const excluidos = new Map();     /* fecha → [órdenes en proceso] */
   const enRevision = new Set();
   const grupos = new Map();        /* fecha → órdenes */
   for (const o of pendientes) {
@@ -554,7 +567,8 @@ function resumenPagable(pg) {
   return {
     monto: aSoles(pg.neto), dias: pg.porDia.size,
     desde: fechas[0] || null, hasta: fechas.length ? fechas[fechas.length - 1] : null,
-    dias_en_proceso: [...pg.excluidos.entries()].sort().map(([fecha, ordenes]) => ({ fecha, ordenes })),
+    /* ordenes = cuántas (como siempre) y lista = cuáles */
+    dias_en_proceso: [...pg.excluidos.entries()].sort().map(([fecha, lista]) => ({ fecha, ordenes: lista.length, lista })),
     dias_en_revision: [...pg.enRevision].sort(),
   };
 }
@@ -634,21 +648,38 @@ async function liquidadosPorDia(pool, cfg, id, desde, hasta) {
   `);
   const ids = [...new Set(r.recordset.filter(d => d.id_liquidacion).map(d => parseInt(d.id_liquidacion, 10)))];
   let fotos = [];
+  const pagos = new Map();   /* id_liquidacion → { dias, desde, hasta, total } */
   if (ids.length) {
     fotos = (await pool.request().query(`
       SELECT id_liquidacion, url FROM ${cfg.tablaFotosLiq}
       WHERE id_liquidacion IN (${ids.join(',')}) AND url <> '' ORDER BY id
     `)).recordset;
+    /* El pago entero (la misma foto sale en cada día que cubrió): sus
+       días pagados (primero y último) y el monto total de la liquidación */
+    const pl = (await pool.request().query(`
+      SELECT l.id, l.${c1} AS s1, l.${c2} AS s2, x.dias,
+             CONVERT(varchar, x.desde, 23) AS desde, CONVERT(varchar, x.hasta, 23) AS hasta
+      FROM ${cfg.tablaLiq} l
+      CROSS APPLY (SELECT COUNT(*) AS dias, MIN(p.${cfg.colDia}) AS desde, MAX(p.${cfg.colDia}) AS hasta
+                   FROM ${cfg.tablaPagos} p WHERE p.id_liquidacion = l.id AND p.pagado = 1) x
+      WHERE l.id IN (${ids.join(',')})
+    `)).recordset;
+    for (const p of pl) {
+      pagos.set(String(p.id), { dias: p.dias, desde: p.desde, hasta: p.hasta, total: aCentimos(p.s1) - aCentimos(p.s2) });
+    }
   }
   const m = new Map();
   for (const d of r.recordset) {
     const suyas = d.id_liquidacion ? fotos.filter(f => String(f.id_liquidacion) === String(d.id_liquidacion)).map(f => f.url) : [];
+    const pago = d.id_liquidacion ? pagos.get(String(d.id_liquidacion)) : null;
     m.set(d.fecha, {
       fecha_pago: d.fecha_pago, usuario: d.usuario || null,
       id_liquidacion: d.id_liquidacion ? String(d.id_liquidacion) : null,
       saldo: aCentimos(d.s1) - aCentimos(d.s2),
       fotos: suyas,
       fotos_pendientes: Math.max(0, (d.fotos_declaradas || 0) - suyas.length),
+      /* Solo si el pago cubrió más de un día */
+      pago_varios: pago && pago.dias > 1 ? pago : null,
     });
   }
   return m;
@@ -742,7 +773,8 @@ function rutaPorDia(cfg) {
           fecha: d.fecha, pedidos: d.pedidos, saldo: aSoles(d.saldo),
           pagado_por_orden: aSoles(d.pagado_por_orden), ordenes_pagadas: d.ordenes_pagadas,
           pendiente: aSoles(d.pendiente), ordenes_pendientes: d.ordenes_pendientes,
-          en_proceso: enProcesoTodo.get(d.fecha) || 0,
+          en_proceso: (enProcesoTodo.get(d.fecha) || []).length,
+          en_proceso_ordenes: enProcesoTodo.get(d.fecha) || [],
           /* revision = un pago del día (o de su ajuste) que subió la tienda
              / el moto y espera aprobación: el día queda en ÁMBAR */
           estado: e.revision && e.revision.tipo === 'dias' ? 'revision'
@@ -751,6 +783,12 @@ function rutaPorDia(cfg) {
             fecha_pago: liq.fecha_pago, usuario: liq.usuario, fotos: liq.fotos,
             fotos_pendientes: liq.fotos_pendientes, saldo_pagado: aSoles(liq.saldo),
             difiere: !!e.ajuste,
+            /* Pago de varios días: la foto es la misma en cada uno ("Foto
+               referencial del dd/mm al dd/mm · pago total S/ x") */
+            pago_varios: liq.pago_varios ? {
+              dias: liq.pago_varios.dias, desde: liq.pago_varios.desde, hasta: liq.pago_varios.hasta,
+              total: aSoles(liq.pago_varios.total),
+            } : null,
           } : null,
           revision: revisionParaPantalla(e.revision),
           rechazo: e.revision ? null : rechazoParaPantalla(e.rechazo),

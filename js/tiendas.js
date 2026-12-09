@@ -138,6 +138,7 @@ window.abrirModalTienda = function() {
   });
   document.getElementById('f-tienda-ciclo').value  = 'semanal';
   document.getElementById('f-tienda-activa').value = 'true';
+  _campoFacturaTienda(false);
   document.getElementById('tienda-modal-error').style.display   = 'none';
   document.getElementById('tienda-modal-overlay').style.display = 'flex';
   document.getElementById('f-tienda-nombre').focus();
@@ -157,9 +158,19 @@ window.editarTienda = function(id) {
   document.getElementById('f-tienda-ciclo').value     = t.ciclo_pago || 'semanal';
   document.getElementById('f-tienda-activa').value    = t.activa ? 'true' : 'false';
   document.getElementById('f-tienda-obs').value       = t.observaciones || '';
+  _campoFacturaTienda(!!t.factura);
   document.getElementById('tienda-modal-error').style.display   = 'none';
   document.getElementById('tienda-modal-overlay').style.display = 'flex';
 };
+
+/* Factura SÍ / NO: solo para el admin (el servidor tampoco se la manda
+   ni se la deja cambiar a otro rol) */
+function _campoFacturaTienda(valor) {
+  var wrap = document.getElementById('f-tienda-factura-wrap');
+  if (!wrap) return;
+  wrap.style.display = _esAdminTiendas() ? '' : 'none';
+  document.getElementById('f-tienda-factura').value = valor ? 'true' : 'false';
+}
 
 window.cerrarModalTienda = function() {
   document.getElementById('tienda-modal-overlay').style.display = 'none';
@@ -189,6 +200,7 @@ window.guardarTienda = async function() {
   if (!ejecutarValidaciones(validaciones, errEl)) return;
 
   var body   = { nombre: nombre, ruc: ruc, contacto: contacto, telefono: telefono, direccion: direccion, ciclo_pago: ciclo, activa: activa, observaciones: obs };
+  if (_esAdminTiendas()) body.factura = document.getElementById('f-tienda-factura').value === 'true';
   var url    = API + '/tiendas' + (_tiendaEditId ? '/' + _tiendaEditId : '');
   var method = _tiendaEditId ? 'PUT' : 'POST';
   var btn    = document.getElementById('btn-guardar-tienda');

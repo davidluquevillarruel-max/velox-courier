@@ -79,9 +79,11 @@ router.get('/', async (req, res) => {
       return res.json(r.recordset);
     }
 
+    /* Factura SÍ / NO: solo el admin la ve (el resto ni la recibe) */
+    const colFactura = req.usuario.rol === 'admin' ? 'factura, ' : '';
     const result = await request.query(`
       SELECT id, nombre, ruc, contacto, telefono, yape, direccion,
-             ciclo_pago, activa, observaciones,
+             ciclo_pago, activa, observaciones, ${colFactura}
              CONVERT(varchar,creado_en,23) AS creado_en,
              /* Para el catálogo (js/tiendas.js): si ya tiene usuario de acceso */
              CAST(CASE WHEN EXISTS (SELECT 1 FROM usuarios u WHERE u.id_tienda = tiendas.id)
@@ -181,9 +183,11 @@ router.post('/', requireRol(...GESTORES), async (req, res) => {
       .input('ciclo',     sql.NVarChar, t.ciclo_pago || 'semanal')
       .input('activa',    sql.Bit,      t.activa !== false ? 1 : 0)
       .input('obs',       sql.NVarChar, t.observaciones || '')
+      /* Factura: solo la elige el admin; si no, NO */
+      .input('factura',   sql.Bit,      req.usuario.rol === 'admin' && t.factura === true ? 1 : 0)
       .query(`
-        INSERT INTO tiendas (nombre,ruc,contacto,telefono,yape,direccion,ciclo_pago,activa,observaciones)
-        VALUES (@nombre,@ruc,@contacto,@telefono,@yape,@direccion,@ciclo,@activa,@obs);
+        INSERT INTO tiendas (nombre,ruc,contacto,telefono,yape,direccion,ciclo_pago,activa,observaciones,factura)
+        VALUES (@nombre,@ruc,@contacto,@telefono,@yape,@direccion,@ciclo,@activa,@obs,@factura);
         SELECT SCOPE_IDENTITY() AS id;
       `);
     res.status(201).json({ id: r.recordset[0].id });
@@ -204,6 +208,10 @@ router.put('/:id', requireRol(...GESTORES), async (req, res) => {
     const t    = req.body;
     const v    = await validarNombreTienda(pool, t.nombre, parseInt(req.params.id, 10));
     if (v.error) return res.status(400).json({ error: v.error });
+    /* Factura: SOLO la cambia el admin, y solo si la manda. El operador
+       guarda la tienda sin tocarla (no la ve: si se mandara siempre, la
+       devolvería a NO sin querer). */
+    const cambiaFactura = req.usuario.rol === 'admin' && typeof t.factura === 'boolean';
     await pool.request()
       .input('id',        sql.Int,      req.params.id)
       .input('nombre',    sql.NVarChar, v.nombre)
@@ -215,11 +223,13 @@ router.put('/:id', requireRol(...GESTORES), async (req, res) => {
       .input('ciclo',     sql.NVarChar, t.ciclo_pago || 'semanal')
       .input('activa',    sql.Bit,      t.activa !== false ? 1 : 0)
       .input('obs',       sql.NVarChar, t.observaciones || '')
+      .input('factura',   sql.Bit,      cambiaFactura ? (t.factura ? 1 : 0) : null)
       .query(`
         UPDATE tiendas
         SET nombre=@nombre, ruc=@ruc, contacto=@contacto,
             telefono=@telefono, yape=@yape, direccion=@direccion,
-            ciclo_pago=@ciclo, activa=@activa, observaciones=@obs
+            ciclo_pago=@ciclo, activa=@activa, observaciones=@obs,
+            factura=ISNULL(@factura, factura)
         WHERE id=@id
       `);
     res.json({ ok: true });

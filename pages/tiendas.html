@@ -119,6 +119,15 @@
         </div>
       </div>
 
+      <!-- Factura: solo el admin lo ve (js/tiendas.js) -->
+      <div id="f-tienda-factura-wrap" style="display:none">
+        <label for="f-tienda-factura" style="font-size:12px;color:var(--color-text-secondary);display:block;margin-bottom:4px">Factura</label>
+        <select id="f-tienda-factura" class="filter-select" style="width:100%">
+          <option value="false">NO</option>
+          <option value="true">SÍ: sale en Caja → Facturas</option>
+        </select>
+      </div>
+
       <div>
         <label style="font-size:12px;color:var(--color-text-secondary);display:block;margin-bottom:4px">Observaciones / notas internas</label>
         <input id="f-tienda-obs" class="search-box" style="width:100%" placeholder="Ej: Paga los viernes, coordinar con Ana" maxlength="300" />

@@ -264,7 +264,12 @@ Roles: `admin`, `operador`, `visor`, `tienda`, `motorizado`. `GESTORES = ['admin
 
 ## Migraciones pendientes de aplicar en producción
 
-**Ninguna (9/12/2026).** Las tres de D-039 / D-040 / D-041 se aplicaron en producción el 9/12/2026.
+**1. `velox_agregar_facturas.sql`** (9/12, Facturas por tienda; aplicada en la base local el 9/12): `tiendas.factura`
+(BIT, 0), tablas `caja_facturas` y `caja_facturas_archivos`, y en `caja_avisos` la columna `id_factura`, el tipo
+`factura_cambio` y el destinatario `admins`. Sin ella, Tiendas y la Caja dan 500 (leen `tiendas.factura`).
+Con `sa`, ANTES del `git pull`: `sqlcmd -S <servidor> -U sa -I -f 65001 -i velox_agregar_facturas.sql`.
+
+(Las tres de D-039 / D-040 / D-041 se aplicaron en producción el 9/12/2026.)
 
 **Las migraciones ya aplicadas en producción** (del 16/10 al 9/12/2026, con su fecha y el commit del
 deploy) están en `HISTORIAL.md`, sección "Migraciones ya aplicadas en producción".

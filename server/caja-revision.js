@@ -418,6 +418,9 @@ async function dueniosDeOrden(pool, idOrden) {
 /* Middleware para las rutas de órdenes que pueden mover plata de un día
    ya pagado: lee la tienda y el moto ANTES y, si la respuesta salió bien,
    revisa los ajustes de los de antes y los de después. */
+/* caja-facturas.js no requiere este archivo: no hay ciclo */
+const { revisarFacturasCaja } = require('./caja-facturas');
+
 function revisarCajaTrasOrden(getPool) {
   return (req, res, next) => {
     const id = parseInt(req.params.id, 10);
@@ -427,7 +430,12 @@ function revisarCajaTrasOrden(getPool) {
         res.on('finish', () => {
           if (res.statusCode >= 400) return;
           dueniosDeOrden(pool, id)
-            .then(despues => revisarAjustesCaja(pool, [...antes, ...despues]))
+            .then(async despues => {
+              const todos = [...antes, ...despues];
+              await revisarAjustesCaja(pool, todos);
+              /* Facturas: "el monto cambió después de facturar" (aviso a los admins) */
+              await revisarFacturasCaja(pool, todos.filter(d => d.lado === 'tienda').map(d => d.id));
+            })
             .catch(err => console.error('revisarCajaTrasOrden:', err.message));
         });
       }))

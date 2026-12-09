@@ -3026,7 +3026,8 @@ router.get('/avisos', async (req, res) => {
   try {
     const pool = await getPool();
     const q = pool.request();
-    let filtro = "a.para = 'gestores'";
+    /* El admin ve además los suyos ('admins': factura_cambio) */
+    let filtro = req.usuario.rol === 'admin' ? "a.para IN ('gestores', 'admins')" : "a.para = 'gestores'";
     if (esDuenio(req)) {
       const lado = LADO_DE_ROL[req.usuario.rol];
       q.input('lado', sql.NVarChar, lado).input('id', sql.Int, idDuenioSesion(req));
@@ -3037,7 +3038,8 @@ router.get('/avisos', async (req, res) => {
              CASE WHEN a.lado = 'moto' THEN m.nombre ELSE t.nombre END AS nombre,
              CONVERT(varchar, a.fecha_dia, 23) AS fecha, CAST(a.id_liquidacion AS varchar(20)) AS id_liquidacion,
              CAST(a.id_pago_orden AS varchar(20)) AS id_pago_orden, a.monto, a.autor, a.detalle,
-             CONVERT(varchar(16), a.creada_en, 120) AS creada_en
+             CONVERT(varchar(16), a.creada_en, 120) AS creada_en,
+             CAST(a.id_factura AS varchar(20)) AS id_factura
       FROM caja_avisos a
       LEFT JOIN tiendas t ON t.id = a.id_tienda
       LEFT JOIN motorizados m ON m.id = a.id_motorizado
@@ -3058,7 +3060,9 @@ router.post('/avisos/:id/visto', async (req, res) => {
     const pool = await getPool();
     const q = pool.request().input('id', sql.BigInt, id)
       .input('ahora', sql.VarChar(19), ahoraLima()).input('id_usuario', sql.Int, req.usuario.id);
-    let filtro = "para = 'gestores' AND tipo = 'ajuste'";
+    let filtro = req.usuario.rol === 'admin'
+      ? "((para = 'gestores' AND tipo = 'ajuste') OR (para = 'admins' AND tipo = 'factura_cambio'))"
+      : "para = 'gestores' AND tipo = 'ajuste'";
     if (esDuenio(req)) {
       const lado = LADO_DE_ROL[req.usuario.rol];
       q.input('lado', sql.NVarChar, lado).input('duenio', sql.Int, idDuenioSesion(req));

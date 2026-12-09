@@ -99,8 +99,25 @@ const generarUrlSubidaPagoTienda = (id, contentType, idSubida) =>
 const generarUrlSubidaPagoMoto = (id, contentType, idSubida) =>
   generarUrlSubidaLiquidacion(CARPETA_PAGOS_MOTO, id, contentType, idSubida);
 
-/* PUT firmado (5 min) para carpeta/<idSubida o aleatorio>.<ext> */
-async function firmarSubida(carpeta, contentType, ext, idSubida) {
+/* Archivos de una factura (Caja → Facturas, solo admin): PDF o imagen,
+   en facturas/tienda-<id>/factura-<id>/. El tamaño va firmado
+   (ContentLength): R2 rechaza un archivo distinto del declarado, y el
+   declarado no puede pasar de MAX_BYTES_FACTURA. */
+const CARPETA_FACTURAS = 'facturas';
+const TIPOS_FACTURA = { ...TIPOS_PERMITIDOS, 'application/pdf': 'pdf' };
+const MAX_BYTES_FACTURA = 10 * 1024 * 1024;
+async function generarUrlSubidaFactura(idTienda, idFactura, contentType, idSubida, tamano) {
+  const ext = TIPOS_FACTURA[contentType];
+  if (!ext) throw new Error('Tipo de archivo no permitido (usa PDF, JPEG, PNG o WEBP)');
+  const bytes = parseInt(tamano, 10);
+  if (!(bytes > 0) || bytes > MAX_BYTES_FACTURA) throw new Error('El archivo tiene que pesar hasta 10 MB');
+  return firmarSubida(`${CARPETA_FACTURAS}/tienda-${parseInt(idTienda, 10)}/factura-${parseInt(idFactura, 10)}`,
+    contentType, ext, idSubida, bytes);
+}
+
+/* PUT firmado (5 min) para carpeta/<idSubida o aleatorio>.<ext>
+   (bytes: opcional, el tamaño exacto que se va a subir) */
+async function firmarSubida(carpeta, contentType, ext, idSubida, bytes) {
   const base = idSubida || `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   const nombreArchivo = `${carpeta}/${base}.${ext}`;
 
@@ -108,6 +125,7 @@ async function firmarSubida(carpeta, contentType, ext, idSubida) {
     Bucket: process.env.R2_BUCKET,
     Key: nombreArchivo,
     ContentType: contentType,
+    ...(bytes ? { ContentLength: bytes } : {}),
   });
 
   const uploadUrl = await getSignedUrl(getCliente(), comando, { expiresIn: 300 });
@@ -195,9 +213,17 @@ function esUrlDeLiquidacion(carpeta, url, idLiquidacion) {
 const esUrlDePagoTienda = (url, id) => esUrlDeLiquidacion(CARPETA_PAGOS_TIENDA, url, id);
 const esUrlDePagoMoto = (url, id) => esUrlDeLiquidacion(CARPETA_PAGOS_MOTO, url, id);
 
+/* Lo mismo para un archivo de una factura */
+function esUrlDeFactura(url, idTienda, idFactura) {
+  if (!r2Habilitado() || typeof url !== 'string') return false;
+  const base = process.env.R2_PUBLIC_URL.replace(/\/$/, '');
+  return url.startsWith(`${base}/${CARPETA_FACTURAS}/tienda-${parseInt(idTienda, 10)}/factura-${parseInt(idFactura, 10)}/`);
+}
+
 module.exports = {
   generarUrlSubidaReporte, infoReporte,
   r2Habilitado, generarUrlSubidaEvidencia, esUrlDeOrden, TIPOS_PERMITIDOS,
   generarUrlSubidaPagoTienda, esUrlDePagoTienda,
   generarUrlSubidaPagoMoto, esUrlDePagoMoto,
+  generarUrlSubidaFactura, esUrlDeFactura, TIPOS_FACTURA, MAX_BYTES_FACTURA,
 };

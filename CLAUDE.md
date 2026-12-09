@@ -10,45 +10,11 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 9 de diciembre de 2026 (Almacén: fotos, filtros por pestaña e "Historial de inventario").
+Última actualización: 9 de diciembre de 2026 (deploys del 9/12 hechos: D-039 / D-040 / D-041 y Almacén con fotos y filtros; su detalle pasó a `HISTORIAL.md`).
 
-- **Sin migraciones pendientes. Último commit en producción: `f4a72fc`** (deploy del 9/12, madrugada: D-039,
-  D-040 y D-041; detalle y pasos en `HISTORIAL.md`).
-
-- **DEPLOY PENDIENTE: Almacén con fotos, filtros por pestaña e "Historial de inventario" (9/12, subido el 9/12;
-  SIN migración; toca el servidor → `git pull` + `pm2 restart velox`).** `server/fotos-ordenes.js`,
-  `server/routes/almacen.js`, `js/almacen.js`, `pages/almacen.html`, `css/components.css`.
-  - **Fotos en todas las pestañas** (Por recibir, Salidas por fecha, Salieron con motorizado, Para la tienda,
-    Sin ingreso e Historial de inventario): `GET /almacen` y `GET /almacen/salidas` traen por paquete
-    `fotos = [{tipo, url}]` de TODAS las órdenes del paquete (`fotosDePaquetes`: la de registro es de la orden
-    original aunque el renglón sea el reintento o la copia de "Sin ingreso"), sin las que el rol no ve. Cada
-    pedido (`_almFotosHTML`): miniatura **"Registro"** (`foto_producto`, la primera) y **"Recepción"**
-    (`foto_devolucion`, la última: la que se toma al tocar "Recibido") con su etiqueta, y una cámara azul con
-    las demás; todo en un `data-visor-grupo` (el visor pasa por todas con las flechas, títulos "Foto de
-    registro · #C-x" / "Foto de recepción · #C-x"). Sin una de las dos, no sale su ícono; sin fotos, nada.
-    En las líneas va a la izquierda y en el historial de inventario, en la columna fija: en el celular se ve
-    sin deslizar de costado.
-  - **El almacenero no ve plata:** `TIPOS_FOTO_OCULTOS.almacenero` = `evidencia_medio_pago` y los tres
-    comprobantes (el mismo lugar que tienda / moto). **Ojo: es una lista negra; un tipo de foto de plata nuevo
-    se suma ahí.**
-  - **Filtros por pestaña** (`_almPasaFiltros`, combinables): buscador (código, cliente / tienda,
-    destinatario, distrito, teléfono — `telefono` / `telefono_2` nuevos en las dos rutas —, motorizado),
-    motorizado (en "Para la tienda", tienda: ahí todo está en el almacén) y la fecha de cada pestaña
-    (`_ALM_FECHA_TAB`: devuelto el / sale el / recibido el / sale el / desde el; en "Salieron" es el día que se
-    pide al servidor). "Limpiar" por pestaña. El contador de la pestaña cuenta lo filtrado ("(3 de 6)"); en
-    "Salidas" la cabecera del día y "Liberar todas" siguen contando el día entero (`liberar-dia` libera todas).
-    Los filtros viven en el HTML y `_almLlenarSelect` conserva lo elegido aunque ya no esté: el refresco de 8 s
-    no los borra. "Salieron" guarda lo leído (`_almSalieron`) y repinta con los filtros sin volver a pedir.
-  - **"Inventario" → "Historial de inventario".**
-  - **Probado el 9/12** (3001): suite nueva **c33, 14 de 14** (almacenero: registro e intento sí, pago y
-    comprobantes no, en `/almacen` y `/salidas`; admin: todas; teléfono; un reintento trae la foto de registro
-    de la original; `/ordenes/:id/foto` sigue en 403). En el navegador, almacenero y admin a 375 px y en PC: las
-    miniaturas, el visor con flechas ("1 de 2" el almacenero, "2 de 4" el admin con los comprobantes), los
-    filtros de cada pestaña y sus contadores, un filtro que sigue puesto después de que el refresco trajo una
-    foto nueva, "Sin ingreso" con la foto de registro de la original, y las fotos reales de R2. Todas las suites
-    en verde (c29 60, c30 65, c31 107, c32 27, c27 56, c27p4 46, c28 64, c8 36, c8b 32, c9 8, c10 40, c12 25,
-    c13 38, c14 43, c18 47, c19 50, c21 101, c25 22, c33 14, c16 118 + script 13), CUADRA 815.50; datos de
-    prueba borrados, PRUEBA CAJA inactiva, 3001 apagado.
+- **Sin deploys ni migraciones pendientes (9/12/2026). Último commit en producción: `7f8427c`.** El 9/12
+  entraron D-039, D-040 y D-041 (madrugada, `f4a72fc`, con sus 3 migraciones) y el Almacén con fotos, filtros
+  e "Historial de inventario" (`7f8427c`, sin migración); el detalle está en `HISTORIAL.md`.
 
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 9/12/2026, D-009 a
   D-041, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle

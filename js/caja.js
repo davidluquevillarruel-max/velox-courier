@@ -82,8 +82,8 @@ function _marcarBotonActivoCaja(prefijo, tipo) {
 }
 
 /* ── Tabs ── */
-window.cambiarTab = function(id, btn) {
-  ['tiendas','liquidez','motorizados'].forEach(function(t){
+window.cambiarTab = function(id, btn, sinRender) {
+  ['tiendas','liquidez','motorizados','facturas'].forEach(function(t){
     var el = document.getElementById('tab-'+t);
     if (el) el.style.display = 'none';
   });
@@ -94,6 +94,8 @@ window.cambiarTab = function(id, btn) {
   if (id === 'liquidez')    renderLiquidez();
   if (id === 'motorizados') renderMotosCaja();
   if (id === 'tiendas')     renderTiendasCaja();
+  /* Facturas (solo admin, js/facturas.js); sinRender: quien la abre ya la pinta */
+  if (id === 'facturas' && !sinRender) renderFacturasCaja();
 };
 
 /* ════════════════════════════════════════════
@@ -1567,10 +1569,14 @@ window.initCaja = function() {
   _motoResumen = null; _motoDetalles = {}; _motoFirma = '';
   _liquidezFirma = '';
   _cajaRevision = null; _cajaRevisionFirma = { tienda: '', moto: '' }; _cajaRevisionHora = 0;
-  ['tiendas','liquidez','motorizados'].forEach(function(t){
+  ['tiendas','liquidez','motorizados','facturas'].forEach(function(t){
     var el = document.getElementById('tab-'+t);
     if (el) el.style.display = t==='tiendas' ? 'block' : 'none';
   });
+  /* Facturas: solo el admin (el servidor la cierra a los demás) */
+  var tabFact = document.getElementById('caja-tab-facturas');
+  if (tabFact) tabFact.style.display = _esAdminCaja() ? '' : 'none';
+  if (typeof initFacturasCaja === 'function') initFacturasCaja();
   /* Arranca como antes: todos los registros, sin fecha (decisión del
      usuario, 5/12); el período elegido se comparte entre Tiendas y
      Motorizados */
@@ -1585,6 +1591,8 @@ window.initCaja = function() {
     _cajaAbrirAlEntrar = null;
     abrirDuenioEnCaja(ir.lado, ir.id, ir.fecha, ir.nombre);
   }
+  /* "Abrir" del aviso de una factura desde otra página */
+  if (typeof _abrirFacturaPendiente === 'function' && _esAdminCaja()) _abrirFacturaPendiente();
 
   /* _refrescarCajaActual() ya repinta las 3 tabs y cualquier panel de
      detalle abierto sin importar cuál esté activa — un solo refresco
@@ -1627,6 +1635,7 @@ window._refrescarCajaActual = function() {
   if (typeof renderTiendasCaja === 'function') renderTiendasCaja();
   if (typeof renderMotosCaja   === 'function') renderMotosCaja();
   if (typeof renderLiquidez    === 'function') renderLiquidez();
+  if (typeof _factVisible === 'function' && _factVisible()) renderFacturasCaja();
   /* renderTiendasCaja y renderMotosCaja ya recargan los detalles abiertos */
 };
 /* ════════════════════════════════════════════
@@ -2144,7 +2153,7 @@ window.abrirDuenioEnCaja = async function(lado, id, fecha, nombre) {
   var buscar = document.getElementById(lado === 'moto' ? 'caja-buscar-moto' : 'caja-buscar-tienda');
   if (buscar && nombre) buscar.value = nombre;
   /* Sin el render de cambiarTab: uno solo, ya con "Todos" */
-  ['tiendas', 'liquidez', 'motorizados'].forEach(function(t) {
+  ['tiendas', 'liquidez', 'motorizados', 'facturas'].forEach(function(t) {
     var el = document.getElementById('tab-' + t);
     if (el) el.style.display = t === tab ? 'block' : 'none';
   });
@@ -2192,7 +2201,7 @@ function _initMiCaja() {
   var id = lado === 'tienda' ? u.id_tienda : u.id_motorizado;
   var root = document.getElementById('mi-caja');
   /* Afuera las pestañas y las listas de los gestores */
-  ['caja-tabs', 'tab-tiendas', 'tab-liquidez', 'tab-motorizados'].forEach(function(x) {
+  ['caja-tabs', 'tab-tiendas', 'tab-liquidez', 'tab-motorizados', 'tab-facturas'].forEach(function(x) {
     var el = document.getElementById(x); if (el) el.style.display = 'none';
   });
   if (!root) return;

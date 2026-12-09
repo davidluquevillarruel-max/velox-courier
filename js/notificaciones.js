@@ -227,15 +227,17 @@ var _AVISO_CAJA_TIPOS = {
   ajuste:           { clase: 'aviso-ambar', icono: 'ti-scale',         titulo: 'Ajuste' },
   pago_aprobado:    { clase: 'aviso-verde', icono: 'ti-circle-check',  titulo: 'Pago aprobado' },
   pago_rechazado:   { clase: 'aviso-rojo',  icono: 'ti-circle-x',      titulo: 'Pago rechazado' },
+  /* Solo el admin: el monto de una semana facturada cambió (js/facturas.js) */
+  factura_cambio:   { clase: 'aviso-ambar', icono: 'ti-file-alert',    titulo: 'Factura' },
 };
 function _avisoCajaHTML(a) {
   var t = _AVISO_CAJA_TIPOS[a.tipo] || { clase: '', icono: 'ti-cash', titulo: 'Caja' };
   /* Al gestor le dice de quién es; la tienda / el moto ya sabe */
   var quien = a.nombre && _avisosEsGestor() ? (a.lado === 'moto' ? 'Moto ' : 'Tienda ') + _escAvisos(a.nombre) : '';
-  var detalle = [quien, a.fecha ? 'día ' + _fechaAviso(a.fecha).slice(0, 5) : '',
+  var detalle = [quien, a.fecha ? (a.tipo === 'factura_cambio' ? 'semana del ' : 'día ') + _fechaAviso(a.fecha).slice(0, 5) : '',
     '<span class="aviso-nowrap">' + _fechaAviso(a.creada_en) + '</span>'].filter(Boolean);
   /* El gestor cierra a mano solo los de ajuste; el dueño, los suyos */
-  var cerrar = (!_avisosEsGestor() || a.tipo === 'ajuste')
+  var cerrar = (!_avisosEsGestor() || a.tipo === 'ajuste' || a.tipo === 'factura_cambio')
     ? '<button type="button" class="btn btn-sm" onclick="vistoAvisoCaja(\'' + _escAvisos(a.id) + '\')">Entendido</button>' : '';
   var abrir = '<button type="button" class="btn btn-sm" onclick="abrirAvisoCaja(\'' + _escAvisos(a.id) + '\')">Abrir <i class="ti ti-chevron-right"></i></button>';
   return '<div class="aviso-item aviso-item-caja">' +
@@ -254,6 +256,10 @@ window.abrirAvisoCaja = function(idAviso) {
   var a = _avisosCaja.find(function(x) { return String(x.id) === String(idAviso); });
   if (!a) return;
   cerrarPanelNotificaciones();
+  if (a.tipo === 'factura_cambio') {
+    if (typeof abrirFacturaDesdeAviso === 'function') abrirFacturaDesdeAviso(a.id_tienda, a.fecha || '', a.nombre || '');
+    return;
+  }
   if (typeof abrirDuenioDesdeAviso === 'function') {
     abrirDuenioDesdeAviso(a.lado, a.lado === 'moto' ? a.id_motorizado : a.id_tienda, a.fecha || '', a.nombre || '');
   }

@@ -17,6 +17,10 @@
   <button class="caja-tab" onclick="cambiarTab('motorizados',this)">
     <i class="ti ti-motorbike"></i> Motorizados
   </button>
+  <!-- Solo admin (initCaja la muestra; el servidor igual la cierra a los demás) -->
+  <button class="caja-tab" id="caja-tab-facturas" style="display:none" onclick="cambiarTab('facturas',this)">
+    <i class="ti ti-file-invoice"></i> Facturas
+  </button>
 </div>
 
 <!-- ══════════════════════════════════════════
@@ -189,6 +193,49 @@
           </tr>
         </thead>
         <tbody id="tbody-motos-caja"></tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<!-- ══════════════════════════════════════════
+     TAB: FACTURAS (solo admin) — la lógica vive en js/facturas.js
+════════════════════════════════════════════ -->
+<div id="tab-facturas" style="display:none">
+
+  <div class="page-title" style="margin-bottom:4px">Facturas</div>
+  <div class="page-sub">Tiendas con Factura = SÍ, por semana (lunes a domingo, por fecha de reparto): el servicio de Velox, el delivery de lo entregado, ausente y en devolución. El prepago cuenta igual. Solo se factura una semana cerrada.</div>
+
+  <div id="fact-filtro" class="caja-filtro-periodo"></div>
+  <div class="metrics caja-kpis-facturas" id="fact-kpis"></div>
+
+  <div class="card">
+    <div class="card-head caja-toolbar">
+      <div class="caja-segmento" role="group" aria-label="Estado de la factura">
+        <button id="btn-fact-pendientes" class="active" onclick="factFiltroEstado('pendientes')">Pendientes</button>
+        <button id="btn-fact-facturadas" onclick="factFiltroEstado('facturadas')">Facturadas</button>
+        <button id="btn-fact-todas" onclick="factFiltroEstado('todas')">Todas</button>
+      </div>
+      <div class="caja-buscar">
+        <i class="ti ti-search"></i>
+        <input type="search" id="fact-buscar" name="fact-buscar" placeholder="Buscar tienda…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="factFiltroEstado(_factEstado)" />
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table id="tabla-facturas">
+        <thead>
+          <tr>
+            <th>Tienda</th>
+            <th>Semana</th>
+            <th>Órdenes</th>
+            <th>Servicio</th>
+            <th>Estado</th>
+            <th>Acción</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="tbody-facturas"></tbody>
       </table>
     </div>
   </div>
@@ -383,4 +430,55 @@
 .pago-foto-acciones { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .pago-foto-contador { margin-left:auto; font-size:12px; color:var(--color-text-secondary); }
 .pago-foto-pie { display:flex; justify-content:flex-end; gap:8px; border-top:0.5px solid var(--color-border-tertiary); padding-top:12px; }
+/* Caja → Facturas (js/facturas.js) */
+.caja-kpis-facturas { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+#tabla-facturas td { vertical-align:top; }
+.fact-semana, .fact-monto, .caja-kpis-facturas .metric-val { white-space:nowrap; }
+.fact-num { font-size:12px; margin-top:4px; color:var(--color-text-secondary); }
+.fact-archivos { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:4px; }
+.fact-archivo { display:inline-flex; align-items:center; gap:4px; font-size:12px; padding:3px 8px; border:0.5px solid var(--color-border-secondary); border-radius:6px; color:var(--color-text-primary); text-decoration:none; background:var(--color-bg-primary); }
+.fact-archivo .ti-file-type-pdf { color:var(--color-red-text); font-size:16px; }
+.fact-subiendo { font-size:11px; }
+.fact-cambio { margin-top:6px; font-size:12px; color:var(--color-amber-text); background:var(--color-amber-bg); border-radius:6px; padding:4px 8px; max-width:260px; white-space:normal; }
+/* !important: la primera columna fija de las tablas trae su propio fondo */
+.fact-fila-cambio > td { background:var(--color-amber-bg) !important; }
+.fact-detalle > td { background:var(--color-bg-secondary); padding:8px 12px 12px 24px !important; }
+.fact-ordenes { overflow-x:auto; }
+.fact-ordenes table { width:100%; background:var(--color-bg-primary); border-radius:var(--radius-md); font-size:12px; }
+.fact-ordenes tfoot td { font-weight:600; border-top:1px solid var(--color-border-tertiary); }
+.fact-form { display:flex; flex-direction:column; gap:6px; }
+.fact-form > label { font-size:12px; color:var(--color-text-secondary); margin-top:4px; }
+.fact-form .search-box { width:100%; }
+.fact-botones { display:flex; gap:8px; flex-wrap:wrap; }
+.fact-elegido { display:flex; align-items:center; gap:8px; padding:4px 0; border-top:0.5px solid var(--color-border-tertiary); }
+.fact-elegido-nombre { flex:1; min-width:0; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (max-width: 768px) {
+  .caja-kpis-facturas { grid-template-columns:1fr; }
+  /* Las órdenes de la semana: quietas al ancho visible, su tabla se desliza adentro */
+  .fact-detalle > td { padding:8px !important; }
+  .fact-ordenes { position:sticky; left:0; width:calc(100vw - 48px); }
+  .fact-botones .btn { flex:1; min-height:40px; justify-content:center; }
+  /* Cada semana, una tarjeta: tienda + ojito; semana, órdenes y servicio;
+     el estado; el botón a lo ancho (como los días de la Caja) */
+  #tabla-facturas, #tabla-facturas > tbody { display:block; width:100%; min-width:0 !important; }
+  #tabla-facturas > thead { display:none; }
+  #tabla-facturas > tbody > tr { display:block; }
+  #tabla-facturas > tbody > tr > td { position:static !important; min-width:0 !important; box-shadow:none !important; border:none; padding:0; }
+  #tabla-facturas > tbody > tr.fact-fila {
+    display:grid; grid-template-columns:1fr 1fr 1fr auto; column-gap:10px; row-gap:6px;
+    grid-template-areas:"tienda tienda tienda ver" "semana ord monto monto" "estado estado estado estado" "accion accion accion accion";
+    padding:12px; border-bottom:1px solid var(--color-border-tertiary);
+  }
+  #tabla-facturas > tbody > tr.fact-fila-cambio { background:var(--color-amber-bg); }
+  #tabla-facturas > tbody > tr.fact-fila > td { background:transparent !important; }
+  #tabla-facturas .f-tienda { grid-area:tienda; } #tabla-facturas .f-ver { grid-area:ver; }
+  #tabla-facturas .f-semana { grid-area:semana; } #tabla-facturas .f-ord { grid-area:ord; }
+  #tabla-facturas .f-monto { grid-area:monto; } #tabla-facturas .f-estado { grid-area:estado; }
+  #tabla-facturas .f-accion { grid-area:accion; }
+  #tabla-facturas .f-accion .btn { width:100%; min-height:40px; justify-content:center; }
+  #tabla-facturas td[data-l]::before { content:attr(data-l); display:block; font-size:10px; color:var(--color-text-tertiary); text-transform:uppercase; letter-spacing:.03em; }
+  #tabla-facturas .fact-cambio { max-width:none; }
+  #tabla-facturas > tbody > tr.fact-detalle > td { display:block; padding:8px !important; }
+  #tabla-facturas .fact-ordenes { width:auto; position:static; }
+}
 </style>

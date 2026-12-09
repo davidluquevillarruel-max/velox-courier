@@ -378,6 +378,18 @@ function _recargarListaLado(lado) {
   if (lado === 'moto') renderMotosCaja(); else renderTiendasCaja();
 }
 
+/* La pestaña Pendientes / Pagados / Todos de cada lado (Caja → Tiendas,
+   → Motorizados y la Caja de la tienda / del moto) */
+function _pestanaDiasCaja(lado) { return lado === 'moto' ? _motoFiltroPago : _cajaFiltroPago; }
+/* ¿El día va en esa pestaña? (en_pendientes / en_pagados los decide el
+   servidor, claseDia: Pendientes = NO, EN REVISIÓN y AJUSTE; Pagados = SÍ
+   y sin saldo) */
+function _diaEnPestanaCaja(d, pestana) {
+  if (pestana === 'pendientes') return !!d.en_pendientes;
+  if (pestana === 'pagados') return !!d.en_pagados;
+  return true;
+}
+
 function _nuevoDetalleDiasCaja() {
   return { per: { modo: 'dias', tipo: '', desde: '', hasta: '' }, pagina: 1, abiertos: {}, data: null, error: false };
 }
@@ -547,6 +559,11 @@ function _pagoDiaHTML(lado, id, d, nombre) {
             fotos_pendientes: d.revision.fotos_pendientes, fecha: d.fecha, tipo: 'ajuste' })
         : _botonAjusteHTML(lado, id, d));
   }
+  /* Día sin saldo (nada que cobrar ni devolver, 9/12): no se paga */
+  if (d.estado === 'sin_saldo') {
+    return '<span class="pago-orden-si caja-sin-saldo" title="Nada que cobrar ni devolver: este día no se paga">SÍ</span>' +
+      '<div class="pago-orden-quien">sin saldo</div>';
+  }
   if (d.estado !== 'pendiente') return '<span class="caja-tenue" title="Este día no tiene saldo">—</span>';
   if (d.en_proceso) {
     return '<button type="button" class="pago-orden-no" disabled title="Tiene órdenes en proceso">NO</button>' +
@@ -608,8 +625,19 @@ function _detalleDiasHTML(lado, id, nombre) {
     '</div>' +
     (nota(dt) || nota(pg) ? '<div class="caja-dia-enproceso" style="margin:-4px 0 8px;max-width:none">' + (nota(dt) || nota(pg)) + '</div>' : '');
 
-  /* Días, de a 15 por página */
-  var dias = j.dias || [];
+  /* Días de la pestaña elegida (Pendientes / Pagados / Todos, 9/12), de a
+     15 por página. Para "quedarse donde estaba": un día que se vio en esta
+     pestaña sigue en su lugar (más tenue) si se paga o se aprueba mientras
+     el detalle está abierto; se va al cerrarlo o al cambiar de pestaña o
+     de período (cambia la clave y se olvidan). */
+  var pestana = _pestanaDiasCaja(lado);
+  var claveFijos = pestana + '|' + per.modo + '|' + (per.desde || '') + '|' + (per.hasta || '');
+  if (st.fijosClave !== claveFijos) { st.fijos = {}; st.fijosClave = claveFijos; st.pagina = 1; }
+  var dias = (j.dias || []).filter(function(d) {
+    var entra = _diaEnPestanaCaja(d, pestana);
+    if (entra) st.fijos[d.fecha] = true;
+    return entra || st.fijos[d.fecha];
+  });
   var paginas = Math.max(1, Math.ceil(dias.length / _CAJA_DIAS_POR_PAGINA));
   if (st.pagina > paginas) st.pagina = paginas;
   var desdeI = (st.pagina - 1) * _CAJA_DIAS_POR_PAGINA;
@@ -620,6 +648,8 @@ function _detalleDiasHTML(lado, id, nombre) {
     /* data-l: el nombre de la columna, que el celular muestra adentro de la tarjeta */
     var claseEstado = d.estado === 'revision' || (d.revision && d.revision.tipo === 'ajuste') ? ' caja-fila-revision'
       : _numCaja(d.ajuste) ? ' caja-fila-ajuste' : '';
+    /* ya no es de esta pestaña (se pagó o se aprobó recién): queda, más tenue */
+    if (!_diaEnPestanaCaja(d, pestana)) claseEstado += ' caja-fila-salio';
     return '<tr class="cd-fila cd-' + nCols + claseEstado + (abierto ? ' caja-fila-abierta' : '') + '">' +
         '<td class="cd-dia" style="white-space:nowrap"><strong>' + _fechaDisplayCaja(d.fecha) + '</strong></td>' +
         '<td class="cd-ped" data-l="Pedidos">' + d.pedidos + '</td>' +
@@ -635,7 +665,10 @@ function _detalleDiasHTML(lado, id, nombre) {
       (abierto ? '<tr><td colspan="' + (5 + nCols) + '" class="caja-detalle-celda">' + cfg.tablaOrdenes(id, d.fecha, st.abiertos[d.fecha], nombre) + '</td></tr>' : '');
   }).join('');
   if (!filas) {
-    filas = '<tr><td colspan="' + (5 + nCols) + '" style="text-align:center;padding:16px;color:var(--color-text-tertiary)">Sin órdenes en la Caja en este período</td></tr>';
+    filas = '<tr><td colspan="' + (5 + nCols) + '" style="text-align:center;padding:16px;color:var(--color-text-tertiary)">' +
+      (!(j.dias || []).length ? 'Sin órdenes en la Caja en este período'
+        : pestana === 'pendientes' ? 'No hay días pendientes en este período ✓'
+        : 'No hay días pagados en este período') + '</td></tr>';
   }
   var paginador = paginas > 1
     ? '<div class="caja-paginador">' +
@@ -661,7 +694,7 @@ function _detalleTiendaHTML(idTienda, nombre) { return _detalleDiasHTML('tienda'
    lista y de las tablas de adentro, así no salta a ningún lado. */
 var _filasCaja = { tienda: { cache: {}, orden: [] }, moto: { cache: {}, orden: [] } };
 var _CEROS_FILA_CAJA = {
-  tienda: { pedidos: 0, delivery: 0, retenido: 0, saldo: 0, saldo_pendiente: 0, dias_pendientes: 0,
+  tienda: { pedidos: 0, delivery: 0, retenido: 0, saldo: 0, saldo_pendiente: 0, dias_pendientes: 0, dias_pagables: 0,
             dias_difieren: 0, estado: 'pagado' },
   moto:   { pedidos: 0, efectivo: 0, yape: 0, pago: 0, saldo: 0, saldo_pendiente: 0, saldo_liquidable: 0,
             dias_pendientes: 0, dias_abiertos: 0, dias_liquidables: 0, dias_difieren: 0, medios_por_definir: 0,
@@ -726,13 +759,16 @@ window.pintarTiendasCaja = function() {
   var html = tiendas.map(function(t) {
     var abierta = !!_cajaDetallesTienda[t.id];
     var estado = t.estado === 'pagado'
-      ? '<span class="caja-chip pagado">Pagado</span>' +
+      ? '<span class="caja-chip pagado">Al día</span>' +
         (t.ultimo_pago ? '<div class="caja-tenue" style="font-size:11px;margin-top:3px">' + _fechaDisplayCaja(t.ultimo_pago) + '</div>' : '')
       : '<span class="caja-chip pendiente">Pendiente</span>' +
         '<div class="caja-tenue" style="font-size:11px;margin-top:3px">' + t.dias_pendientes + ' día' + (t.dias_pendientes === 1 ? '' : 's') + '</div>';
-    var accion = t.dias_pendientes > 0
+    /* dias_pagables: con saldo, sin órdenes en proceso ni nada en revisión */
+    var accion = t.dias_pagables > 0
       ? '<button class="btn-pagar" onclick="marcarTiendaPagada(' + t.id + ',this)">Marcar pagado</button>'
-      : '<span class="caja-tenue" style="font-size:12px">Liquidado</span>';
+      : t.dias_pendientes > 0
+        ? '<span class="caja-tenue" style="font-size:12px">Ver el detalle</span>'
+        : '<span class="caja-tenue" style="font-size:12px">Liquidado</span>';
     var fila = '<tr class="' + (abierta ? 'caja-fila-abierta' : '') + '">' +
       '<td><strong>' + _escCaja(t.tienda) + '</strong><br><span class="caja-ciclo">' + _escCaja(t.ciclo_pago || '—') + '</span></td>' +
       '<td>' + t.pedidos + '</td>' +
@@ -807,6 +843,8 @@ function _guardarDetalleDias(lado, id, per, nuevo) {
   var mapa = _mapaDiasCaja(lado), ahora = mapa[id];
   if (!ahora || ahora.per !== per) return false;
   nuevo.pagina = ahora.pagina;
+  /* los días ya vistos en la pestaña siguen en su lugar (ver _detalleDiasHTML) */
+  nuevo.fijos = ahora.fijos; nuevo.fijosClave = ahora.fijosClave;
   Object.keys(ahora.abiertos).forEach(function(f) { if (!(f in nuevo.abiertos)) nuevo.abiertos[f] = ahora.abiertos[f]; });
   mapa[id] = nuevo;
   return true;
@@ -1444,15 +1482,17 @@ window.pintarMotosCaja = function() {
   var html = motos.map(function(m) {
     var abierta = !!_motoDetalles[m.id];
     var estado = m.estado === 'pagado'
-      ? '<span class="caja-chip pagado">Pagado</span>' +
+      ? '<span class="caja-chip pagado">Al día</span>' +
         (m.ultimo_pago ? '<div class="caja-tenue" style="font-size:11px;margin-top:3px">' + _fechaDisplayCaja(m.ultimo_pago) + '</div>' : '')
       : '<span class="caja-chip pendiente">Pendiente</span>' +
         '<div class="caja-tenue" style="font-size:11px;margin-top:3px">' + m.dias_pendientes + ' día' + (m.dias_pendientes === 1 ? '' : 's') + '</div>' +
         (m.dias_abiertos ? '<div class="caja-difiere">' + m.dias_abiertos + ' en proceso</div>' : '');
     var accion = m.dias_liquidables > 0
       ? '<button class="btn-pagar" onclick="marcarMotoPagado(' + m.id + ',this)">Marcar pagado</button>'
-      : m.dias_pendientes > 0
+      : m.dias_abiertos > 0
         ? '<span class="caja-tenue" style="font-size:12px">Hay que cerrar sus órdenes</span>'
+      : m.dias_pendientes > 0
+        ? '<span class="caja-tenue" style="font-size:12px">Ver el detalle</span>'
         : '<span class="caja-tenue" style="font-size:12px">Liquidado</span>';
     var fila = '<tr class="' + (abierta ? 'caja-fila-abierta' : '') + '">' +
       '<td><strong>' + _escCaja(m.motorizado) + '</strong>' +
@@ -2152,6 +2192,8 @@ function _initMiCaja() {
   root.style.display = 'block';
   if (!id) { root.innerHTML = '<div class="caja-tenue" style="padding:16px">Tu usuario no está vinculado a ' + (lado === 'tienda' ? 'una tienda' : 'un motorizado') + '.</div>'; return; }
   _miCaja = { lado: lado, id: id, nombre: lado === 'tienda' ? 'Tu tienda' : (u.nombre || 'Vos'), firma: '' };
+  /* Arranca en "Todos" (lo que mostraba antes de las pestañas) */
+  if (lado === 'moto') _motoFiltroPago = 'todos'; else _cajaFiltroPago = 'todos';
   _cajaDetallesTienda = {}; _motoDetalles = {};
   _cerrarFotosPago();
   var st = _nuevoDetalleDiasCaja();
@@ -2180,6 +2222,21 @@ async function _nombreMiCaja(lado, id) {
   } catch (e) { /* queda el nombre genérico */ }
 }
 
+/* Pendientes / Pagados / Todos en la Caja de la tienda / del moto (9/12):
+   los mismos días que ve la oficina en cada pestaña */
+function _pestanasMiCajaHTML() {
+  var actual = _pestanaDiasCaja(_miCaja.lado);
+  return '<div class="caja-segmento mi-caja-pestanas" role="group" aria-label="Estado de pago">' +
+    [['pendientes', 'Pendientes'], ['pagados', 'Pagados'], ['todos', 'Todos']].map(function(x) {
+      return '<button type="button"' + (x[0] === actual ? ' class="active"' : '') + ' onclick="miCajaPestana(\'' + x[0] + '\')">' + x[1] + '</button>';
+    }).join('') + '</div>';
+}
+window.miCajaPestana = function(estado) {
+  if (!_miCaja) return;
+  if (_miCaja.lado === 'moto') _motoFiltroPago = estado; else _cajaFiltroPago = estado;
+  _pintarMiCaja();
+};
+
 function _pintarMiCaja() {
   var root = document.getElementById('mi-caja');
   if (!root || !_miCaja) return;
@@ -2190,7 +2247,7 @@ function _pintarMiCaja() {
       ? 'Lo que tenés de Velox (efectivo y Yape) menos tu pago, día por día. Verde = le entregás a Velox · Ámbar = Velox te paga.'
       : 'Tu saldo con Velox, día por día. Verde = le pagás a Velox · Ámbar = Velox te paga.') +
     ' Pagás lo que le debés con el comprobante y tu contraseña: queda <strong>en revisión</strong> hasta que la oficina lo apruebe.</div>' +
-    '<div class="card mi-caja-card">' + _detalleDiasHTML(_miCaja.lado, _miCaja.id, _miCaja.nombre) + '</div>';
+    '<div class="card mi-caja-card">' + _pestanasMiCajaHTML() + _detalleDiasHTML(_miCaja.lado, _miCaja.id, _miCaja.nombre) + '</div>';
   if (html === _miCaja.firma) return;
   _miCaja.firma = html;
   _conScrollCaja(root, function() { root.innerHTML = html; });

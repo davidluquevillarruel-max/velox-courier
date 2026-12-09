@@ -10,7 +10,7 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 9 de diciembre de 2026 (arreglo: el filtro por tienda dejaba afuera las órdenes de ráfaga "Por completar").
+Última actualización: 9 de diciembre de 2026 (Caja: las pestañas filtran también los días y los días en S/ 0.00 no se pagan).
 
 - **Sin migraciones pendientes. Último commit en producción: `7f8427c`** (deploys del 9/12: D-039, D-040 y
   D-041 de madrugada, `f4a72fc`, con sus 3 migraciones, y el Almacén con fotos y filtros; detalle en `HISTORIAL.md`).
@@ -60,6 +60,38 @@ Velox Courier — internal management system for a courier/delivery company in L
     pago de ALEX de 2 días (20/10 y 28/10, liquidación 20032) con el texto debajo y en el visor (toque real),
     03/11 de un día sin texto; PC y 375 px sin deslizar de costado; como tienda (PRUEBA CAJA) la API devuelve sus
     2 (PRB-13, PRB-18). La consulta SQL probada contra la base local. Usuarios de prueba borrados, 3001 apagado.
+
+- **SIN PUSH TODAVÍA: Caja — las pestañas filtran los DÍAS y los días en S/ 0.00 no se pagan (9/12; servidor y
+  frontend: `git pull` + `pm2 restart velox`, sin migración).** `server/caja-revision.js`, `server/routes/caja.js`,
+  `js/caja.js`, `pages/caja.html`.
+  - **Regla única de cada día: `claseDia(e, enProceso)`** (`caja-revision.js`) → `en_pendientes` (NO, EN REVISIÓN
+    del día o de una orden, AJUSTE, o trabado por órdenes en proceso), `en_pagados` (pagado con su día, todas
+    pagadas solas, o sin saldo) y `sin_saldo` (órdenes sin pagar TODAS en 0, sin órdenes en proceso ni nada en
+    revisión). Un día pagado con AJUSTE va en las dos pestañas. La usan `por-dia` (cada día trae
+    `en_pendientes` / `en_pagados`; el estado `sin_saldo` se pinta "SÍ · sin saldo" en gris) y las listas
+    `GET /caja/tiendas` y `/motorizados` (`clasesDiasLista` = `estadoDiasTodos`, el `estadoDias` de todos los
+    dueños de una vez, + `enProcesoPorDuenio`).
+  - **Listas:** Pendientes = dueños con algún día pendiente (también solo un AJUSTE o un pago en revisión; su
+    saldo suma el ajuste); Pagados = con algún día en SÍ; una orden sin pagar de un día sin saldo cuenta como
+    pagada. "Pagado" del chip pasa a "Al día". El botón "Marcar pagado" de la fila usa `dias_pagables` (tienda) /
+    `dias_liquidables` (moto) = días con saldo, sin órdenes en proceso ni revisión. Los KPIs no cambiaron.
+  - **Pago:** `pagableDias` salta los días sin saldo (no se pagan ni se guardan: no hay fila en `caja_pagos_*`);
+    si un día en 0 cambia después, pasa a pendiente solo (no queda nada guardado que dé AJUSTE).
+  - **Pantalla:** `_detalleDiasHTML` muestra los días de la pestaña (`_pestanaDiasCaja`, `_diaEnPestanaCaja`) y
+    pagina de a 15 sobre esos. "Quedarse donde estaba": `st.fijos` guarda los días ya vistos en la pestaña; si
+    uno se paga / aprueba sigue en su lugar con `.caja-fila-salio` (tenue) hasta cerrar el detalle o cambiar de
+    pestaña o de período (`st.fijosClave`); `_guardarDetalleDias` los conserva al recargar. La Caja de la tienda
+    / del moto tiene ahora Pendientes / Pagados / Todos (`miCajaPestana`), arranca en Todos (lo de antes).
+  - **No se tocó:** Mi cuenta, Gestión / Motorizado, Clientes / Tiendas, reportes y `GET /caja/dias` (este ya
+    trataba el saldo 0 como no pendiente).
+  - **Probado el 9/12** (3001, base local): regla con 9 casos (en 0, en 0 con orden en proceso, en 0 que cambió,
+    NO, pagado, AJUSTE, revisión del día, orden en revisión, por orden); 10 tiendas con solo días en 0 (ej. AC
+    PRODUCTS STORE): fuera de Pendientes, en Pagados "Al día" con "SÍ · sin saldo" y botones en S/ 0.00; moto
+    PRUEBA CAJA: Pendientes 05 (NO, en proceso), 03 (AJUSTE), 01 (EN REVISIÓN, pagado por el moto); Pagados 03,
+    02; Todos los 4; al aprobar el 01 queda en Pendientes tenue en SÍ y pasa a Pagados al cambiar de pestaña
+    (toque real); paginación con 2 por página: 1 / 2 / 2 páginas; Caja del moto con sus pestañas a 375 px; PC
+    y 375 px sin deslizar de costado. c29 60/60, c30 65/65, c31 107/107, cuadre 818.50 = 818.50. Datos de
+    prueba borrados (el estado final de la autogestión igual que antes: 3 días, 4 avisos).
 
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 9/12/2026, D-009 a
   D-041, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle
@@ -130,6 +162,8 @@ Velox Courier — internal management system for a courier/delivery company in L
   (`autocomplete="username"`, readonly) y `autocomplete="current-password"`; los buscadores con `autocomplete="off"`.
 - **La plata la calcula SOLO el servidor** con `server/caja-motor.js` (`calcularOrdenCaja`, en céntimos); el
   navegador suma lo que recibe y pinta. Montos en SQL: `sql.Decimal(10,2)`.
+- **Pestañas de la Caja (Pendientes / Pagados) y "sin saldo": una sola regla, `claseDia`** (`caja-revision.js`),
+  para el detalle por días y para las listas; no recalcularla en el navegador.
 - **Recorte por rol** (`server/middleware/recortar-por-rol.js`, `CAMPOS_PROHIBIDOS`): un campo nuevo con plata de la
   tienda o del moto se suma a esa lista.
 - **Listas blancas por rol:** almacenero en `RUTAS_ALMACENERO` (`requireAuth`; `filtroPorRol` trata a un rol

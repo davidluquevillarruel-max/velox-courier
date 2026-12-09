@@ -32,7 +32,7 @@ const { revisarPasswordConfirmacion } = require('../freno-login');
 /* Autogestión: pagos en revisión, ajustes por día y avisos de la Caja */
 const {
   LADO_DE_ROL, ddmm: ddmmRev, rangoTexto, soles: solesTexto,
-  estadoDias, revisionParaPantalla, rechazoParaPantalla, revisionCajaDe,
+  estadoDias, estadoDiasTodos, claseDia, revisionParaPantalla, rechazoParaPantalla, revisionCajaDe,
   crearAviso, cerrarAvisosRevision, revisarAjustesCaja, dueniosDeOrden,
 } = require('../caja-revision');
 
@@ -295,6 +295,12 @@ router.get('/tiendas', async (req, res) => {
     const { desde, hasta, estado } = leerFiltros(req.query);
     const ordenes = await ordenesCaja(pool, { desde, hasta });
     const diasPagados = await diasPagadosTienda(pool, { desde, hasta });
+    /* La pestaña de cada día (Pendientes / Pagados, 9/12): la misma regla
+       que el detalle por días. Una orden sin pagar de un día SIN SALDO
+       cuenta como pagada. */
+    const clases = await clasesDiasLista(pool, 'tienda', ordenes, { desde, hasta });
+    const claseDe = (id, fecha) => clases.get(`${id}|${fecha}`) || SIN_CLASE;
+    const pagadaPestana = o => o.pagado_tienda || claseDe(o.id_tienda, o.fecha).sin_saldo;
 
     const porTienda = new Map();
     const tiendaDe = (id, tienda, ciclo_pago) => {
@@ -302,21 +308,32 @@ router.get('/tiendas', async (req, res) => {
         porTienda.set(id, {
           id, tienda, ciclo_pago,
           pedidos: 0, delivery: 0, retenido: 0, saldo: 0,
-          saldo_pendiente: 0, dias_pendientes: new Set(), dias_pagados: new Set(),
-          dias_difieren: 0, ultimo_pago: null, visible: false,
+          saldo_pendiente: 0, dias_pendientes: new Set(), dias_pagados: new Set(), dias_pagables: new Set(),
+          ajuste: 0, dias_difieren: 0, ultimo_pago: null, visible: false,
         });
       }
       return porTienda.get(id);
     };
     for (const o of ordenes) {
       const t = tiendaDe(o.id_tienda, o.tienda, o.ciclo_pago);
-      if (!o.pagado_tienda) {
-        t.dias_pendientes.add(o.fecha);
-        t.saldo_pendiente += o.calc.saldo_tienda;
-      }
+      if (!o.pagado_tienda) t.saldo_pendiente += o.calc.saldo_tienda;
       if (o.pago_orden && (!t.ultimo_pago || o.pago_orden.fecha_pago > t.ultimo_pago)) t.ultimo_pago = o.pago_orden.fecha_pago;
     }
-    for (const o of filtrarPorPago(ordenes, estado)) {
+    /* Días: pendientes (NO, en revisión, AJUSTE), pagados (SÍ, sin saldo) */
+    const nombres = new Map(ordenes.map(o => [o.id_tienda, o]));
+    for (const d of diasPagados) if (!nombres.has(d.id_tienda)) nombres.set(d.id_tienda, d);
+    for (const [k, c] of clases) {
+      const id = parseInt(k, 10), fecha = k.slice(k.indexOf('|') + 1);
+      const ref = nombres.get(id);
+      if (!ref) continue;
+      const t = tiendaDe(id, ref.tienda, ref.ciclo_pago);
+      if (c.en_pendientes) t.dias_pendientes.add(fecha);
+      if (c.en_pagados) t.dias_pagados.add(fecha);
+      if (c.pagable) t.dias_pagables.add(fecha);
+      t.ajuste += c.ajuste;
+    }
+    const filtroPestana = o => estado === 'todos' || (estado === 'pagados') === pagadaPestana(o);
+    for (const o of ordenes.filter(filtroPestana)) {
       const t = porTienda.get(o.id_tienda);
       t.visible = true;
       t.pedidos  += 1;
@@ -335,6 +352,17 @@ router.get('/tiendas', async (req, res) => {
       t.saldo += d.saldo;
       if ((vivo.get(`${d.id_tienda}|${d.fecha}`) || 0) !== d.saldo) t.dias_difieren++;
     }
+    /* Pendientes: la tienda sale si le queda algún día pendiente (también
+       solo un AJUSTE o un pago en revisión), con el ajuste en su saldo.
+       Pagados: solo si tiene algún día en SÍ. */
+    for (const t of porTienda.values()) {
+      if (estado === 'pendientes') {
+        t.visible = t.dias_pendientes.size > 0;
+        t.saldo += t.ajuste;
+      } else if (estado === 'pagados') {
+        t.visible = t.dias_pagados.size > 0;
+      }
+    }
 
     let porCobrar = 0, porDevolver = 0, alDia = 0, conSaldo = 0;
     for (const t of porTienda.values()) {
@@ -349,6 +377,7 @@ router.get('/tiendas', async (req, res) => {
       delivery: aSoles(t.delivery), retenido: aSoles(t.retenido), saldo: aSoles(t.saldo),
       saldo_pendiente: aSoles(t.saldo_pendiente),
       dias_pendientes: t.dias_pendientes.size, dias_pagados: t.dias_pagados.size,
+      dias_pagables: t.dias_pagables.size,
       dias_difieren: t.dias_difieren,
       estado: t.dias_pendientes.size ? 'pendiente' : 'pagado',
       ultimo_pago: t.ultimo_pago,
@@ -521,6 +550,43 @@ async function diasEnProceso(pool, cfg, id, { desde, hasta } = {}) {
   return m;
 }
 
+/* Órdenes en proceso (con moto) por dueño y día del período, para las
+   listas: Map 'idDueño|fecha' → cuántas */
+async function enProcesoPorDuenio(pool, lado, { desde, hasta } = {}) {
+  const request = pool.request();
+  const fFecha = filtroFecha(request, desde, hasta);
+  const col = lado === 'moto' ? 'o.id_motorizado' : 'o.id_tienda';
+  const r = await request.query(`
+    SELECT ${col} AS duenio, CONVERT(varchar, o.fecha_reparto, 23) AS fecha, COUNT(*) AS n
+    FROM ordenes o
+    WHERE o.estado = 'en-proceso' AND o.id_motorizado IS NOT NULL ${fFecha}
+    GROUP BY ${col}, o.fecha_reparto
+  `);
+  return new Map(r.recordset.map(d => [`${d.duenio}|${d.fecha}`, d.n]));
+}
+
+/* La pestaña de cada día de todos los dueños de un lado (la lista de
+   Caja → Tiendas / → Motorizados), con la misma regla que el detalle
+   (claseDia): Map 'idDueño|fecha' → { en_pendientes, en_pagados,
+   sin_saldo, pagable (se puede "Marcar pagado"), ajuste (céntimos) } */
+async function clasesDiasLista(pool, lado, ordenes, { desde, hasta }) {
+  const [est, ep] = await Promise.all([
+    estadoDiasTodos(pool, lado, ordenes, { desde, hasta }),
+    enProcesoPorDuenio(pool, lado, { desde, hasta }),
+  ]);
+  const m = new Map();
+  for (const [k, e] of est) {
+    const n = ep.get(k) || 0;
+    const c = claseDia(e, n);
+    m.set(k, {
+      ...c, ajuste: e.ajuste || 0,
+      pagable: e.pendiente_abs > 0 && !n && !e.revision && !e.ordenes_en_revision,
+    });
+  }
+  return m;
+}
+const SIN_CLASE = { en_pendientes: false, en_pagados: true, sin_saldo: false, pagable: false, ajuste: 0 };
+
 /* Lo pagable de las órdenes pendientes: agrupa por día con lo que
    guarda cada lado, separa los días con órdenes en proceso y los que
    están EN REVISIÓN (un pago del día o de alguna de sus órdenes que
@@ -550,6 +616,9 @@ function pagableDias(cfg, pendientes, enProceso, opts = {}) {
   let neto = 0;
   const ids = [];
   for (const [fecha, lista] of grupos) {
+    /* Día SIN SALDO (todas sus órdenes en 0, 9/12): no se paga ni se
+       guarda; la Caja lo muestra como "SÍ · sin saldo" */
+    if (!lista.some(o => cfg.saldo(o) !== 0)) continue;
     const saldoDia = lista.reduce((a, o) => a + cfg.saldo(o), 0);
     if (opts.soloPositivos && saldoDia <= 0) continue;
     const d = cfg.nuevoDia();
@@ -607,7 +676,9 @@ async function prepararPagoDias(req, res, pool, cfg, id, { desde, hasta }) {
   if (!pg.porDia.size) {
     const r = resumenPagable(pg);
     let error = 'Los días pendientes tienen órdenes en proceso: se pagan cuando se cierren.';
-    if (!r.dias_en_proceso.length && r.dias_en_revision.length) {
+    if (!r.dias_en_proceso.length && !r.dias_en_revision.length && !esDuenio(req)) {
+      error = 'No hay nada para pagar en el período: los días que quedan no tienen saldo.';
+    } else if (!r.dias_en_proceso.length && r.dias_en_revision.length) {
       error = 'Los días pendientes tienen un pago en revisión: se resuelven cuando lo aprueben o lo rechacen.';
     } else if (!r.dias_en_proceso.length && esDuenio(req)) {
       error = 'No le debés nada a Velox en el período: lo que Velox te debe te lo paga la oficina.';
@@ -769,6 +840,8 @@ function rutaPorDia(cfg) {
       const dias = [...porDia.values()].sort((a, b) => (a.fecha < b.fecha ? 1 : -1)).map(d => {
         const liq = liquidados.get(d.fecha) || null;
         const e = est.get(d.fecha) || {};
+        /* Pendientes / Pagados y "SÍ · sin saldo" (9/12) */
+        const clase = claseDia(e, (enProcesoTodo.get(d.fecha) || []).length);
         const fila = {
           fecha: d.fecha, pedidos: d.pedidos, saldo: aSoles(d.saldo),
           pagado_por_orden: aSoles(d.pagado_por_orden), ordenes_pagadas: d.ordenes_pagadas,
@@ -778,7 +851,10 @@ function rutaPorDia(cfg) {
           /* revision = un pago del día (o de su ajuste) que subió la tienda
              / el moto y espera aprobación: el día queda en ÁMBAR */
           estado: e.revision && e.revision.tipo === 'dias' ? 'revision'
-            : liq ? 'pagado' : d.ordenes_pendientes ? 'pendiente' : d.ordenes_pagadas ? 'por_orden' : 'sin_saldo',
+            : liq ? 'pagado' : clase.sin_saldo ? 'sin_saldo'
+            : d.ordenes_pendientes ? 'pendiente' : d.ordenes_pagadas ? 'por_orden' : 'sin_saldo',
+          en_pendientes: clase.en_pendientes,
+          en_pagados: clase.en_pagados,
           liquidado: liq ? {
             fecha_pago: liq.fecha_pago, usuario: liq.usuario, fotos: liq.fotos,
             fotos_pendientes: liq.fotos_pendientes, saldo_pagado: aSoles(liq.saldo),
@@ -1922,6 +1998,10 @@ router.get('/motorizados', async (req, res) => {
     const ordenes = await ordenesDeMotos(pool, { desde, hasta });
     const pagados = await diasPagadosMoto(pool, { desde, hasta });
     const abiertos = await diasAbiertosMoto(pool, { desde, hasta });
+    /* La pestaña de cada día (9/12), como en tiendas */
+    const clases = await clasesDiasLista(pool, 'moto', ordenes, { desde, hasta });
+    const claseDe = (id, fecha) => clases.get(`${id}|${fecha}`) || SIN_CLASE;
+    const pagadaPestana = o => o.pagado_moto || claseDe(o.id_motorizado, o.fecha).sin_saldo;
 
     const porMoto = new Map();
     const motoDe = (id, motorizado) => {
@@ -1930,8 +2010,8 @@ router.get('/motorizados', async (req, res) => {
           id, motorizado,
           pedidos: 0, efectivo: 0, yape: 0, pago: 0, saldo: 0,
           saldo_pendiente: 0, saldo_liquidable: 0,
-          dias_pendientes: new Set(), dias_abiertos: new Set(), dias_pagados: new Set(),
-          dias_difieren: 0, medios_por_definir: 0, ultimo_pago: null, visible: false,
+          dias_pendientes: new Set(), dias_abiertos: new Set(), dias_pagados: new Set(), dias_pagables: new Set(),
+          ajuste: 0, dias_difieren: 0, medios_por_definir: 0, ultimo_pago: null, visible: false,
         });
       }
       return porMoto.get(id);
@@ -1940,13 +2020,25 @@ router.get('/motorizados', async (req, res) => {
       const t = motoDe(o.id_motorizado, o.motorizado);
       if (o.pago_orden_moto && (!t.ultimo_pago || o.pago_orden_moto.fecha_pago > t.ultimo_pago)) t.ultimo_pago = o.pago_orden_moto.fecha_pago;
       if (!o.pagado_moto) {
-        t.dias_pendientes.add(o.fecha);
         t.saldo_pendiente += o.calc.saldo_moto;
         if (abiertos.has(`${o.id_motorizado}|${o.fecha}`)) t.dias_abiertos.add(o.fecha);
         else t.saldo_liquidable += o.calc.saldo_moto;
       }
     }
-    for (const o of filtrarPorPago(ordenes, estado, 'pagado_moto')) {
+    /* Días: pendientes (NO, en revisión, AJUSTE), pagados (SÍ, sin saldo) */
+    const nombres = new Map(ordenes.map(o => [o.id_motorizado, o.motorizado]));
+    for (const d of pagados) if (!nombres.has(d.id_motorizado)) nombres.set(d.id_motorizado, d.motorizado);
+    for (const [k, c] of clases) {
+      const id = parseInt(k, 10), fecha = k.slice(k.indexOf('|') + 1);
+      if (!nombres.has(id)) continue;
+      const t = motoDe(id, nombres.get(id));
+      if (c.en_pendientes) t.dias_pendientes.add(fecha);
+      if (c.en_pagados) t.dias_pagados.add(fecha);
+      if (c.pagable) t.dias_pagables.add(fecha);
+      t.ajuste += c.ajuste;
+    }
+    const filtroPestana = o => estado === 'todos' || (estado === 'pagados') === pagadaPestana(o);
+    for (const o of ordenes.filter(filtroPestana)) {
       const t = porMoto.get(o.id_motorizado);
       t.visible = true;
       t.pedidos  += 1;
@@ -1965,6 +2057,14 @@ router.get('/motorizados', async (req, res) => {
       t.visible = true;
       t.saldo += d.saldo;
       if ((vivo.get(`${d.id_motorizado}|${d.fecha}`) || 0) !== d.saldo) t.dias_difieren++;
+    }
+    for (const t of porMoto.values()) {
+      if (estado === 'pendientes') {
+        t.visible = t.dias_pendientes.size > 0;
+        t.saldo += t.ajuste;
+      } else if (estado === 'pagados') {
+        t.visible = t.dias_pagados.size > 0;
+      }
     }
 
     let porCobrar = 0, porPagar = 0, alDia = 0, conSaldo = 0;
@@ -1985,7 +2085,8 @@ router.get('/motorizados', async (req, res) => {
         efectivo: aSoles(t.efectivo), yape: aSoles(t.yape), pago: aSoles(t.pago), saldo: aSoles(t.saldo),
         saldo_pendiente: aSoles(t.saldo_pendiente), saldo_liquidable: aSoles(t.saldo_liquidable),
         dias_pendientes: t.dias_pendientes.size, dias_abiertos: t.dias_abiertos.size,
-        dias_liquidables: t.dias_pendientes.size - t.dias_abiertos.size,
+        /* los que se pueden "Marcar pagado" (con saldo, sin órdenes en proceso ni revisión) */
+        dias_liquidables: t.dias_pagables.size,
         dias_pagados: t.dias_pagados.size, dias_difieren: t.dias_difieren,
         medios_por_definir: t.medios_por_definir,
         estado: t.dias_pendientes.size ? 'pendiente' : 'pagado',

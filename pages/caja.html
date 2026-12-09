@@ -253,6 +253,12 @@
 .caja-fila-abierta > td { background:var(--color-bg-secondary); }
 .caja-fila-revision > td { background:var(--color-amber-bg); }
 .caja-fila-ajuste > td { background:var(--color-amber-icon); }
+/* Día que ya no es de la pestaña (se pagó o se aprobó recién): queda en su lugar, más tenue (9/12) */
+.caja-fila-salio > td { opacity:0.55; }
+/* SÍ de un día sin saldo (nada que cobrar ni devolver): gris, no se paga */
+.pago-orden-si.caja-sin-saldo { background:var(--color-bg-secondary); color:var(--color-text-tertiary); }
+/* Pendientes / Pagados / Todos en la Caja de la tienda / del moto */
+.mi-caja-pestanas { margin-bottom:10px; }
 /* Pagos en revisión (arriba de Tiendas y de Motorizados, D-041) */
 .caja-rev { border:1px solid var(--color-amber); background:var(--color-amber-bg); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:16px; }
 .caja-rev-head { font-weight:700; color:var(--color-amber-text); margin-bottom:4px; font-size:13px; }

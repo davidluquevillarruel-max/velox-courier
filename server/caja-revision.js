@@ -67,10 +67,11 @@ function soles(c) { return 'S/ ' + aSoles(Math.abs(c)).toFixed(2); }
 /* Las filas de caja_liquidaciones_dias de un dueño, con su liquidación.
    Devuelve por día: la que está en revisión, el último rechazo y la
    suma de los ajustes aprobados y vigentes. */
+/* id = null: de todos los dueños del lado; la clave es 'idDueño|fecha' */
 async function liquidacionesDiasDe(pool, lado, id) {
   const cfg = LADO_REV[lado];
   const r = await pool.request().input('lado', sql.NVarChar, lado).input('id', sql.Int, id).query(`
-    SELECT d.id, CONVERT(varchar, d.fecha_dia, 23) AS fecha, d.tipo, d.estado, d.saldo, d.vigente,
+    SELECT d.id, d.${cfg.colDuenio} AS duenio, CONVERT(varchar, d.fecha_dia, 23) AS fecha, d.tipo, d.estado, d.saldo, d.vigente,
            CAST(d.id_liquidacion AS varchar(20)) AS id_liquidacion,
            CONVERT(varchar(16), l.creado_en, 120) AS subido_en, l.usuario_nombre, l.origen,
            l.motivo_rechazo, l.revisada_por, CONVERT(varchar(16), l.revisada_en, 120) AS revisada_en,
@@ -80,7 +81,7 @@ async function liquidacionesDiasDe(pool, lado, id) {
             WHERE f.id_liquidacion = l.id AND f.url <> '') AS fotos_urls
     FROM caja_liquidaciones_dias d
     JOIN ${cfg.tablaLiq} l ON l.id = d.id_liquidacion
-    WHERE d.lado = @lado AND d.${cfg.colDuenio} = @id
+    WHERE d.lado = @lado AND (@id IS NULL OR d.${cfg.colDuenio} = @id)
     ORDER BY d.id
   `);
   const m = new Map();
@@ -89,7 +90,7 @@ async function liquidacionesDiasDe(pool, lado, id) {
     return m.get(f);
   };
   for (const d of r.recordset) {
-    const x = de(d.fecha);
+    const x = de(id == null ? `${d.duenio}|${d.fecha}` : d.fecha);
     const saldo = aCentimos(d.saldo);
     if (d.estado === 'pendiente') {
       x.revision = {
@@ -114,15 +115,16 @@ async function liquidacionesDiasDe(pool, lado, id) {
   return m;
 }
 
-/* Los días pagados (con su día) de un dueño: Map fecha → saldo guardado */
+/* Los días pagados (con su día) de un dueño: Map fecha → saldo guardado
+   (id = null: de todos, con clave 'idDueño|fecha') */
 async function diasGuardados(pool, lado, id) {
   const cfg = LADO_REV[lado];
   const [c1, c2] = cfg.colsSaldo;
   const r = await pool.request().input('id', sql.Int, id).query(`
-    SELECT CONVERT(varchar, ${cfg.colDia}, 23) AS fecha, ${c1} AS s1, ${c2} AS s2
-    FROM ${cfg.tablaPagos} WHERE ${cfg.colDuenio} = @id AND pagado = 1
+    SELECT ${cfg.colDuenio} AS duenio, CONVERT(varchar, ${cfg.colDia}, 23) AS fecha, ${c1} AS s1, ${c2} AS s2
+    FROM ${cfg.tablaPagos} WHERE (@id IS NULL OR ${cfg.colDuenio} = @id) AND pagado = 1
   `);
-  return new Map(r.recordset.map(d => [d.fecha, aCentimos(d.s1) - aCentimos(d.s2)]));
+  return new Map(r.recordset.map(d => [id == null ? `${d.duenio}|${d.fecha}` : d.fecha, aCentimos(d.s1) - aCentimos(d.s2)]));
 }
 
 /* El estado de revisión y el ajuste de CADA día de un dueño (todas las
@@ -140,21 +142,38 @@ async function estadoDias(pool, lado, id, ordenes) {
     diasGuardados(pool, lado, id),
     liquidacionesDiasDe(pool, lado, id),
   ]);
+  return armarEstadoDias(cfg, lista, guardados, liqDias, o => o.fecha);
+}
+
+/* Lo mismo para TODOS los dueños de un lado de una vez (la lista de
+   Caja → Tiendas / → Motorizados): Map 'idDueño|fecha' → { … }. Solo
+   los días de las órdenes que se pasan (las del período) y los días
+   guardados / en revisión del período (desde / hasta, '' = todos). */
+async function estadoDiasTodos(pool, lado, ordenes, { desde = '', hasta = '' } = {}) {
+  const cfg = LADO_REV[lado];
+  const [guardados, liqDias] = await Promise.all([diasGuardados(pool, lado, null), liquidacionesDiasDe(pool, lado, null)]);
+  const enPeriodo = k => { const f = k.slice(k.indexOf('|') + 1); return (!desde || f >= desde) && (!hasta || f <= hasta); };
+  const filtrar = m => new Map([...m].filter(([k]) => enPeriodo(k)));
+  const idDe = o => (lado === 'moto' ? o.id_motorizado : o.id_tienda);
+  return armarEstadoDias(cfg, ordenes.filter(o => idDe(o)), filtrar(guardados), filtrar(liqDias), o => `${idDe(o)}|${o.fecha}`);
+}
+
+function armarEstadoDias(cfg, lista, guardados, liqDias, clave) {
   const m = new Map();
   const de = f => {
     if (!m.has(f)) {
-      m.set(f, { vivo: 0, guardado_dia: null, guardado_ordenes: 0, ordenes_pagadas: 0, pendientes: 0,
+      m.set(f, { vivo: 0, guardado_dia: null, guardado_ordenes: 0, ordenes_pagadas: 0, pendientes: 0, pendiente_abs: 0,
                  revision: null, rechazo: null, ordenes_en_revision: 0, monto_ordenes_en_revision: 0,
                  ajustes: 0, ajustes_aprobados: 0, ajuste: 0 });
     }
     return m.get(f);
   };
   for (const o of lista) {
-    const d = de(o.fecha);
+    const d = de(clave(o));
     d.vivo += cfg.saldo(o);
     const po = cfg.pagoOrden(o);
     if (po) { d.guardado_ordenes += po.saldo; d.ordenes_pagadas++; }
-    else if (!cfg.diaPagado(o)) d.pendientes++;
+    else if (!cfg.diaPagado(o)) { d.pendientes++; d.pendiente_abs += Math.abs(cfg.saldo(o)); }
     const rev = cfg.revOrden(o);
     if (rev) { d.ordenes_en_revision++; d.monto_ordenes_en_revision += rev.saldo; }
   }
@@ -173,6 +192,29 @@ async function estadoDias(pool, lado, id, ordenes) {
     }
   }
   return m;
+}
+
+/* En qué pestaña va un día de la Caja (9/12) y si es "SÍ · sin saldo".
+   e = lo de estadoDias de ese día; enProceso = cuántas órdenes en proceso
+   tiene (las que traban el día).
+   · sin_saldo: le quedan órdenes sin pagar pero TODAS con saldo 0 (nada
+     que cobrar ni devolver), sin órdenes en proceso (todavía puede
+     cambiar) y sin nada en revisión. No se paga: cuenta como pagado.
+   · en_pendientes: un pago en revisión (del día o de una orden), un
+     AJUSTE, u órdenes sin pagar que no son "sin saldo" (incluye el día
+     trabado por órdenes en proceso).
+   · en_pagados: el día está cerrado (pagado con su día, o todas sus
+     órdenes pagadas solas) o es sin saldo. Un día pagado con AJUSTE va
+     en las dos (está en SÍ y tiene algo por pagar). */
+function claseDia(e, enProceso) {
+  e = e || {};
+  const pendientes = e.pendientes || 0;
+  const sinSaldo = pendientes > 0 && (e.pendiente_abs || 0) === 0 && !enProceso
+    && !e.revision && !e.ordenes_en_revision;
+  const cerrado = (e.guardado_dia !== null && e.guardado_dia !== undefined) || (pendientes === 0 && (e.ordenes_pagadas || 0) > 0);
+  const enPendientes = !!e.revision || (e.ordenes_en_revision || 0) > 0 || (e.ajuste || 0) !== 0
+    || (pendientes > 0 && !sinSaldo);
+  return { en_pendientes: enPendientes, en_pagados: cerrado || sinSaldo, sin_saldo: sinSaldo };
 }
 
 /* Para la pantalla (soles) */
@@ -396,6 +438,6 @@ function revisarCajaTrasOrden(getPool) {
 
 module.exports = {
   LADO_REV, ROL_DE_LADO, LADO_DE_ROL, ddmm, rangoTexto, soles,
-  estadoDias, revisionParaPantalla, rechazoParaPantalla, revisionCajaDe,
+  estadoDias, estadoDiasTodos, claseDia, revisionParaPantalla, rechazoParaPantalla, revisionCajaDe,
   crearAviso, cerrarAvisosRevision, revisarAjustesCaja, dueniosDeOrden, revisarCajaTrasOrden,
 };

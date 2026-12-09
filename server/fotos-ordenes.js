@@ -16,12 +16,15 @@
    margen de Velox, como en recortar-por-rol.js):
    · la tienda no ve el comprobante del pago al moto;
    · el moto no ve ni el del prepago ni el del pago a la tienda.
+   El almacenero (9/12) no ve plata: ninguna foto de pago ni comprobante
+   (sí las del producto, la entrega, los intentos y las devoluciones).
    Un solo lugar: TIPOS_FOTO_OCULTOS / sqlTiposOcultos / fotoVisiblePara.
    ============================================================ */
 
 const TIPOS_FOTO_OCULTOS = {
   tienda:     ['comprobante_pago_moto'],
   motorizado: ['comprobante_prepago', 'comprobante_pago_tienda'],
+  almacenero: ['evidencia_medio_pago', 'comprobante_prepago', 'comprobante_pago_tienda', 'comprobante_pago_moto'],
 };
 
 /* ' AND f.tipo NOT IN (...)' para el rol (constantes, sin parámetros) */

@@ -15,7 +15,16 @@
        y "Liberar todas" (las ya recibidas del día) → Asignación.
      - Salieron con motorizado: GET /api/almacen/salidas?fecha=.
      - Sin ingreso: las que la oficina dejó con el moto (botón amarillo).
-     - Inventario: todos los paquetes, filtros, por moto e historial.
+     - Historial de inventario: todos los paquetes, filtros, por moto e historial.
+   · Cada pedido con sus fotos (9/12): la de REGISTRO (foto_producto, al
+     entrar a Velox) y la de RECEPCIÓN (foto_devolucion, al tocar
+     "Recibido") como miniaturas, y las demás en el visor con las flechas.
+     El servidor manda solo las que el rol ve (el almacenero, ninguna de
+     plata: TIPOS_FOTO_OCULTOS en server/fotos-ordenes.js).
+   · Cada pestaña con sus filtros (buscador, motorizado o tienda, y la
+     fecha que le toca: _ALM_FECHA_TAB), combinables; el contador de la
+     pestaña cuenta lo filtrado. Los filtros viven en el HTML (no se
+     repintan), así el refresco no los borra.
    Refresco cada 8 s; si nada cambió, no se repinta.
    ============================================================ */
 
@@ -100,6 +109,157 @@ function _almDias(p) {
   }
   var txt = p.dias + (p.dias === 1 ? ' día' : ' días');
   return _almEsViejo(p) ? '<strong style="color:var(--color-red-text)">' + txt + '</strong>' : txt;
+}
+
+/* ════════════════════════════════════════════
+   FOTOS de cada pedido (p.fotos = [{ tipo, url }], de todas las órdenes
+   del paquete, en el orden en que se subieron)
+════════════════════════════════════════════ */
+var _ALM_FOTO_CLAVE = { foto_producto: 'Foto de registro', foto_devolucion: 'Foto de recepción' };
+
+function _almTituloFoto(f, codigo) {
+  var g = (typeof _GRUPOS_FOTOS_ORDEN !== 'undefined' ? _GRUPOS_FOTOS_ORDEN : [])
+    .filter(function(x) { return x.tipo === f.tipo; })[0];
+  return (_ALM_FOTO_CLAVE[f.tipo] || (g && g.titulo) || 'Foto') + ' · #' + codigo;
+}
+
+/* Miniaturas de registro y de recepción (la última) + una cámara azul con
+   las demás. Todo en un data-visor-grupo: el visor pasa con las flechas
+   por todas las fotos del pedido, primero las dos clave. Sin fotos, ''. */
+function _almFotosHTML(p) {
+  var fotos = (p.fotos || []).filter(function(f) { return f && f.url; });
+  if (!fotos.length) return '';
+  var registro = fotos.filter(function(f) { return f.tipo === 'foto_producto'; })[0];
+  var recepciones = fotos.filter(function(f) { return f.tipo === 'foto_devolucion'; });
+  var recepcion = recepciones[recepciones.length - 1];
+  var orden = (typeof _GRUPOS_FOTOS_ORDEN !== 'undefined' ? _GRUPOS_FOTOS_ORDEN : []).map(function(g) { return g.tipo; });
+  var rango = function(tipo) { var i = orden.indexOf(tipo); return i === -1 ? 99 : i; };
+  var resto = fotos
+    .map(function(f, i) { return { f: f, i: i }; })
+    .filter(function(x) { return x.f !== registro && x.f !== recepcion; })
+    .sort(function(a, b) { return rango(a.f.tipo) - rango(b.f.tipo) || a.i - b.i; })
+    .map(function(x) { return x.f; });
+  var codigo = p.codigo || '';
+  var mini = function(f, etiqueta) {
+    return '<button type="button" class="alm-foto"' + atributosVisor(f.url, _almTituloFoto(f, codigo)) +
+      ' title="' + _almEsc(_ALM_FOTO_CLAVE[f.tipo]) + '" aria-label="' + _almEsc(_ALM_FOTO_CLAVE[f.tipo] + ' de #' + codigo) + '">' +
+      '<img src="' + _almEsc(f.url) + '" alt="" loading="lazy" />' +
+      '<span class="alm-foto-etq">' + etiqueta + '</span></button>';
+  };
+  var mas = '';
+  if (resto.length) {
+    mas = '<button type="button" class="alm-foto-mas"' + atributosVisor(resto[0].url, _almTituloFoto(resto[0], codigo)) +
+        ' title="' + resto.length + (resto.length === 1 ? ' foto más' : ' fotos más') + '" aria-label="Ver ' + resto.length +
+        (resto.length === 1 ? ' foto más' : ' fotos más') + ' de #' + _almEsc(codigo) + '">' +
+        '<i class="ti ti-camera" aria-hidden="true"></i>' + (resto.length > 1 ? '<sup>' + resto.length + '</sup>' : '') + '</button>' +
+      resto.slice(1).map(function(f) { return '<span hidden' + atributosVisor(f.url, _almTituloFoto(f, codigo)) + '></span>'; }).join('');
+  }
+  return '<div class="alm-fotos" data-visor-grupo>' +
+    (registro ? mini(registro, 'Registro') : '') + (recepcion ? mini(recepcion, 'Recepción') : '') + mas + '</div>';
+}
+
+/* ════════════════════════════════════════════
+   FILTROS por pestaña: f-alm-q-<tab>, f-alm-moto-<tab> (en "Para la
+   tienda", f-alm-tienda-tienda) y f-alm-fecha-<tab>. En "Salieron" la
+   fecha es el día que se pide al servidor (f-alm-salieron); en el
+   historial de inventario el buscador es el de siempre (f-buscar-almacen).
+════════════════════════════════════════════ */
+var _ALM_FECHA_TAB = {
+  recibir:       function(p) { return (p.etapa_desde || '').slice(0, 10); },   /* devuelto el */
+  salidas:       function(p) { return p.fecha_salida || ''; },                 /* sale el */
+  tienda:        function(p) { return (p.desde || '').slice(0, 10); },         /* recibido el */
+  'sin-ingreso': function(p) { return p.fecha_salida || ''; },                 /* sale el */
+  inventario:    function(p) { return (p.desde || '').slice(0, 10); },         /* desde el */
+};
+
+function _almValor(id) { var el = document.getElementById(id); return el ? el.value : ''; }
+function _almIdBuscar(tab) { return tab === 'inventario' ? 'f-buscar-almacen' : 'f-alm-q-' + tab; }
+
+function _almPasaFiltros(tab, p) {
+  var q = _almNorm(_almValor(_almIdBuscar(tab))).trim().split(/\s+/).filter(Boolean);
+  var moto = _almValor('f-alm-moto-' + tab);
+  var tienda = _almValor('f-alm-tienda-' + tab);
+  var fecha = _almValor('f-alm-fecha-' + tab);
+  if (moto && (p.motorizado || '') !== moto) return false;
+  if (tienda && (p.tienda || '') !== tienda) return false;
+  if (fecha && _ALM_FECHA_TAB[tab] && _ALM_FECHA_TAB[tab](p) !== fecha) return false;
+  if (q.length) {
+    var tel = [p.telefono, p.telefono_2].map(function(x) { return String(x || '').replace(/\D/g, ''); }).join(' ');
+    var texto = _almNorm([p.codigo, p.codigo_original, p.destinatario, p.tienda, p.distrito, p.telefono, p.telefono_2,
+                          tel, p.motorizado, _almMotivo(p.motivo)].join(' '));
+    return q.every(function(w) { return texto.indexOf(w) >= 0; });
+  }
+  return true;
+}
+
+function _almHayFiltro(tab) {
+  return !!(_almValor(_almIdBuscar(tab)).trim() || _almValor('f-alm-moto-' + tab) ||
+            _almValor('f-alm-tienda-' + tab) || _almValor('f-alm-fecha-' + tab));
+}
+
+/* Contador de la pestaña: "(n)" o, con filtros, "(n de total)" */
+function _almContador(tab, n, total) {
+  var el = document.getElementById('alm-n-' + tab);
+  if (!el) return;
+  el.textContent = !total ? '' : (n === total ? '(' + n + ')' : '(' + n + ' de ' + total + ')');
+}
+
+/* Llena un <select> con los valores de hoy; lo elegido se conserva aunque
+   ya no esté en la lista (así el refresco de 8 s no borra un filtro) */
+function _almLlenarSelect(id, valores, etiqueta, primera) {
+  var sel = document.getElementById(id);
+  if (!sel) return;
+  var actual = sel.value;
+  var lista = valores.slice();
+  if (actual && lista.indexOf(actual) < 0) lista.push(actual);
+  var html = '<option value="">' + _almEsc(primera) + '</option>' + lista.map(function(v) {
+    return '<option value="' + _almEsc(v) + '">' + _almEsc(etiqueta(v)) + '</option>';
+  }).join('');
+  if (sel.getAttribute('data-html') === html) return;   /* nada cambió: no se toca (el menú abierto sigue abierto) */
+  sel.setAttribute('data-html', html);
+  sel.innerHTML = html;
+  sel.value = actual;
+}
+function _almUnicos(lista, campo) {
+  var v = [];
+  lista.forEach(function(p) { if (p[campo] && v.indexOf(p[campo]) < 0) v.push(p[campo]); });
+  return v.sort(function(a, b) { return a.localeCompare(b); });
+}
+function _almMotosSelect(tab, lista) {
+  _almLlenarSelect('f-alm-moto-' + tab, _almUnicos(lista, 'motorizado'), function(v) { return v; }, 'Todos los motorizados');
+}
+
+var _ALM_PINTAR_TAB = {
+  recibir:       function() { _almPintarRecibir(); },
+  salidas:       function() { _almPintarSalidas(); },
+  salieron:      function() { _almPintarSalieron(); },
+  tienda:        function() { _almPintarTienda(); },
+  'sin-ingreso': function() { _almPintarSinIngreso(); },
+  inventario:    function() { pintarAlmacen(); },
+};
+
+window.filtrarAlmacen = function(tab) {
+  if (_ALM_PINTAR_TAB[tab] && (_almDatos || tab === 'salieron')) _ALM_PINTAR_TAB[tab]();
+};
+
+window.limpiarFiltrosAlmacen = function(tab) {
+  [_almIdBuscar(tab), 'f-alm-moto-' + tab, 'f-alm-tienda-' + tab, 'f-alm-fecha-' + tab].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  if (tab === 'inventario') {
+    _almSoloViejos = false;
+    ['f-donde-almacen', 'f-motivo-almacen', 'f-tienda-almacen'].forEach(function(id) {
+      var el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+  }
+  filtrarAlmacen(tab);
+};
+
+/* Mensaje de lista vacía: con filtros, que se note que es por ellos */
+function _almVacio(tab, sinNada) {
+  return '<div class="alm-vacio">' + (_almHayFiltro(tab) ? 'Ningún pedido con esos filtros.' : sinNada) + '</div>';
 }
 
 window.initAlmacen = async function() {
@@ -198,30 +358,22 @@ function _almPintarKpis() {
   set('kpi-alm-almacen-nota', liberar.length ? 'incluye ' + liberar.length + ' por liberar' : '');
   set('kpi-alm-moto', conMoto);
   set('kpi-alm-moto-nota', sinIng.length ? sinIng.length + ' sin ingreso' : '');
-  set('alm-n-recibir', recibir.length ? '(' + recibir.length + ')' : '');
-  var salidas = recibir.concat(liberar).filter(function(p) { return p.fecha_salida; }).length;
-  set('alm-n-salidas', salidas ? '(' + salidas + ')' : '');
-  set('alm-n-sin-ingreso', sinIng.length ? '(' + sinIng.length + ')' : '');
-  var paraTienda = _almParaTienda().length;
-  set('alm-n-tienda', paraTienda ? '(' + paraTienda + ')' : '');
-  set('alm-n-inventario', paqs.length ? '(' + paqs.length + ')' : '');
+  /* Los contadores de las pestañas los pone cada lista (cuentan lo filtrado) */
 }
 
 /* ════════════════════════════════════════════
-   INVENTARIO — todos los paquetes (en almacén y con motos)
+   HISTORIAL DE INVENTARIO — todos los paquetes (en almacén y con motos)
 ════════════════════════════════════════════ */
 /* Motivos y tiendas que hay hoy (conserva lo elegido) */
 function _almOpcionesFiltros() {
   var paqs = _almDatos.paquetes;
-  var llenar = function(id, valores, etiqueta, primera) {
-    var sel = document.getElementById(id);
-    if (!sel) return;
-    var actual = sel.value;
-    sel.innerHTML = '<option value="">' + primera + '</option>' + valores.map(function(v) {
-      return '<option value="' + _almEsc(v) + '">' + _almEsc(etiqueta(v)) + '</option>';
-    }).join('');
-    if (actual && valores.indexOf(actual) >= 0) sel.value = actual;
-  };
+  var llenar = _almLlenarSelect;
+  /* Motorizados de cada pestaña (los que aparecen en esa lista) */
+  _almMotosSelect('recibir', _almPorRecibir());
+  _almMotosSelect('salidas', _almPorRecibir().concat(_almPorLiberar()).filter(function(p) { return p.fecha_salida; }));
+  _almMotosSelect('sin-ingreso', _almSinIngreso());
+  _almMotosSelect('inventario', paqs);
+  _almLlenarSelect('f-alm-tienda-tienda', _almUnicos(_almParaTienda(), 'tienda'), function(v) { return v; }, 'Todas las tiendas');
   var motivos = [], tiendas = [];
   paqs.forEach(function(p) {
     if (p.motivo && motivos.indexOf(p.motivo) < 0) motivos.push(p.motivo);
@@ -238,7 +390,6 @@ function _almOpcionesFiltros() {
 }
 
 function _almFiltrados() {
-  var q = _almNorm((document.getElementById('f-buscar-almacen') || {}).value).trim().split(/\s+/).filter(Boolean);
   var donde = (document.getElementById('f-donde-almacen') || {}).value || '';
   var motivo = (document.getElementById('f-motivo-almacen') || {}).value || '';
   var tienda = (document.getElementById('f-tienda-almacen') || {}).value || '';
@@ -247,11 +398,7 @@ function _almFiltrados() {
     if (motivo && p.motivo !== motivo) return false;
     if (tienda && p.tienda !== tienda) return false;
     if (_almSoloViejos && !_almEsViejo(p)) return false;
-    if (q.length) {
-      var texto = _almNorm([p.codigo, p.codigo_original, p.destinatario, p.distrito, p.tienda, p.motorizado, _almMotivo(p.motivo)].join(' '));
-      return q.every(function(w) { return texto.indexOf(w) >= 0; });
-    }
-    return true;
+    return _almPasaFiltros('inventario', p);   /* buscador, motorizado y fecha */
   });
 }
 
@@ -266,6 +413,7 @@ window.pintarAlmacen = function() {
 
   var lista = _almFiltrados();
   set('total-almacen', lista.length + (lista.length === 1 ? ' paquete' : ' paquetes'));
+  _almContador('inventario', lista.length, paqs.length);
   var tbody = document.getElementById('tbody-almacen');
   if (tbody) {
     tbody.innerHTML = lista.length ? lista.map(_almFila).join('') :
@@ -277,7 +425,8 @@ window.pintarAlmacen = function() {
 
 function _almFila(p) {
   var codigo = '<strong>#' + _almEsc(p.codigo) + '</strong>' +
-    (p.codigo_original ? '<div style="font-size:11px;color:var(--color-text-tertiary)">reintento de #' + _almEsc(p.codigo_original) + '</div>' : '');
+    (p.codigo_original ? '<div style="font-size:11px;color:var(--color-text-tertiary)">reintento de #' + _almEsc(p.codigo_original) + '</div>' : '') +
+    _almFotosHTML(p);
   var donde = (p.custodia === 'moto'
     ? '<span class="alm-lugar alm-lugar-moto"><i class="ti ti-motorbike" aria-hidden="true"></i> ' + _almEsc(p.motorizado) + '</span>'
     : '<span class="alm-lugar"><i class="ti ti-building-warehouse" aria-hidden="true"></i> Almacén</span>') +
@@ -370,7 +519,10 @@ function _almCodigoHTML(p) {
 function _almPintarRecibir() {
   var cont = document.getElementById('alm-recibir');
   if (!cont) return;
-  var lista = _almPorRecibir().sort(function(a, b) {
+  var todas = _almPorRecibir();
+  var lista = todas.filter(function(p) { return _almPasaFiltros('recibir', p); });
+  _almContador('recibir', lista.length, todas.length);
+  lista.sort(function(a, b) {
     var ka = _ALM_ORDEN_ALERTA[a.alerta] != null ? _ALM_ORDEN_ALERTA[a.alerta] : 2;
     var kb = _ALM_ORDEN_ALERTA[b.alerta] != null ? _ALM_ORDEN_ALERTA[b.alerta] : 2;
     return ka - kb || String(a.etapa_desde).localeCompare(String(b.etapa_desde));
@@ -382,6 +534,7 @@ function _almPintarRecibir() {
       ? ' <span class="alm-alerta-roja">Atrasada: salía ' + _almEsc(_almDia(p.fecha_salida)) + '</span>'
       : p.alerta === 'demora' ? ' <span class="alm-alerta-ambar">Esperando ' + p.dias_etapa + ' días</span>' : '';
     return '<div class="alm-linea alm-linea-tarea' + (p.alerta === 'atrasada' ? ' alm-linea-roja' : p.alerta === 'demora' ? ' alm-linea-ambar' : '') + '">' +
+      _almFotosHTML(p) +
       '<div class="alm-linea-datos">' +
         _almTituloLinea(p) +
         '<div class="alm-sub">' + _almEsc(p.tienda) + (p.distrito ? ' · ' + _almEsc(p.distrito) : '') + '</div>' +
@@ -393,7 +546,7 @@ function _almPintarRecibir() {
         'data-fotos="' + (parseInt(p.fotos_devolucion_total, 10) || 0) + '" onclick="recibirPaqueteAlmacen(' + Number(p.id) + ', this)">' +
         '<i class="ti ti-package-import"></i> Recibido</button></div>' +
     '</div>';
-  }).join('') : '<div class="alm-vacio">No hay nada por recibir.</div>';
+  }).join('') : _almVacio('recibir', 'No hay nada por recibir.');
 }
 
 /* "Recibido": foto de devolución (la saca el almacén; tope 5) → PATCH
@@ -455,14 +608,19 @@ function _almPintarSalidas() {
   var cont = document.getElementById('alm-salidas');
   if (!cont) return;
   var lista = _almPorRecibir().concat(_almPorLiberar()).filter(function(p) { return p.fecha_salida; });
-  if (!lista.length) {
-    cont.innerHTML = '<div class="alm-vacio">No hay salidas pendientes.</div>';
+  var filtradas = lista.filter(function(p) { return _almPasaFiltros('salidas', p); });
+  _almContador('salidas', filtradas.length, lista.length);
+  if (!filtradas.length) {
+    cont.innerHTML = _almVacio('salidas', 'No hay salidas pendientes.');
     return;
   }
   var dias = {};
   lista.forEach(function(p) { (dias[p.fecha_salida] = dias[p.fecha_salida] || []).push(p); });
-  cont.innerHTML = Object.keys(dias).sort().map(function(f) {
+  cont.innerHTML = Object.keys(dias).sort().filter(function(f) {
+    return dias[f].some(function(p) { return filtradas.indexOf(p) >= 0; });
+  }).map(function(f) {
     var ps = dias[f].sort(function(a, b) { return String(a.codigo).localeCompare(String(b.codigo), 'es', { numeric: true }); });
+    var visibles = ps.filter(function(p) { return filtradas.indexOf(p) >= 0; });
     var listas = ps.filter(function(p) { return p.etapa === 'por_liberar'; });
     var faltan = ps.length - listas.length;
     var pasado = f < _almDatos.hoy;
@@ -475,22 +633,24 @@ function _almPintarSalidas() {
         '<div><strong>' + _almEsc(_almDia(f)) + '</strong>' + (pasado ? ' <span class="alm-alerta-roja">ya pasó</span>' : '') +
           '<div class="alm-sub">' + ps.length + (ps.length === 1 ? ' orden' : ' órdenes') +
             (listas.length ? ' · ' + listas.length + (llego ? ' para liberar' : (listas.length === 1 ? ' ya recibida' : ' ya recibidas')) : '') +
-            (faltan ? ' · <span style="color:var(--color-amber-text)">' + faltan + ' sin recibir</span>' : '') + '</div></div>' +
+            (faltan ? ' · <span style="color:var(--color-amber-text)">' + faltan + ' sin recibir</span>' : '') +
+            (visibles.length < ps.length ? ' · <span class="alm-filtrado">mostrando ' + visibles.length + ' con los filtros</span>' : '') + '</div></div>' +
         (listas.length ? '<button type="button" class="btn btn-sm"' +
           (llego ? ' onclick="liberarDiaAlmacen(\'' + f + '\', ' + listas.length + ', this)"'
                  : ' disabled title="' + saleEl + ': se libera ese día"') + '>' +
           '<i class="ti ti-truck-delivery"></i> Liberar todas (' + listas.length + ')</button>' : '') +
       '</div>' +
-      ps.map(function(p) {
+      visibles.map(function(p) {
         var accion = p.etapa !== 'por_liberar'
           ? '<span class="alm-motivo alm-motivo-ambar" title="Lo trae ' + _almEsc(p.motorizado) + '">Falta recibir</span>'
           : llego
           ? '<button type="button" class="btn btn-sm btn-primary" onclick="liberarSalidaAlmacen(' + Number(p.id) + ', this)">Liberar</button>'
           : '<div class="alm-sale-el">' + saleEl + '</div>' +
             '<button type="button" class="btn btn-sm btn-primary" disabled title="Se libera ese día">Liberar</button>';
-        return '<div class="alm-linea">' +
+        return '<div class="alm-linea">' + _almFotosHTML(p) +
           '<div class="alm-linea-datos">' + _almTituloLinea(p) + '<div class="alm-sub">' +
-            _almEsc(p.distrito || '—') + ' · ' + _almEsc(p.tienda) + '</div></div>' +
+            _almEsc(p.distrito || '—') + ' · ' + _almEsc(p.tienda) +
+            (p.etapa !== 'por_liberar' && p.motorizado ? ' · lo trae ' + _almEsc(p.motorizado) : '') + '</div></div>' +
           '<div class="alm-linea-accion">' + accion + '</div>' +
         '</div>';
       }).join('') +
@@ -535,6 +695,7 @@ window.liberarDiaAlmacen = function(fecha, n, btn) {
    SALIERON CON MOTORIZADO — quién se llevó qué y cuándo (un día)
 ════════════════════════════════════════════ */
 var _almSalieronFirma = null;
+var _almSalieron = null;   /* { fecha, salidas } de la última lectura */
 
 window.cargarSalieronAlmacen = async function() {
   var cont = document.getElementById('alm-salieron');
@@ -548,31 +709,45 @@ window.cargarSalieronAlmacen = async function() {
     var firma = fecha + JSON.stringify(d.salidas);
     if (firma === _almSalieronFirma) return;
     _almSalieronFirma = firma;
-    if (!d.salidas.length) {
-      cont.innerHTML = '<div class="alm-vacio">Ningún paquete salió con un motorizado ' + (fecha === hoyLima(0) ? 'hoy' : 'el ' + _almEsc(fechaCortaDia(fecha))) + '.</div>';
-      return;
-    }
-    var motos = {};
-    d.salidas.forEach(function(s) { (motos[s.motorizado || '—'] = motos[s.motorizado || '—'] || []).push(s); });
-    cont.innerHTML = Object.keys(motos).sort().map(function(m) {
-      var ss = motos[m];
-      return '<div class="alm-dia">' +
-        '<div class="alm-dia-cab"><div><strong><i class="ti ti-motorbike" aria-hidden="true"></i> ' + _almEsc(m) + '</strong>' +
-          '<div class="alm-sub">' + ss.length + (ss.length === 1 ? ' paquete' : ' paquetes') + '</div></div></div>' +
-        ss.map(function(s) {
-          return '<div class="alm-linea">' +
-            '<div class="alm-linea-datos"><strong>#' + _almEsc(s.codigo) + '</strong> · ' + _almEsc(s.destinatario || '—') +
-              '<div class="alm-sub">' + _almEsc(s.distrito || '—') + ' · ' + _almEsc(s.tienda) + (s.usuario ? ' · asignó ' + _almEsc(s.usuario) : '') + '</div></div>' +
-            '<div class="alm-linea-accion alm-hora">' + _almEsc((s.creado_en || '').slice(11, 16)) + '</div>' +
-          '</div>';
-        }).join('') +
-      '</div>';
-    }).join('');
+    _almSalieron = { fecha: fecha, salidas: d.salidas };
+    _almMotosSelect('salieron', d.salidas);
+    _almPintarSalieron();
   } catch (e) {
     _almSalieronFirma = null;
+    _almSalieron = null;
+    _almContador('salieron', 0, 0);
     cont.innerHTML = '<div class="alm-vacio" style="color:var(--color-red-text)">No se pudieron leer las salidas.</div>';
   }
 };
+
+function _almPintarSalieron() {
+  var cont = document.getElementById('alm-salieron');
+  if (!cont || !_almSalieron) return;
+  var fecha = _almSalieron.fecha;
+  var todas = _almSalieron.salidas;
+  var lista = todas.filter(function(s) { return _almPasaFiltros('salieron', s); });
+  _almContador('salieron', lista.length, todas.length);
+  if (!lista.length) {
+    cont.innerHTML = _almVacio('salieron', 'Ningún paquete salió con un motorizado ' + (fecha === hoyLima(0) ? 'hoy' : 'el ' + _almEsc(fechaCortaDia(fecha))) + '.');
+    return;
+  }
+  var motos = {};
+  lista.forEach(function(s) { (motos[s.motorizado || '—'] = motos[s.motorizado || '—'] || []).push(s); });
+  cont.innerHTML = Object.keys(motos).sort().map(function(m) {
+    var ss = motos[m];
+    return '<div class="alm-dia">' +
+      '<div class="alm-dia-cab"><div><strong><i class="ti ti-motorbike" aria-hidden="true"></i> ' + _almEsc(m) + '</strong>' +
+        '<div class="alm-sub">' + ss.length + (ss.length === 1 ? ' paquete' : ' paquetes') + '</div></div></div>' +
+      ss.map(function(s) {
+        return '<div class="alm-linea">' + _almFotosHTML(s) +
+          '<div class="alm-linea-datos"><strong>#' + _almEsc(s.codigo) + '</strong> · ' + _almEsc(s.destinatario || '—') +
+            '<div class="alm-sub">' + _almEsc(s.distrito || '—') + ' · ' + _almEsc(s.tienda) + (s.usuario ? ' · asignó ' + _almEsc(s.usuario) : '') + '</div></div>' +
+          '<div class="alm-linea-accion alm-hora">' + _almEsc((s.creado_en || '').slice(11, 16)) + '</div>' +
+        '</div>';
+      }).join('') +
+    '</div>';
+  }).join('');
+}
 
 /* ════════════════════════════════════════════
    PARA LA TIENDA — lo recibido que vuelve a la tienda
@@ -585,10 +760,13 @@ var _ALM_CONDICION = { cambio: 'Cambio', recojo: 'Recojo', 'escoge-talla': 'Esco
 function _almPintarTienda() {
   var cont = document.getElementById('alm-tienda');
   if (!cont) return;
-  var lista = _almParaTienda().sort(function(a, b) { return String(a.desde).localeCompare(String(b.desde)); });
+  var todas = _almParaTienda();
+  var lista = todas.filter(function(p) { return _almPasaFiltros('tienda', p); })
+    .sort(function(a, b) { return String(a.desde).localeCompare(String(b.desde)); });
+  _almContador('tienda', lista.length, todas.length);
   cont.innerHTML = lista.length ? lista.map(function(p) {
     var motivo = p.condicion_especial ? (_ALM_CONDICION[p.condicion_especial] || p.condicion_especial) : 'Cancelado';
-    return '<div class="alm-linea alm-linea-tarea">' +
+    return '<div class="alm-linea alm-linea-tarea">' + _almFotosHTML(p) +
       '<div class="alm-linea-datos">' + _almTituloLinea(p) +
         '<div class="alm-sub">' + _almEsc(p.tienda) + (p.distrito ? ' · ' + _almEsc(p.distrito) : '') + '</div>' +
         '<div class="alm-linea-info"><span class="alm-motivo">' + _almEsc(motivo) + '</span>' +
@@ -597,7 +775,7 @@ function _almPintarTienda() {
       '<div class="alm-linea-accion"><button type="button" class="btn btn-sm btn-primary" data-codigo="' + _almEsc(p.codigo) + '" ' +
         'onclick="confirmarDevolucionTienda(' + Number(p.id) + ', this)"><i class="ti ti-building-store"></i> Devuelto a la tienda</button></div>' +
     '</div>';
-  }).join('') : '<div class="alm-vacio">No hay nada para devolver a la tienda.</div>';
+  }).join('') : _almVacio('tienda', 'No hay nada para devolver a la tienda.');
 }
 
 /* ════════════════════════════════════════════
@@ -606,9 +784,12 @@ function _almPintarTienda() {
 function _almPintarSinIngreso() {
   var cont = document.getElementById('alm-sin-ingreso');
   if (!cont) return;
-  var lista = _almSinIngreso().sort(function(a, b) { return String(a.fecha_salida).localeCompare(String(b.fecha_salida)); });
+  var todas = _almSinIngreso();
+  var lista = todas.filter(function(p) { return _almPasaFiltros('sin-ingreso', p); })
+    .sort(function(a, b) { return String(a.fecha_salida).localeCompare(String(b.fecha_salida)); });
+  _almContador('sin-ingreso', lista.length, todas.length);
   cont.innerHTML = lista.length ? lista.map(function(p) {
-    return '<div class="alm-linea alm-linea-tarea">' +
+    return '<div class="alm-linea alm-linea-tarea">' + _almFotosHTML(p) +
       '<div class="alm-linea-datos">' +
         _almTituloLinea(p) +
         '<div class="alm-sub">' + _almEsc(p.tienda) + (p.distrito ? ' · ' + _almEsc(p.distrito) : '') + '</div>' +
@@ -619,7 +800,7 @@ function _almPintarSinIngreso() {
       '</div>' +
       '<div class="alm-linea-accion"><button class="btn btn-sm" onclick="abrirHistorialPaquete(' + Number(p.id_paquete) + ')"><i class="ti ti-history"></i> Historial</button></div>' +
     '</div>';
-  }).join('') : '<div class="alm-vacio">No hay paquetes sin ingreso.</div>';
+  }).join('') : _almVacio('sin-ingreso', 'No hay paquetes sin ingreso.');
 }
 
 /* ── Historial de un paquete (ventana; Esc, afuera o atrás la cierran) ── */

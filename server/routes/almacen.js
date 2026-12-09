@@ -17,6 +17,7 @@ const { getPool, sql } = require('../db');
 const { requireAuth, requireRol } = require('../middleware/auth');
 const { DIAS_ALERTA_ALMACEN, DIAS_ESPERA_RECEPCION, ETAPA_POR_RECIBIR } = require('../almacen');
 const { ahoraLima } = require('../avisos');
+const { sqlTiposOcultos } = require('../fotos-ordenes');
 
 /* Gestores y el almacenero (que solo llega a esto: lista blanca en requireAuth) */
 const ROLES_ALMACEN = ['admin', 'operador', 'almacenero'];
@@ -25,6 +26,28 @@ router.use(requireAuth, requireRol(...ROLES_ALMACEN));
 
 /* Fechas de Lima como texto: un DATETIME2 pasado por JS se correría a UTC */
 const SQL_FECHA_HORA = (col) => `CONVERT(varchar(16), ${col}, 120)`;
+
+/* Las fotos de cada paquete (9/12): las de TODAS sus órdenes (la foto de
+   registro es de la orden original; la de recepción, de la que volvió),
+   en el orden en que se subieron, sin las que ese rol no ve (el
+   almacenero, ninguna de plata: TIPOS_FOTO_OCULTOS). "paquetes" es una
+   subconsulta con los id_paquete de la lista (sin datos del cliente).
+   → Map(id_paquete → [{ tipo, url }]) */
+async function fotosDePaquetes(request, paquetes, rol) {
+  const r = await request.query(`
+    SELECT o.id_paquete, f.tipo, f.url
+    FROM ordenes_fotos f
+    JOIN ordenes o ON o.id = f.id_orden
+    WHERE f.url <> '' AND o.id_paquete IN (${paquetes})${sqlTiposOcultos(rol)}
+    ORDER BY o.id_paquete, f.subido_en, f.id`);
+  const porPaquete = new Map();
+  r.recordset.forEach((f) => {
+    const k = String(f.id_paquete);
+    if (!porPaquete.has(k)) porPaquete.set(k, []);
+    porPaquete.get(k).push({ tipo: f.tipo, url: f.url });
+  });
+  return porPaquete;
+}
 
 router.get('/', async (req, res) => {
   try {
@@ -36,7 +59,8 @@ router.get('/', async (req, res) => {
           SELECT o.id, o.id_paquete, o.codigo, o.estado, o.condicion_especial, o.custodia, o.custodia_motivo AS motivo,
                  ${SQL_FECHA_HORA('o.custodia_desde')} AS desde,
                  DATEDIFF(day, CAST(o.custodia_desde AS date), @hoy) AS dias,
-                 o.dest_nombre AS destinatario, d.nombre AS distrito,
+                 o.dest_nombre AS destinatario, o.dest_telefono AS telefono, o.dest_telefono_2 AS telefono_2,
+                 d.nombre AS distrito,
                  t.id AS id_tienda, t.nombre AS tienda,
                  /* Con el moto: el asignado, o el que tiene que traerlo ("por_recibir") */
                  CASE WHEN o.custodia = 'moto' THEN COALESCE(o.id_motorizado, o.id_motorizado_devuelve) END AS id_motorizado,
@@ -74,7 +98,8 @@ router.get('/', async (req, res) => {
         WHERE x.rn = 1
         ORDER BY CASE WHEN x.desde IS NULL THEN 1 ELSE 0 END, x.desde, x.id
       `);
-    const paquetes = r.recordset.map(({ rn, ...p }) => p);
+    const fotos = await fotosDePaquetes(pool.request(), `SELECT id_paquete FROM ordenes WHERE custodia IN ('almacen', 'moto')`, req.usuario.rol);
+    const paquetes = r.recordset.map(({ rn, ...p }) => ({ ...p, fotos: fotos.get(String(p.id_paquete)) || [] }));
     res.json({ dias_alerta: DIAS_ALERTA_ALMACEN, dias_espera_recepcion: DIAS_ESPERA_RECEPCION,
                hoy: ahoraLima().slice(0, 10), paquetes });
   } catch (err) {
@@ -97,7 +122,8 @@ router.get('/salidas', async (req, res) => {
       .query(`
         SELECT mv.id, mv.id_paquete, o.codigo, ${SQL_FECHA_HORA('mv.creado_en')} AS creado_en,
                mv.id_motorizado, m.nombre AS motorizado, ISNULL(u.nombre, mv.usuario_nombre) AS usuario,
-               mv.motivo, o.dest_nombre AS destinatario, d.nombre AS distrito, t.nombre AS tienda,
+               mv.motivo, o.dest_nombre AS destinatario, o.dest_telefono AS telefono, o.dest_telefono_2 AS telefono_2,
+               d.nombre AS distrito, t.nombre AS tienda,
                o.custodia AS custodia_actual
         FROM almacen_movimientos mv
         JOIN ordenes o ON o.id = mv.id_orden
@@ -108,7 +134,11 @@ router.get('/salidas', async (req, res) => {
         WHERE mv.de = 'almacen' AND mv.a = 'moto'
           AND mv.creado_en >= @f AND mv.creado_en < DATEADD(day, 1, CAST(@f AS datetime2))
         ORDER BY m.nombre, mv.creado_en`);
-    res.json({ fecha, salidas: r.recordset });
+    const fotos = await fotosDePaquetes(pool.request().input('f', sql.Date, fecha), `
+      SELECT mv.id_paquete FROM almacen_movimientos mv
+      WHERE mv.de = 'almacen' AND mv.a = 'moto'
+        AND mv.creado_en >= @f AND mv.creado_en < DATEADD(day, 1, CAST(@f AS datetime2))`, req.usuario.rol);
+    res.json({ fecha, salidas: r.recordset.map((s) => ({ ...s, fotos: fotos.get(String(s.id_paquete)) || [] })) });
   } catch (err) {
     console.error('GET /almacen/salidas:', err.message);
     res.status(500).json({ error: 'Error al leer las salidas' });

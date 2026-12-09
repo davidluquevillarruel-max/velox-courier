@@ -1822,6 +1822,76 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
 .alm-dia .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .alm-hora { font-variant-numeric: tabular-nums; color: var(--color-text-secondary); font-weight: 500; }
 
+/* ── Almacén: fotos de cada pedido (9/12) — miniaturas de registro y de
+   recepción con su etiqueta, y la cámara azul con las demás. A la
+   izquierda de la línea (y en la columna fija del historial de
+   inventario): en el celular se ven sin deslizar de costado ── */
+.alm-linea-datos { flex: 1 1 0; }   /* al lado de las fotos, también en el celular */
+.alm-fotos { display: flex; align-items: flex-start; align-self: flex-start; gap: 4px; flex-shrink: 0; }
+#tabla-almacen .alm-fotos { margin-top: 6px; }
+.alm-foto {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0.5px solid var(--color-border-tertiary);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-secondary);
+  overflow: hidden;
+  cursor: zoom-in;
+  flex-shrink: 0;
+}
+.alm-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.alm-foto-etq {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  font-size: 9px;
+  line-height: 14px;
+  font-weight: 600;
+  text-align: center;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+}
+.alm-foto-mas {
+  width: 32px;
+  height: 48px;
+  padding: 0;
+  border: 0.5px solid var(--color-border-tertiary);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-primary);
+  color: var(--color-blue);
+  font-size: 18px;
+  cursor: zoom-in;
+  flex-shrink: 0;
+}
+.alm-foto-mas sup { font-size: 10px; font-weight: 600; }
+.alm-foto:focus-visible, .alm-foto-mas:focus-visible { outline: 2px solid var(--color-blue); outline-offset: 2px; }
+
+/* Filtros de cada pestaña */
+.alm-filtros { padding: 8px 16px 0; }
+.alm-filtro-sel { width: auto; max-width: 220px; }
+.alm-filtro-fecha { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-text-secondary); white-space: nowrap; }
+.alm-filtro-fecha .search-box { width: auto; }
+.filters .alm-filtro-sel, .filters .alm-filtro-fecha .search-box { padding-left: 12px; padding-right: 8px; }
+.alm-filtrado { color: var(--color-blue); }
+/* En el celular: el buscador a lo ancho y, debajo, motorizado | fecha | limpiar
+   (pisa el ".filters > * { width: 100% }" de responsive.css) */
+@media (max-width: 768px) {
+  .alm-foto { width: 44px; height: 44px; }
+  .alm-foto-etq { font-size: 8px; letter-spacing: -0.2px; }
+  .alm-foto-mas { width: 30px; height: 44px; }
+  .filters.alm-filtros { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: end; }
+  .filters.alm-filtros > * { width: auto !important; min-width: 0; }
+  .filters.alm-filtros > .search-wrap { grid-column: 1 / -1; }
+  .filters.alm-filtros .alm-filtro-sel { max-width: none; width: 100% !important; }
+  .alm-filtro-fecha { flex-direction: column; align-items: stretch; gap: 2px; font-size: 11px; }
+  .alm-filtro-fecha .search-box { width: 100%; min-width: 0; }
+  .alm-filtros .btn-limpiar-txt { display: none; }
+  .alm-filtros > .btn { min-height: 38px; }
+}
+
 
 /* ── Pago orden por orden (Caja → Tiendas / Motorizados, Mi cuenta,
    Gestión): NO en rojo (botón), SÍ en verde con la miniatura del

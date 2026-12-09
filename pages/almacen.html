@@ -9,7 +9,9 @@
      · Para la tienda: lo recibido que vuelve a la tienda (cancelados y
        condiciones especiales): "Devuelto a la tienda".
      · Sin ingreso: las que la oficina dejó con el moto.
-     · Inventario: todos los paquetes (en almacén y con motos).
+     · Historial de inventario: todos los paquetes (en almacén y con motos).
+     Cada pestaña tiene sus filtros (buscador, motorizado o tienda y la
+     fecha que le toca) y cada pedido, sus fotos (registro y recepción).
      Lo arma js/almacen.js con GET /api/almacen; dónde está cada paquete
      y su etapa los decide el servidor (server/almacen.js).
      ============================================================ -->
@@ -44,7 +46,7 @@
     <i class="ti ti-calendar-event" aria-hidden="true"></i> Salidas por fecha <span class="alm-tab-n" id="alm-n-salidas"></span>
   </button>
   <button type="button" class="alm-tab" role="tab" data-tab="salieron" onclick="cambiarTabAlmacen('salieron')">
-    <i class="ti ti-motorbike" aria-hidden="true"></i> Salieron con motorizado
+    <i class="ti ti-motorbike" aria-hidden="true"></i> Salieron con motorizado <span class="alm-tab-n" id="alm-n-salieron"></span>
   </button>
   <button type="button" class="alm-tab" role="tab" data-tab="tienda" onclick="cambiarTabAlmacen('tienda')">
     <i class="ti ti-building-store" aria-hidden="true"></i> Para la tienda <span class="alm-tab-n" id="alm-n-tienda"></span>
@@ -53,7 +55,7 @@
     <i class="ti ti-route" aria-hidden="true"></i> Sin ingreso <span class="alm-tab-n" id="alm-n-sin-ingreso"></span>
   </button>
   <button type="button" class="alm-tab" role="tab" data-tab="inventario" onclick="cambiarTabAlmacen('inventario')">
-    <i class="ti ti-packages" aria-hidden="true"></i> Inventario <span class="alm-tab-n" id="alm-n-inventario"></span>
+    <i class="ti ti-packages" aria-hidden="true"></i> Historial de inventario <span class="alm-tab-n" id="alm-n-inventario"></span>
   </button>
 </div>
 
@@ -62,6 +64,20 @@
   <div class="card-head">
     <span class="card-title">Pendientes de recepción</span>
     <span class="alm-ayuda">Se marcaron "Devuelto": el motorizado tiene que traerlos. "Recibido" = el paquete entró al almacén (con su foto).</span>
+  </div>
+  <div class="filters alm-filtros">
+    <div class="search-wrap">
+      <i class="ti ti-search search-icon"></i>
+      <input id="f-alm-q-recibir" class="search-box" autocomplete="off" oninput="filtrarAlmacen('recibir')"
+             placeholder="Buscar código, cliente, destinatario, distrito, teléfono..." />
+    </div>
+    <select id="f-alm-moto-recibir" class="search-box alm-filtro-sel" onchange="filtrarAlmacen('recibir')" aria-label="Motorizado">
+      <option value="">Todos los motorizados</option>
+    </select>
+    <label class="alm-filtro-fecha">Devuelto el
+      <input type="date" id="f-alm-fecha-recibir" class="search-box" onchange="filtrarAlmacen('recibir')" />
+    </label>
+    <button type="button" class="btn btn-sm" aria-label="Limpiar los filtros" title="Limpiar los filtros" onclick="limpiarFiltrosAlmacen('recibir')"><i class="ti ti-filter-off" aria-hidden="true"></i><span class="btn-limpiar-txt"> Limpiar</span></button>
   </div>
   <div id="alm-recibir" style="padding:4px 16px 12px"></div>
 </div>
@@ -72,6 +88,20 @@
     <span class="card-title">Salidas por fecha</span>
     <span class="alm-ayuda">Lo que vuelve a salir, por el día de su nueva salida. Recién al liberarla, la orden aparece en Asignación.</span>
   </div>
+  <div class="filters alm-filtros">
+    <div class="search-wrap">
+      <i class="ti ti-search search-icon"></i>
+      <input id="f-alm-q-salidas" class="search-box" autocomplete="off" oninput="filtrarAlmacen('salidas')"
+             placeholder="Buscar código, cliente, destinatario, distrito, teléfono..." />
+    </div>
+    <select id="f-alm-moto-salidas" class="search-box alm-filtro-sel" onchange="filtrarAlmacen('salidas')" aria-label="Motorizado">
+      <option value="">Todos los motorizados</option>
+    </select>
+    <label class="alm-filtro-fecha">Sale el
+      <input type="date" id="f-alm-fecha-salidas" class="search-box" onchange="filtrarAlmacen('salidas')" />
+    </label>
+    <button type="button" class="btn btn-sm" aria-label="Limpiar los filtros" title="Limpiar los filtros" onclick="limpiarFiltrosAlmacen('salidas')"><i class="ti ti-filter-off" aria-hidden="true"></i><span class="btn-limpiar-txt"> Limpiar</span></button>
+  </div>
   <div id="alm-salidas" style="padding:4px 16px 12px"></div>
 </div>
 
@@ -79,9 +109,21 @@
 <div class="card alm-panel" data-panel="salieron">
   <div class="card-head">
     <span class="card-title">Salieron con motorizado</span>
-    <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--color-text-secondary)">
-      Día <input type="date" id="f-alm-salieron" class="search-box" style="width:auto" onchange="cargarSalieronAlmacen()" />
+    <span class="alm-ayuda">Quién se llevó cada paquete del almacén ese día.</span>
+  </div>
+  <div class="filters alm-filtros">
+    <div class="search-wrap">
+      <i class="ti ti-search search-icon"></i>
+      <input id="f-alm-q-salieron" class="search-box" autocomplete="off" oninput="filtrarAlmacen('salieron')"
+             placeholder="Buscar código, cliente, destinatario, distrito, teléfono..." />
+    </div>
+    <select id="f-alm-moto-salieron" class="search-box alm-filtro-sel" onchange="filtrarAlmacen('salieron')" aria-label="Motorizado">
+      <option value="">Todos los motorizados</option>
+    </select>
+    <label class="alm-filtro-fecha">Salió el
+      <input type="date" id="f-alm-salieron" class="search-box" onchange="cargarSalieronAlmacen()" />
     </label>
+    <button type="button" class="btn btn-sm" aria-label="Limpiar los filtros" title="Limpiar los filtros" onclick="limpiarFiltrosAlmacen('salieron')"><i class="ti ti-filter-off" aria-hidden="true"></i><span class="btn-limpiar-txt"> Limpiar</span></button>
   </div>
   <div id="alm-salieron" style="padding:4px 16px 12px"></div>
 </div>
@@ -92,6 +134,20 @@
     <span class="card-title">Para devolver a la tienda</span>
     <span class="alm-ayuda">Cancelados y condiciones especiales ya recibidos. "Devuelto a la tienda" pide la foto de la entrega.</span>
   </div>
+  <div class="filters alm-filtros">
+    <div class="search-wrap">
+      <i class="ti ti-search search-icon"></i>
+      <input id="f-alm-q-tienda" class="search-box" autocomplete="off" oninput="filtrarAlmacen('tienda')"
+             placeholder="Buscar código, cliente, destinatario, distrito, teléfono..." />
+    </div>
+    <select id="f-alm-tienda-tienda" class="search-box alm-filtro-sel" onchange="filtrarAlmacen('tienda')" aria-label="Tienda">
+      <option value="">Todas las tiendas</option>
+    </select>
+    <label class="alm-filtro-fecha">Recibido el
+      <input type="date" id="f-alm-fecha-tienda" class="search-box" onchange="filtrarAlmacen('tienda')" />
+    </label>
+    <button type="button" class="btn btn-sm" aria-label="Limpiar los filtros" title="Limpiar los filtros" onclick="limpiarFiltrosAlmacen('tienda')"><i class="ti ti-filter-off" aria-hidden="true"></i><span class="btn-limpiar-txt"> Limpiar</span></button>
+  </div>
   <div id="alm-tienda" style="padding:4px 16px 12px"></div>
 </div>
 
@@ -101,10 +157,24 @@
     <span class="card-title">Sin ingreso (reprogramación especial)</span>
     <span class="alm-ayuda">La oficina aprobó que el paquete se quede con el motorizado, sin entrar al almacén.</span>
   </div>
+  <div class="filters alm-filtros">
+    <div class="search-wrap">
+      <i class="ti ti-search search-icon"></i>
+      <input id="f-alm-q-sin-ingreso" class="search-box" autocomplete="off" oninput="filtrarAlmacen('sin-ingreso')"
+             placeholder="Buscar código, cliente, destinatario, distrito, teléfono..." />
+    </div>
+    <select id="f-alm-moto-sin-ingreso" class="search-box alm-filtro-sel" onchange="filtrarAlmacen('sin-ingreso')" aria-label="Motorizado">
+      <option value="">Todos los motorizados</option>
+    </select>
+    <label class="alm-filtro-fecha">Sale el
+      <input type="date" id="f-alm-fecha-sin-ingreso" class="search-box" onchange="filtrarAlmacen('sin-ingreso')" />
+    </label>
+    <button type="button" class="btn btn-sm" aria-label="Limpiar los filtros" title="Limpiar los filtros" onclick="limpiarFiltrosAlmacen('sin-ingreso')"><i class="ti ti-filter-off" aria-hidden="true"></i><span class="btn-limpiar-txt"> Limpiar</span></button>
+  </div>
   <div id="alm-sin-ingreso" style="padding:4px 16px 12px"></div>
 </div>
 
-<!-- ── Inventario ── -->
+<!-- ── Historial de inventario ── -->
 <div class="alm-panel" data-panel="inventario">
   <div class="card">
     <div class="card-head">
@@ -112,8 +182,8 @@
       <div class="filters">
         <div class="search-wrap">
           <i class="ti ti-search search-icon"></i>
-          <input id="f-buscar-almacen" class="search-box" placeholder="Buscar código, destinatario, distrito..."
-                 oninput="pintarAlmacen()" />
+          <input id="f-buscar-almacen" class="search-box" autocomplete="off" oninput="pintarAlmacen()"
+                 placeholder="Buscar código, cliente, destinatario, distrito, teléfono..." />
         </div>
         <select id="f-donde-almacen" class="search-box" style="width:auto" onchange="pintarAlmacen()" aria-label="Dónde está">
           <option value="">Almacén y motorizados</option>
@@ -126,7 +196,14 @@
         <select id="f-tienda-almacen" class="search-box" style="width:auto;max-width:220px" onchange="pintarAlmacen()" aria-label="Tienda">
           <option value="">Todas las tiendas</option>
         </select>
+        <select id="f-alm-moto-inventario" class="search-box alm-filtro-sel" onchange="pintarAlmacen()" aria-label="Motorizado">
+          <option value="">Todos los motorizados</option>
+        </select>
+        <label class="alm-filtro-fecha">Desde el
+          <input type="date" id="f-alm-fecha-inventario" class="search-box" onchange="pintarAlmacen()" />
+        </label>
         <button type="button" class="chip-tienda" id="f-viejos-almacen" aria-pressed="false" onclick="alternarViejosAlmacen()">Más de 3 días</button>
+        <button type="button" class="btn btn-sm" aria-label="Limpiar los filtros" title="Limpiar los filtros" onclick="limpiarFiltrosAlmacen('inventario')"><i class="ti ti-filter-off" aria-hidden="true"></i><span class="btn-limpiar-txt"> Limpiar</span></button>
         <span style="font-size:12px;color:var(--color-text-secondary)" id="total-almacen"></span>
       </div>
     </div>

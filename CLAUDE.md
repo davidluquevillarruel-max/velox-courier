@@ -23,7 +23,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     también para entrar); solo el admin deshace el pago de un día. Los días con órdenes en proceso no se
     pagan. Tienda, moto, visor y almacenero: sin cambios.
 
-- **AUTOGESTIÓN DE LA CAJA (D-041; en curso, 4 partes; en local, SIN subir). La tienda y el moto ven
+- **AUTOGESTIÓN DE LA CAJA (D-041; TERMINADA, en local, SIN subir; detalle en `DECISIONES.md` D-041). La tienda y el moto ven
   SU Caja y pagan lo que le deben a Velox; el pago queda EN REVISIÓN hasta que un admin u operador lo
   aprueba o lo rechaza; AJUSTES de días ya pagados.** Decisiones del usuario (8/12): aprueban / rechazan
   admin y operador, deshacer solo admin; la tienda y el moto pagan desde un ítem "Caja" nuevo de su menú
@@ -229,6 +229,11 @@ Velox Courier — internal management system for a courier/delivery company in L
     da la misma lista. **En producción, ANTES de la migración 3:** copiarlo a `server/scripts/` del servidor (scp),
     correr `node scripts/listar-dias-difieren.js` desde `server/` y **borrarlo antes del `git pull`** (si queda
     como archivo sin seguimiento, el pull se frena; el pull lo vuelve a traer).
+  - **Revisión final (8/12):** todas las suites juntas en verde — c29 60, c30 65, c31 107, c32 27, c27 56, c27p4 46,
+    c28 64, c8 36, c8b 32, c9 8, c10 40, c12 25, c13 38, c14 43, c18 47, c19 50, c21 101, c25 22, c16 118 + script
+    13 —, **CUADRA 815.50**; datos de prueba borrados, PRUEBA CAJA inactiva, 3001 apagado. **Deploy:** las tres
+    migraciones de "Migraciones pendientes" en orden (la 3, después de correr `listar-dias-difieren.js`), `git
+    pull`, `pm2 restart velox`. Al subir, el detalle de D-041 pasa de acá a `HISTORIAL.md`.
 
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 8/12/2026, D-009 a
   D-040, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle

@@ -1347,6 +1347,59 @@ migraciones van antes del `git pull`.
 **Límites aceptados.** El efectivo / Yape de un día deshecho se reparte con los pedidos de hoy (si se
 editó una orden del día después de pagarlo, el reparto puede no ser el de entonces; el total sí).
 
+## D-041 · Autogestión de la Caja: la tienda y el moto pagan, la oficina aprueba; AJUSTES por día
+
+**Estado:** en local, **sin subir** (8/12/2026: `03d322f`, `028f93c`, `e019681`, `7d34f74`, `4359656`,
+`5e08090`). **Con migración** `velox_agregar_caja_autogestion.sql` (con `sa`, `sqlcmd -I -f 65001`,
+ANTES del `git pull` y después de las de D-039 y D-040: sin ella TODA la Caja da 500). Antes de la
+migración, correr `server/scripts/listar-dias-difieren.js` (solo lectura). Toca el servidor:
+`pm2 restart velox`.
+
+**Problema.** La tienda y el moto veían su saldo en Mi cuenta / Gestión pero no podían pagarlo: le
+mandaban el comprobante a la oficina por fuera y un gestor lo cargaba a mano. Y cuando se editaba
+una orden de un día ya pagado, la Caja decía "Difiere de lo pagado" sin monto ni forma de cerrarlo.
+
+**Decisión.**
+- **La tienda y el moto tienen su Caja** (un ítem "Caja" en su menú; Mi cuenta y Gestión quedan): la
+  misma pantalla por días de los gestores, recortada a lo suyo (el id sale SIEMPRE del token, lista
+  blanca `RUTAS_DUENIO`). **Solo pagan lo que le deben a Velox** (un día, el período, toda la deuda,
+  una orden o un ajuste), con foto del comprobante y **su contraseña** (el freno del login).
+- **Lo que pagan queda EN REVISIÓN** hasta que un **admin u operador** lo aprueba (**con su
+  contraseña**) o lo rechaza (**con motivo**, sin contraseña). Deshacer sigue siendo solo del admin.
+  La reserva no toca `caja_pagos_*`: el pago vive en la liquidación "pendiente" y sus días en
+  `caja_liquidaciones_dias` (índice único: un solo pago en revisión por lado, dueño y día); recién al
+  aprobar se escribe el día pagado, **con lo que pagaron y la fecha de hoy**. Así nada de lo que lee
+  "pagado" (Caja real, Mi cuenta, Gestión, el cuadre) ve un pago a medias. Un día en revisión no se
+  paga por ningún otro camino ni se deshace hasta que se revise.
+- **El motivo de un rechazo se ve donde se pagó:** en el día y, si fue una orden, en la orden misma,
+  hasta que se vuelva a pagar. También en el aviso al dueño.
+- **AJUSTE por día** en vez de "Difiere": en un día cerrado, `lo que dan hoy sus órdenes − lo guardado
+  (el día + cada orden pagada sola) − los ajustes aprobados`. > 0 nos debe, < 0 le debemos. Lo pagado
+  no cambia: la diferencia se paga aparte como un "pago de ajuste" del día (el gestor de cualquier
+  signo y directo; la tienda / el moto solo si le debe a Velox, en revisión). Deshacer el día deja sus
+  ajustes sin efecto.
+- **Avisos** (`caja_avisos`): a los gestores, "subió un pago de S/ x del dd/mm" y cada ajuste (uno por
+  día, se actualiza y se cierra solo); al dueño, aprobado / rechazado con el motivo y el ajuste solo
+  si tiene que pagar. Los ajustes se revisan solos cuando una ruta cambia la plata de una orden
+  (`revisarCajaTrasOrden`); una ruta nueva que cambie plata se suma ahí.
+- **En todas las vistas del dueño:** Mi cuenta, Gestión / Motorizado, los reportes en imagen y el
+  WhatsApp muestran "⏳ en revisión" por orden, "Pago en revisión: S/ x" y "AJUSTE pendiente" del día
+  o del período (los números, del servidor: `revisionCajaDe`).
+- **Antes del deploy, la lista de los ajustes que van a aparecer**
+  (`server/scripts/listar-dias-difieren.js`, solo lectura, funciona con el esquema viejo y el nuevo).
+
+**Alternativas descartadas.** Escribir `caja_pagos_*` al subir el pago y marcarlo "pendiente": cada
+lectura de "pagado" tendría que filtrar el estado y un olvido muestra plata que no entró. Que la tienda
+pague también lo que Velox le debe: ese pago lo hace la oficina. Al aprobar un día que cambió, rechazar
+o recalcular: se guarda lo que pagaron y la diferencia queda como ajuste, que ya tiene su camino.
+Aprobar sin contraseña: aprobar mueve plata igual que pagar.
+
+**Límites aceptados.** La primera vez que se toque una orden de una tienda / un moto aparecen los
+avisos de TODOS sus días que hoy difieren (por eso el script). En un período, los ajustes de los días
+se netean en Mi cuenta / Gestión (el detalle por día está en la Caja). El control de concurrencia
+sigue roto (nota del 14/11), pero el índice único de `caja_liquidaciones_dias` impide dos pagos en
+revisión del mismo día.
+
 ## D-028 · El servidor publica solo el frontend; contraseñas fuera del código
 
 **Estado:** subido el 25/11/2026, en producción desde el 1/12/2026 (deploy hasta `2ce096d`) (`17d9c1b` y el commit que saca los scripts con

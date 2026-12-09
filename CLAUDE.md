@@ -94,7 +94,7 @@ Velox Courier — internal management system for a courier/delivery company in L
       y `/completar-datos`: lee la tienda y el moto antes y, si guardó bien, revisa los ajustes de los de
       antes y después (nunca frena el guardado). **Una ruta nueva que cambie plata de una orden se suma
       ahí.** Ojo: con la migración en producción, la primera vez que se toque una orden de una tienda /
-      un moto aparecen los avisos de TODOS sus días que hoy "Difieren" (por eso el script de la parte 5).
+      un moto aparecen los avisos de TODOS sus días que hoy "Difieren" (por eso `scripts/listar-dias-difieren.js`, abajo).
     - **Probado el 8/12** (3001): suite nueva **c31, 95 de 95** (acceso: tienda / moto a lo suyo 200 y a lo
       demás 403; el moto paga el 01 → en revisión, la liquidación es la de su sesión aunque mande otro id,
       el día NO pagado, ámbar con el monto, aviso "subió un pago de S/ 114.00 del 01/10", no se vuelve a
@@ -217,6 +217,18 @@ Velox Courier — internal management system for a courier/delivery company in L
       base (02/10 tienda, 03/10 moto) = los de `por-dia` en Mi cuenta, Gestión, `/dias` (suma del período) y los
       reportes; aprobar → sin revisión; tienda ↔ moto siguen en 403). Helpers del navegador probados con datos
       armados en node. En el navegador (3001, a 375 px): Mi cuenta de la tienda (01/10 "Pago en revisión: S/ 10.00 (subido el 08/12)" y PRB-04 "⏳ en revisión"; 02/10 "AJUSTE pendiente: Velox le debe a la tienda S/ 40.00"), Gestión del moto (01/10 "Pago en revisión: S/ 114.00"), las imágenes de la tienda del 01/10 y del moto del 03/10 ("AJUSTE PENDIENTE: VELOX TE DEBE S/ 6.00") y el WhatsApp de los cuatro días. Se arregló de paso la fecha de "subido el" en la imagen (traía la hora).
+  - **Script de solo lectura de los días que "Difieren" (8/12, commit local): `server/scripts/listar-dias-difieren.js`.**
+    Lista, por lado, los días YA PAGADOS cuya plata de hoy difiere de lo guardado (= los AJUSTES que van a aparecer):
+    tienda / moto, día, "hoy da", "guardado", ajuste, quién le debe a quién y si el dueño recibe aviso (solo si
+    tiene que pagar), con los totales. No escribe nada. Funciona con el esquema VIEJO (sin `estado` ni
+    `caja_liquidaciones_dias`: lo detecta con `COL_LENGTH` / `OBJECT_ID`) y con el nuevo (ahí descuenta los ajustes
+    aprobados y salta los días en revisión). La plata sale de `calcularOrdenCaja` (igual en `fa30881`, lo que está
+    en producción) y la cuenta es la de `estadoDias`, incluido el día pagado que hoy no tiene órdenes cobrables.
+    **Probado el 8/12:** en local da lo mismo que `estadoDias` para las 84 tiendas y los 16 motos (los 3 días de
+    PRUEBA CAJA: tienda 02/10 − S/ 40 y 04/10 − S/ 25, moto 03/10 − S/ 6) y una copia forzada a "esquema viejo"
+    da la misma lista. **En producción, ANTES de la migración 3:** copiarlo a `server/scripts/` del servidor (scp),
+    correr `node scripts/listar-dias-difieren.js` desde `server/` y **borrarlo antes del `git pull`** (si queda
+    como archivo sin seguimiento, el pull se frena; el pull lo vuelve a traer).
 
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 8/12/2026, D-009 a
   D-040, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle
@@ -383,7 +395,7 @@ No toca datos. **Sin ella, Caja real (Liquidez) da 500.**
 3. **`velox_agregar_caja_autogestion.sql` (8/12/2026, D-041; todavía SIN subir el código):** estado /
 origen / tipo / revisión en las liquidaciones y en `caja_pagos_ordenes`, tablas `caja_liquidaciones_dias`
 y `caja_avisos`. En esta PC: `D:\courier-velox\velox_agregar_caja_autogestion.sql`. No toca montos.
-**Sin ella, TODA la Caja da 500.** Antes, correr el script de solo lectura de los días que "Difieren".
+**Sin ella, TODA la Caja da 500.** Antes, correr `server/scripts/listar-dias-difieren.js` (solo lectura; copiarlo a mano, correrlo y borrarlo antes del `git pull`, ver la autogestión arriba).
 
 **Las migraciones ya aplicadas en producción** (del 16/10 al 5/12/2026, con su fecha y el commit del
 deploy) están en `HISTORIAL.md`, sección "Migraciones ya aplicadas en producción".

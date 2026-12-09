@@ -557,6 +557,10 @@ function _bloqueResumenPeriodoDetalle(titulo, ords) {
         'Pendiente: ' + (t.pendiente > 0 ? 'la tienda debe S/ ' + t.pendiente.toFixed(2)
           : t.pendiente < 0 ? 'Velox le debe a la tienda S/ ' + Math.abs(t.pendiente).toFixed(2) : 'nada') + '</div>';
   }
+  /* Autogestión de la Caja (D-041): pago en revisión y AJUSTE pendiente */
+  if (typeof lineasRevisionAjusteHTML === 'function') {
+    liq += lineasRevisionAjusteHTML(resumenRevisionCajaDeOrdenes(ords, 'fecha_reparto'), 'tienda');
+  }
   return '<div class="resumen-dia" style="grid-template-columns:repeat(5,1fr);margin-bottom:12px">' +
       '<div class="resumen-item"><div class="resumen-label">Total</div><div class="resumen-val blue">' + ords.length + '</div></div>' +
       '<div class="resumen-item"><div class="resumen-label">Entregados</div><div class="resumen-val green">' + ords.filter(function(o){return o.estado==='entregado';}).length + '</div></div>' +
@@ -878,6 +882,7 @@ function _cliMensajeWA(nombre, fecha, datos, url) {
       var s = parseFloat(p.saldo) || 0;
       linea += ' · saldo ' + (s < 0 ? '−' : '') + _cliSolesWA(Math.abs(s));
       if (p.pagado_orden) linea += ' · ✔️ pagado ' + _fechaDisplayCli(p.pagado_orden.fecha_pago);
+      else if (p.pago_revision) linea += ' · ⏳ en revisión';   /* la pagó desde su Caja (D-041) */
     }
     msg += linea + '\n';
   });
@@ -900,6 +905,10 @@ function _cliMensajeWA(nombre, fecha, datos, url) {
       : pend < 0 ? 'te devolvemos *' + _cliSolesWA(Math.abs(pend)) + '*' : 'nada') + '\n';
   }
   if (datos.liquidado) msg += '✔️ Día liquidado el ' + _fechaDisplayCli(datos.liquidado.fecha_pago) + '\n';
+  /* Autogestión de la Caja (D-041): pago en revisión y AJUSTE pendiente */
+  if (typeof lineasRevisionAjusteWA === 'function') {
+    msg += lineasRevisionAjusteWA(resumenRevisionCaja([datos.caja_dia], (datos.pedidos || []).map(function(p) { return p.pago_revision; })), 'tienda');
+  }
   return msg;
 }
 

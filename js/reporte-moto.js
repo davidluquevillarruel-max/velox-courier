@@ -50,6 +50,8 @@ function dibujarReporteMoto(datos, generadoEn) {
      debajo del neto, lo ya pagado y lo PENDIENTE del día */
   var nPagadas = parseInt(tot.ordenes_pagadas, 10) || 0;
   var altoTotales = 420 + (nPagadas ? 110 : 0), altoPie = 80;
+  var lineasCaja = _repLineasCaja(datos, 'moto');
+  altoTotales += _repAltoLineasCaja(lineasCaja, nPagadas);
   var H = altoHeader + altoLiq + altoResumen + altoLista + altoTotales + altoPie + 3 * 24;
 
   var canvas = document.createElement('canvas');
@@ -139,6 +141,7 @@ function dibujarReporteMoto(datos, generadoEn) {
     _repTexto(ctx, e[0], col.estado + 13, top + 48, 17, e[1], 700);
     /* Pagada sola: debajo del estado */
     if (p.pagado_orden) _repTexto(ctx, '✔ pagado ' + _repDiaMes(p.pagado_orden.fecha_pago), col.estado, abajo + 6, 15, c.verde, 700);
+    else if (p.pago_revision) _repTexto(ctx, '⏳ en revisión', col.estado, abajo + 6, 15, c.ambar, 700);
 
     /* Cobró: monto + tag (Efectivo / Yape), o "—" con su nota */
     var cb = _repCobroMoto(p);
@@ -210,6 +213,7 @@ function dibujarReporteMoto(datos, generadoEn) {
       M + 28, py, 24, colorPend, 800);
     _repTexto(ctx, _repSoles(Math.abs(pend)), M + ancho - 28, py, 30, colorPend, 800, 'right');
   }
+  _repDibujarLineasCaja(ctx, lineasCaja, M, ancho, nPagadas ? yb + 242 + 46 + 96 : yb + 242 + 46);
 
   /* Pie */
   _repTexto(ctx, 'Generado el ' + _repAhoraLima(generadoEn) + '  ·  Velox Courier', W / 2, H - 36, 20, c.tenue, 400, 'center');

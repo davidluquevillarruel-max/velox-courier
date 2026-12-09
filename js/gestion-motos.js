@@ -180,10 +180,11 @@ function _gmLineaOrdenWA(p) {
   }
   /* Pagada sola (botón NO / SÍ de Caja → Motorizados) */
   if (p.pagado_orden) linea += ' · ✔️ pagado ' + _fechaDisplayM(p.pagado_orden.fecha_pago);
+  else if (p.pago_revision) linea += ' · ⏳ en revisión';   /* la pagó desde su Caja (D-041) */
   return linea;
 }
 
-function _gmMensajeWA(nombre, fecha, t, url, pedidos) {
+function _gmMensajeWA(nombre, fecha, t, url, pedidos, cajaDia) {
   var neto = parseFloat(t.neto) || 0;
   var msg = 'Hola ' + nombre + ' 👋\n';
   msg += '*Velox Courier* · tu reporte del ' + _fechaDisplayM(fecha) + ':\n';
@@ -208,6 +209,10 @@ function _gmMensajeWA(nombre, fecha, t, url, pedidos) {
       (pag > 0 ? 'entregaste ' : pag < 0 ? 'Velox te pagó ' : '') + _gmSoles(Math.abs(pag)) + '\n';
     msg += '📌 *PENDIENTE DEL DÍA:* ' + (pend > 0 ? 'entregás *' + _gmSoles(pend) + '*'
       : pend < 0 ? 'Velox te debe *' + _gmSoles(Math.abs(pend)) + '*' : 'nada') + '\n';
+  }
+  /* Autogestión de la Caja (D-041): pago en revisión y AJUSTE pendiente */
+  if (typeof lineasRevisionAjusteWA === 'function') {
+    msg += lineasRevisionAjusteWA(resumenRevisionCaja([cajaDia], (pedidos || []).map(function(p) { return p.pago_revision; })), 'moto');
   }
   return msg;
 }
@@ -254,7 +259,7 @@ window.enviarReporteMotoWA = async function(idMoto, fecha, btn) {
       _repAvisarGenerado('moto', idMoto, fecha, hecho.url, hecho.generadoEn);
     }
 
-    var waUrl = 'https://api.whatsapp.com/send?phone=' + tel + '&text=' + encodeURIComponent(_gmMensajeWA(m.nombre, fecha, datos.totales || {}, url, datos.pedidos));
+    var waUrl = 'https://api.whatsapp.com/send?phone=' + tel + '&text=' + encodeURIComponent(_gmMensajeWA(m.nombre, fecha, datos.totales || {}, url, datos.pedidos, datos.caja_dia));
     if (ventana && !ventana.closed) ventana.location.href = waUrl;
     else window.open(waUrl, '_blank');
 
@@ -564,7 +569,8 @@ function _gmPagadoPorOrdenHTML(t) {
       (pend > 0 ? 'entrega a Velox ' + _gmSoles(pend) : pend < 0 ? 'Velox le debe ' + _gmSoles(Math.abs(pend)) : 'nada') + '</div>';
 }
 
-function _gmCuadrosHTML(rs, t, titulo) {
+/* rc = resumenRevisionCaja de esos días (js/caja.js): pago en revisión y AJUSTE (D-041) */
+function _gmCuadrosHTML(rs, t, titulo, rc) {
   var neto = parseFloat(t.neto) || 0;
   var colorNeto = _colorDeudaMoto(neto);
   return '<div class="moto-kpis">' +
@@ -591,6 +597,7 @@ function _gmCuadrosHTML(rs, t, titulo) {
           'Entrega a Velox: <strong>' + _gmSoles(t.a_entregar) + '</strong> (efectivo ' + _gmSoles(t.efectivo) +
           ' · Yape ' + _gmSoles(t.yape) + ') &nbsp;·&nbsp; Velox le paga: <strong>' + _gmSoles(t.pago_moto) + '</strong></div>' +
         _gmPagadoPorOrdenHTML(t) +
+        (typeof lineasRevisionAjusteHTML === 'function' ? lineasRevisionAjusteHTML(rc, 'moto') : '') +
       '</div>' +
     '</div>';
 }
@@ -628,7 +635,8 @@ function _gmPintarDia() {
           _gmBotonWA(m, d.fecha, true)) +
     '</div>' +
     liq +
-    _gmCuadrosHTML(d.resumen || {}, d.totales || {}, 'RESUMEN DEL ' + _fechaDisplayM(d.fecha).toUpperCase()) +
+    _gmCuadrosHTML(d.resumen || {}, d.totales || {}, 'RESUMEN DEL ' + _fechaDisplayM(d.fecha).toUpperCase(),
+      typeof resumenRevisionCaja === 'function' ? resumenRevisionCaja([d.caja_dia]) : null) +
     '<div id="gm-dia-ordenes"><div style="padding:16px;color:var(--color-text-tertiary);font-size:12px">Cargando órdenes…</div></div>';
   /* botonesReporteMotoHTML va diferido (por la Caja): preguntar si el
      reporte ya existe, para que aparezca "Ver imagen" */
@@ -651,7 +659,8 @@ function _gmBloquePeriodoHTML(estado) {
       '<i class="ti ti-info-circle"></i> ' + desc + ' · ' + p.dias + (p.dias === 1 ? ' día' : ' días') + ' con órdenes. ' +
       (_gmIdMotoSesion() ? 'El reporte es de un día' : 'El reporte y el WhatsApp son de un día') + ': tocá "Últimos 7 días".</div>' +
     liq +
-    _gmCuadrosHTML(p.resumen || {}, p.totales || {}, 'RESUMEN DEL PERÍODO') +
+    _gmCuadrosHTML(p.resumen || {}, p.totales || {}, 'RESUMEN DEL PERÍODO',
+      typeof resumenRevisionCaja === 'function' ? resumenRevisionCaja(estado.dias.map(function(x) { return x.caja_dia; })) : null) +
     '<div id="gm-periodo-ordenes"><div style="padding:16px;color:var(--color-text-tertiary);font-size:12px">Cargando órdenes…</div></div>';
 }
 

@@ -2167,3 +2167,72 @@ function _abrirDiaMiCaja(fecha) {
   _miCajaAbrirFecha = fecha || '';
   if (typeof showPage === 'function') showPage('caja');
 }
+
+/* ════════════════════════════════════════════════════════════
+   Autogestión de la Caja (D-041, parte 4): "en revisión" y "AJUSTE
+   pendiente" en Mi cuenta, Gestión / Motorizado, los reportes en imagen
+   y el WhatsApp. Los números salen del servidor (caja_dia de cada día:
+   el pago del día en revisión, las órdenes en revisión y el ajuste;
+   pago_revision de cada orden): acá solo se suma y se arma el texto.
+   ════════════════════════════════════════════════════════════ */
+
+/* diasCaja = los caja_dia de los días (uno por día); revOrdenes = los
+   pago_revision de las órdenes (solo para la fecha "subido el").
+   → { revision (soles), nRevision, subidoEn, ajuste (soles: > 0 le debe a Velox) } */
+function resumenRevisionCaja(diasCaja, revOrdenes) {
+  var rev = 0, n = 0, aj = 0, sub = '';
+  (diasCaja || []).forEach(function(d) {
+    if (!d) return;
+    if (d.revision) {
+      rev += Math.round((parseFloat(d.revision.monto) || 0) * 100); n++;
+      if ((d.revision.subido_en || '') > sub) sub = d.revision.subido_en;
+    }
+    rev += Math.round((parseFloat(d.monto_ordenes_en_revision) || 0) * 100);
+    n += parseInt(d.ordenes_en_revision, 10) || 0;
+    aj += Math.round((parseFloat(d.ajuste) || 0) * 100);
+  });
+  (revOrdenes || []).forEach(function(r) { if (r && (r.subido_en || '') > sub) sub = r.subido_en; });
+  return { revision: rev / 100, nRevision: n, subidoEn: sub, ajuste: aj / 100 };
+}
+
+/* El caja_dia de cada día de una lista de órdenes (Mi cuenta / Gestión),
+   una vez por día. campoDia = 'fecha_reparto' (tienda) o 'fecha_trabajo' (moto) */
+function resumenRevisionCajaDeOrdenes(ords, campoDia) {
+  var dias = {}, revs = [];
+  (ords || []).forEach(function(o) {
+    var k = o.caja || {};
+    if (k.dia_caja && !dias[o[campoDia]]) dias[o[campoDia]] = k.dia_caja;
+    if (k.pago_revision) revs.push(k.pago_revision);
+  });
+  return resumenRevisionCaja(Object.keys(dias).map(function(f) { return dias[f]; }), revs);
+}
+
+/* Las dos líneas para los banners de Mi cuenta y Gestión. lado = 'tienda' | 'moto' */
+function lineasRevisionAjusteHTML(r, lado) {
+  if (!r) return '';
+  var quien = lado === 'moto' ? 'el moto' : 'la tienda';
+  var h = '';
+  if (r.nRevision) {
+    h += '<div class="caja-linea-revision"><i class="ti ti-hourglass"></i> Pago en revisión: ' + _solesCaja(r.revision) +
+      (r.subidoEn ? ' (subido el ' + _ddmmCaja(r.subidoEn) + ')' : '') + '</div>';
+  }
+  if (Math.abs(r.ajuste) >= 0.005) {
+    h += '<div class="caja-linea-ajuste"><i class="ti ti-alert-triangle"></i> AJUSTE pendiente: ' +
+      (r.ajuste > 0 ? quien + ' le debe a Velox ' : 'Velox le debe a ' + quien + ' ') + _solesCaja(r.ajuste) + '</div>';
+  }
+  return h;
+}
+
+/* Lo mismo para el WhatsApp (le habla a la tienda / al moto) */
+function lineasRevisionAjusteWA(r, lado) {
+  if (!r) return '';
+  var s = function(v) { return 'S/ ' + Math.abs(parseFloat(v) || 0).toFixed(2); };
+  var msg = '';
+  if (r.nRevision) msg += '⏳ Pago en revisión: ' + s(r.revision) + (r.subidoEn ? ' (subido el ' + _ddmmCaja(r.subidoEn) + ')' : '') + '\n';
+  if (Math.abs(r.ajuste) >= 0.005) {
+    msg += '⚠️ *AJUSTE pendiente:* ' + (r.ajuste > 0
+      ? (lado === 'moto' ? 'le debés a Velox *' : 'nos debés *') + s(r.ajuste) + '*'
+      : (lado === 'moto' ? 'Velox te debe *' : 'te devolvemos *') + s(r.ajuste) + '*') + '\n';
+  }
+  return msg;
+}

@@ -11,6 +11,7 @@ const {
   calcularOrdenCaja, aSoles, SQL_PAGO_ORDEN_VIGENTE, SQL_COLS_PAGO_ORDEN, pagoOrdenParaPantalla, sinColsPagoOrden,
 } = require('../caja-motor');
 const { sqlFotosDeOrdenes, agruparFotos } = require('../fotos-ordenes');
+const { revisionCajaDe } = require('../caja-revision');
 
 router.use(requireAuth);
 const GESTORES = ['admin', 'operador'];
@@ -330,7 +331,7 @@ router.get('/:id/ordenes', async (req, res) => {
       OUTER APPLY (${SQL_PAGO_ORDEN_VIGENTE('tienda')}) pt
       WHERE ${where}
       ORDER BY o.fecha_reparto DESC, o.id`;
-    const [result, pagados, fotos] = await Promise.all([
+    const [result, pagados, fotos, rv] = await Promise.all([
       nuevoRequest().query(query),
       pool.request().input('id', sql.Int, idTienda).query(`
         SELECT CONVERT(varchar, fecha_ciclo, 23) AS dia, CONVERT(varchar, fecha_pago, 23) AS fecha_pago
@@ -338,6 +339,8 @@ router.get('/:id/ordenes', async (req, res) => {
       /* Todas las fotos de estas órdenes, en UNA consulta y con el mismo
          WHERE (server/fotos-ordenes.js) */
       nuevoRequest().query(sqlFotosDeOrdenes(where, req.usuario.rol)),
+      /* Autogestión de la Caja (D-041): pagos en revisión, rechazos y ajustes */
+      revisionCajaDe(pool, 'tienda', idTienda),
     ]);
     const fotosDe = agruparFotos(fotos.recordset);
     /* La plata de cada orden, del motor de la Caja (lo mismo que Caja →
@@ -362,6 +365,11 @@ router.get('/:id/ordenes', async (req, res) => {
           delivery: aSoles(c.delivery), retenido: aSoles(c.retenido), saldo: aSoles(c.saldo_tienda),
           fecha_pago: pagoOrden ? null : (pagoDe.get(o.fecha_reparto) || null),
           pago_orden: pagoOrden,
+          /* D-041: el pago de esta orden en revisión ({saldo, subido_en}) o su
+             último rechazo ({motivo, en}); y su día: el pago del día en
+             revisión y el AJUSTE (> 0 la tienda le debe a Velox) */
+          ...rv.orden(o.id),
+          dia_caja: rv.dia(o.fecha_reparto),
         },
       };
     }));

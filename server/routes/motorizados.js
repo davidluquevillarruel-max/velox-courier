@@ -11,6 +11,7 @@ const {
   calcularOrdenCaja, aSoles, SQL_PAGO_ORDEN_VIGENTE, SQL_COLS_PAGO_ORDEN, pagoOrdenParaPantalla, sinColsPagoOrden,
 } = require('../caja-motor');
 const { sqlFotosDeOrdenes, agruparFotos } = require('../fotos-ordenes');
+const { revisionCajaDe } = require('../caja-revision');
 
 router.use(requireAuth);
 const GESTORES = ['admin', 'operador'];
@@ -283,9 +284,11 @@ router.get('/:id/ordenes', async (req, res) => {
     };
     /* Todas las fotos de estas órdenes, en UNA consulta y con el mismo
        WHERE (server/fotos-ordenes.js) */
-    const [result, fotos] = await Promise.all([
+    const [result, fotos, rv] = await Promise.all([
       nuevoRequest().query(query),
       nuevoRequest().query(sqlFotosDeOrdenes(where, req.usuario.rol)),
+      /* Autogestión de la Caja (D-041): pagos en revisión, rechazos y ajustes */
+      revisionCajaDe(pool, 'moto', idMoto),
     ]);
     const fotosDe = agruparFotos(fotos.recordset);
     /* La plata de cada orden sale del motor de la Caja (calcularOrdenCaja),
@@ -320,6 +323,11 @@ router.get('/:id/ordenes', async (req, res) => {
           /* La liquidó su día ("Marcar pagado" de Caja → Motorizados), si
              no se pagó sola: la fecha del pago, como en Mi cuenta */
           fecha_pago: pagoOrden ? null : (dia_fecha_pago || null),
+          /* D-041: el pago de esta orden en revisión ({saldo, subido_en}) o su
+             último rechazo ({motivo, en}); y su día: el pago del día en
+             revisión y el AJUSTE (> 0 el moto le debe a Velox) */
+          ...rv.orden(o.id),
+          dia_caja: rv.dia(o.fecha_trabajo),
         },
       };
     }));

@@ -191,6 +191,45 @@ function rechazoParaPantalla(r) {
   };
 }
 
+/* ── Para las pantallas de la tienda y del moto (D-041, parte 4): Mi
+   cuenta, Gestión / Motorizado, los reportes en imagen y el WhatsApp ──
+   revisionCajaDe(pool, lado, id) lee UNA vez las órdenes del dueño y el
+   estado de sus días, y devuelve:
+   · dia(fecha) → { revision: { tipo, monto, subido_en } | null (el pago
+     del día o de su ajuste en revisión), ajuste (soles, > 0 le debe a
+     Velox, < 0 Velox le debe), ordenes_en_revision, monto_ordenes_en_revision }
+   · orden(id)  → { pago_revision: { saldo, subido_en } | null,
+                    pago_rechazo: { motivo, en } | null } (su lado) */
+const DIA_VACIO = { revision: null, ajuste: 0, ordenes_en_revision: 0, monto_ordenes_en_revision: 0 };
+async function revisionCajaDe(pool, lado, id) {
+  const cfg = LADO_REV[lado];
+  const ordenes = await cfg.ordenes(pool, id);
+  const estado = await estadoDias(pool, lado, id, ordenes);
+  const porId = new Map(ordenes.map(o => [Number(o.id), o]));
+  return {
+    dia(fecha) {
+      const e = estado.get(fecha);
+      if (!e) return DIA_VACIO;
+      return {
+        revision: e.revision ? { tipo: e.revision.tipo, monto: aSoles(e.revision.saldo), subido_en: e.revision.subido_en } : null,
+        ajuste: aSoles(e.ajuste || 0),
+        ordenes_en_revision: e.ordenes_en_revision,
+        monto_ordenes_en_revision: aSoles(e.monto_ordenes_en_revision),
+      };
+    },
+    orden(idOrden) {
+      const o = porId.get(Number(idOrden));
+      if (!o) return { pago_revision: null, pago_rechazo: null };
+      const rev = cfg.revOrden(o);
+      const rech = lado === 'moto' ? o.pago_orden_moto_rechazo : o.pago_orden_rechazo;
+      return {
+        pago_revision: rev ? { saldo: aSoles(rev.saldo), subido_en: rev.creado_en } : null,
+        pago_rechazo: (rech && !rev) ? { motivo: rech.motivo, en: rech.en } : null,
+      };
+    },
+  };
+}
+
 /* ════════════════════════════════════════════════════════════
    AVISOS DE LA CAJA (tabla caja_avisos)
    para = 'gestores' (los ven admin y operador) o 'duenio' (la tienda /
@@ -357,6 +396,6 @@ function revisarCajaTrasOrden(getPool) {
 
 module.exports = {
   LADO_REV, ROL_DE_LADO, LADO_DE_ROL, ddmm, rangoTexto, soles,
-  estadoDias, revisionParaPantalla, rechazoParaPantalla,
+  estadoDias, revisionParaPantalla, rechazoParaPantalla, revisionCajaDe,
   crearAviso, cerrarAvisosRevision, revisarAjustesCaja, dueniosDeOrden, revisarCajaTrasOrden,
 };

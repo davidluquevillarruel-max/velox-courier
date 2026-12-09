@@ -1887,6 +1887,9 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
 .caja-btn-ajuste { margin-top: 4px; background: var(--color-amber-icon); color: var(--color-amber-text); border-color: var(--color-amber); }
 .caja-dia-rechazo { margin-top: 3px; font-size: 11px; color: var(--color-red-text); line-height: 1.3; max-width: 220px; }
 .caja-dia-revision-nota { margin-top: 3px; font-size: 11px; font-weight: 600; color: var(--color-amber-text); white-space: nowrap; }
+/* Mi cuenta y Gestión (D-041, parte 4): pago en revisión (ámbar) y ajuste pendiente (amarillo) */
+.caja-linea-revision { font-size: 12px; font-weight: 600; color: var(--color-amber-text); margin-top: 2px; }
+.caja-linea-ajuste { display: inline-block; font-size: 12px; font-weight: 700; color: var(--color-amber-text); background: var(--color-amber-icon); border-radius: 6px; padding: 2px 7px; margin-top: 4px; }
 
 /* Comprobante del prepago ("Nueva orden" y "Actualizar orden"; js/camara-foto.js) */
 .comprobante-prepago {

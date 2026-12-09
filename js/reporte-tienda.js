@@ -122,6 +122,41 @@ function _repTexto(ctx, texto, x, y, tam, color, peso, alinear) {
 }
 
 /* saldo → [color, fondo, leyenda] (> 0 la tienda nos debe, < 0 le debemos) */
+/* Autogestión de la Caja (D-041, parte 4): las líneas de abajo de los
+   totales con el pago en revisión y el AJUSTE pendiente del día (del
+   servidor: datos.caja_dia y pago_revision de cada pedido; resumenRevisionCaja
+   de js/caja.js). lado = 'tienda' | 'moto'. → [{ izq, der, color }] */
+function _repLineasCaja(datos, lado) {
+  if (typeof resumenRevisionCaja !== 'function' || !datos.caja_dia) return [];
+  var r = resumenRevisionCaja([datos.caja_dia], (datos.pedidos || []).map(function(p) { return p.pago_revision; }));
+  var c = _REP_COLOR, lineas = [];
+  if (r.nRevision) {
+    lineas.push({ izq: 'Pago en revisión' + (r.subidoEn ? ' (subido el ' + _repDiaMes(String(r.subidoEn).slice(0, 10)) + ')' : ''),
+                  der: _repSoles(r.revision), color: c.ambar });
+  }
+  if (Math.abs(r.ajuste) >= 0.005) {
+    lineas.push({ izq: r.ajuste > 0 ? (lado === 'moto' ? 'AJUSTE PENDIENTE: LE DEBÉS A VELOX' : 'AJUSTE PENDIENTE: LA TIENDA NOS DEBE')
+                                    : (lado === 'moto' ? 'AJUSTE PENDIENTE: VELOX TE DEBE' : 'AJUSTE PENDIENTE: LE DEBEMOS A LA TIENDA'),
+                  der: _repSoles(r.ajuste), color: c.ambar });
+  }
+  return lineas;
+}
+
+/* Alto extra de la tarjeta de totales para esas líneas (cada una 48 px;
+   sin "Ya pagado orden por orden" arriba, también el espacio de arranque) */
+function _repAltoLineasCaja(lineas, conPagadas) {
+  if (!lineas.length) return 0;
+  return conPagadas ? lineas.length * 48 : 46 + (lineas.length - 1) * 48 + 30;
+}
+
+function _repDibujarLineasCaja(ctx, lineas, M, ancho, py) {
+  lineas.forEach(function(l) {
+    _repTexto(ctx, l.izq, M + 28, py, 22, l.color, 800);
+    _repTexto(ctx, l.der, M + ancho - 28, py, 26, l.color, 800, 'right');
+    py += 48;
+  });
+}
+
 function _repTonoSaldo(saldo) {
   var c = _REP_COLOR;
   if (saldo > 0.004)  return [c.verde, c.verdeFondo, 'nos debe'];
@@ -169,6 +204,8 @@ function dibujarReporteTienda(datos, generadoEn) {
      saldo, lo ya pagado y lo PENDIENTE del día */
   var nPagadas = parseInt(tot.ordenes_pagadas, 10) || 0;
   var altoTotales = 340 + (deliveryPrepagado > 0 ? 44 : 0) + (nPagadas ? 110 : 0), altoPie = 80;
+  var lineasCaja = _repLineasCaja(datos, 'tienda');
+  altoTotales += _repAltoLineasCaja(lineasCaja, nPagadas);
   var H = altoHeader + altoLiq + altoResumen + altoLista + altoTotales + altoPie + 3 * 24;
 
   var canvas = document.createElement('canvas');
@@ -290,6 +327,7 @@ function dibujarReporteTienda(datos, generadoEn) {
     var t = _repTonoSaldo(p.saldo);
     _repTexto(ctx, (p.saldo < -0.004 ? '− ' : '') + _repSoles(p.saldo), col.saldo, arriba, 23, t[0], 700, 'right');
     if (p.pagado_orden) _repTexto(ctx, '✔ pagado ' + _repDiaMes(p.pagado_orden.fecha_pago), col.saldo, abajo, 16, c.verde, 700, 'right');
+    else if (p.pago_revision) _repTexto(ctx, '⏳ en revisión', col.saldo, abajo, 16, c.ambar, 700, 'right');
     else if (t[2]) _repTexto(ctx, t[2], col.saldo, abajo, 16, t[0], 500, 'right');
   });
   y += altoLista + 24;
@@ -328,6 +366,7 @@ function dibujarReporteTienda(datos, generadoEn) {
       M + 28, py, 24, tp[0], 800);
     _repTexto(ctx, _repSoles(pend), M + ancho - 28, py, 30, tp[0], 800, 'right');
   }
+  _repDibujarLineasCaja(ctx, lineasCaja, M, ancho, nPagadas ? by + 128 + 46 + 96 : by + 128 + 46);
   y += altoTotales;
 
   /* Pie */

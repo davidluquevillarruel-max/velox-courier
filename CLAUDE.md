@@ -10,7 +10,7 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 8 de diciembre de 2026 (autogestión de la Caja, parte 3; historial movido a `HISTORIAL.md`).
+Última actualización: 8 de diciembre de 2026 (autogestión de la Caja, parte 4; historial movido a `HISTORIAL.md`).
 
 - **DEPLOY PENDIENTE (subido a `origin/main` el 8/12/2026; D-039 y D-040).** Entra el detalle por días de
   Caja → Tiendas y de Caja → Motorizados (las partes de abajo). **Dos migraciones, en este orden, con
@@ -193,6 +193,30 @@ Velox Courier — internal management system for a courier/delivery company in L
     - **Probado el 8/12** (3001): c31 **107 de 107** (aprobar sin contraseña 400, mal 400 y no aprueba, bien ok;
       rechazar PRB-04 → el gestor y la tienda ven el motivo en la orden, las demás no; volver a pagar → sin
       rechazo y en revisión; aprobar → SÍ sin rechazo).
+  - **Parte 4: en revisión y AJUSTE en Mi cuenta, Gestión, los reportes y el WhatsApp (8/12, commit local).**
+    `server/caja-revision.js`, `server/routes/caja.js`, `server/routes/tiendas.js`, `server/routes/motorizados.js`,
+    `js/caja.js`, `js/clientes.js`, `js/gestion-motos.js`, `js/reporte-tienda.js`, `js/reporte-moto.js`, `css/components.css`.
+    - **Servidor:** `revisionCajaDe(pool, lado, id)` (`caja-revision.js`) arma una vez el `estadoDias` del dueño y da
+      `.dia(fecha)` = `{revision:{tipo,monto,subido_en}|null, ajuste (soles; > 0 le debe a Velox), ordenes_en_revision,
+      monto_ordenes_en_revision}` y `.orden(id)` = `{pago_revision:{saldo,subido_en}|null, pago_rechazo:{motivo,en}|null}`.
+      `GET /tiendas/:id/ordenes` (Mi cuenta) y `GET /motorizados/:id/ordenes` (Gestión) suman a la `caja` de cada
+      orden `pago_revision`, `pago_rechazo` y `dia_caja` (el de su día). Los `/reporte` del día (tienda y moto) traen
+      `caja_dia` y `pago_revision` por pedido (null si ya quedó pagada); `/caja/motorizados/:id/dias` trae `caja_dia`
+      por día y el `periodo` suma `ajuste` y `dias_en_revision`. `/motorizados/gestion` (la lista) no cambia.
+    - **Pantallas:** helpers en `js/caja.js` (`resumenRevisionCaja`, `resumenRevisionCajaDeOrdenes`,
+      `lineasRevisionAjusteHTML`, `lineasRevisionAjusteWA`). Mi cuenta (resumen del período) y Gestión (cuadro del
+      día y del período): "⏳ Pago en revisión: S/ x (subido el dd/mm)" en ámbar y "AJUSTE pendiente: la tienda / el
+      moto le debe a Velox · Velox le debe … S/ x" en amarillo (en un período, los ajustes de los días se NETEAN; el
+      detalle por día está en la Caja). En la fila de cada orden, `pagoOrdenSoloLecturaHTML` ya muestra "⏳ en
+      revisión" o el motivo del rechazo. Reportes en imagen: "⏳ en revisión" por pedido y, debajo de los totales,
+      "Pago en revisión" y "AJUSTE PENDIENTE: …" (`_repLineasCaja` en `reporte-tienda.js`, lo usa también el del
+      moto; el lienzo crece). WhatsApp de la tienda y del moto: "⏳ en revisión" por orden y las dos líneas.
+    - **Probado el 8/12** (3001): suite nueva **c32, 27 de 27** (el moto paga el 01 → Gestión del moto y del gestor,
+      `/dias` y el reporte con el pago en revisión; la tienda paga PRB-04 → Mi cuenta (tienda y gestor) y el reporte
+      con S/ 10 en revisión solo en PRB-04, sin campos del moto; rechazo → el motivo en la orden; los ajustes de la
+      base (02/10 tienda, 03/10 moto) = los de `por-dia` en Mi cuenta, Gestión, `/dias` (suma del período) y los
+      reportes; aprobar → sin revisión; tienda ↔ moto siguen en 403). Helpers del navegador probados con datos
+      armados en node. En el navegador (3001, a 375 px): Mi cuenta de la tienda (01/10 "Pago en revisión: S/ 10.00 (subido el 08/12)" y PRB-04 "⏳ en revisión"; 02/10 "AJUSTE pendiente: Velox le debe a la tienda S/ 40.00"), Gestión del moto (01/10 "Pago en revisión: S/ 114.00"), las imágenes de la tienda del 01/10 y del moto del 03/10 ("AJUSTE PENDIENTE: VELOX TE DEBE S/ 6.00") y el WhatsApp de los cuatro días. Se arregló de paso la fecha de "subido el" en la imagen (traía la hora).
 
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 8/12/2026, D-009 a
   D-040, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle
@@ -223,8 +247,6 @@ Velox Courier — internal management system for a courier/delivery company in L
   `_EC_EV = entregado / ausente`): "Ingreso delivery", "Saldo por cobrar", "Pago a motorizados" y el
   detalle por moto. Lo ven gestores y tienda. Clientes / Tiendas y su WhatsApp ya usan el motor
   (25/11, D-029).
-- **Vistas de la tienda y del moto para ver su propia caja:** próximo paso; el motor ya sirve,
-  falta construirlas con el alcance por sesión (`filtroPorRol`).
 - `/estado`, `/completo` y `/medio-pago` siguen sin bloquear por día pagado: lo pagado no cambia y
   queda "Difiere de lo pagado".
 - Borrar las 3 fotos de prueba del bucket (`productos/orden-0/`) y, si quedó, la carpeta

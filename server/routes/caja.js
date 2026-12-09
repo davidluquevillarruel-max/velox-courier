@@ -32,7 +32,7 @@ const { revisarPasswordConfirmacion } = require('../freno-login');
 /* Autogestión: pagos en revisión, ajustes por día y avisos de la Caja */
 const {
   LADO_DE_ROL, ddmm: ddmmRev, rangoTexto, soles: solesTexto,
-  estadoDias, revisionParaPantalla, rechazoParaPantalla,
+  estadoDias, revisionParaPantalla, rechazoParaPantalla, revisionCajaDe,
   crearAviso, cerrarAvisosRevision, revisarAjustesCaja, dueniosDeOrden,
 } = require('../caja-revision');
 
@@ -827,6 +827,8 @@ router.get('/tiendas/:id/reporte', async (req, res) => {
         OUTER APPLY (${SQL_PAGO_ORDEN_VIGENTE('tienda')}) pt
         WHERE o.id_tienda = @id_tienda AND o.fecha_reparto = @fecha AND o.estado <> '${ESTADO_ANULADO}'
         ORDER BY o.id`);
+    /* D-041: pagos en revisión, rechazos y el AJUSTE del día */
+    const rv = await revisionCajaDe(pool, 'tienda', idTienda);
 
     /* delivery = todo el delivery cobrable (como Caja → Tienda);
        delivery_por_cobrar = el que entra en el saldo (sin los prepagados) y
@@ -863,6 +865,8 @@ router.get('/tiendas/:id/reporte', async (req, res) => {
         adicional: c.cobrable ? aSoles(aCentimos(o.monto_adicional)) : 0,
         /* Pagada sola: { fecha_pago, saldo (el pagado), foto_url, foto_pendiente } */
         pagado_orden: pagadoOrden,
+        /* D-041: pagada desde la Caja de la tienda y esperando a la oficina */
+        pago_revision: pagadoOrden ? null : rv.orden(o.id).pago_revision,
       };
     });
 
@@ -894,6 +898,8 @@ router.get('/tiendas/:id/reporte', async (req, res) => {
         ordenes_pagadas: tot.ordenes_pagadas,
       },
       liquidado,
+      /* D-041: el pago del día en revisión y el AJUSTE (> 0 la tienda le debe a Velox) */
+      caja_dia: rv.dia(fecha),
       r2: r2Habilitado(),
       reporte: r2Habilitado() ? await infoReporte('tienda', idTienda, fecha) : null,
     });
@@ -947,7 +953,7 @@ async function leerMotoYFecha(req, res, pool, fechaCruda) {
    reporte en imagen (detalle de "Gestión / Motorizado") y la lista de
    esa página, así no pueden dar distinto. `pagado` = su fila de
    caja_pagos_motorizados de ese día, si ya se liquidó. */
-function armarDiaMoto(ordenes, pagado) {
+function armarDiaMoto(ordenes, pagado, rv) {
   /* pagado_por_orden / pendiente / ordenes_pagadas: como en el reporte de
      la tienda, con el lado moto (botón NO / SÍ de Caja → Motorizados) */
   const tot = { efectivo: 0, yape: 0, pago_moto: 0, saldo: 0, pagado_por_orden: 0, pendiente: 0, ordenes_pagadas: 0 };
@@ -978,6 +984,8 @@ function armarDiaMoto(ordenes, pagado) {
       pago_adicional: (c.cobrable && o.id_motorizado) ? aSoles(aCentimos(o.pago_moto_adicional)) : 0,
       /* Pagada sola (lado moto): { fecha_pago, saldo, foto_url, foto_pendiente } */
       pagado_orden: pagadoOrden,
+      /* D-041: pagada desde la Caja del moto y esperando a la oficina */
+      pago_revision: (rv && !pagadoOrden) ? rv.orden(o.id).pago_revision : null,
     };
   });
   const liquidado = pagado ? {
@@ -1034,7 +1042,7 @@ async function ordenesMotosPeriodo(pool, { desde, hasta, idMoto } = {}) {
 
 /* Agrupa por moto y por día, y arma cada día con armarDiaMoto.
    → Map idMoto → [{ fecha, resumen, totales, liquidado }] (día más nuevo primero) */
-function diasPorMoto(ordenes, pagados) {
+function diasPorMoto(ordenes, pagados, rv) {
   const pagadoDe = new Map(pagados.map(p => [`${p.id_motorizado}|${p.fecha}`, p]));
   const grupos = new Map();
   for (const o of ordenes) {
@@ -1048,7 +1056,10 @@ function diasPorMoto(ordenes, pagados) {
     const dia = armarDiaMoto(ords, pagadoDe.get(k));
     const id = Number(idMoto);
     if (!porMoto.has(id)) porMoto.set(id, []);
-    porMoto.get(id).push({ fecha, resumen: dia.resumen, totales: dia.totales, liquidado: dia.liquidado });
+    const d = { fecha, resumen: dia.resumen, totales: dia.totales, liquidado: dia.liquidado };
+    /* D-041 (solo el detalle de UN moto, que trae rv): revisión y ajuste del día */
+    if (rv) d.caja_dia = rv.dia(fecha);
+    porMoto.get(id).push(d);
   }
   for (const dias of porMoto.values()) dias.sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
   return porMoto;
@@ -1068,7 +1079,19 @@ function sumarDiasMoto(dias) {
   const totales = {};
   for (const k of Object.keys(cent)) totales[k] = aSoles(cent[k]);
   totales.ordenes_pagadas = dias.reduce((n, d) => n + (d.totales.ordenes_pagadas || 0), 0);
-  return { resumen, totales, dias: dias.length, dias_liquidados: liquidados, difiere };
+  const suma = { resumen, totales, dias: dias.length, dias_liquidados: liquidados, difiere };
+  /* D-041: los días con algo en revisión y la suma de los ajustes */
+  if (dias.some(d => d.caja_dia)) {
+    let ajuste = 0, enRevision = 0;
+    for (const d of dias) {
+      if (!d.caja_dia) continue;
+      ajuste += aCentimos(d.caja_dia.ajuste);
+      if (d.caja_dia.revision || d.caja_dia.ordenes_en_revision) enRevision++;
+    }
+    suma.ajuste = aSoles(ajuste);
+    suma.dias_en_revision = enRevision;
+  }
+  return suma;
 }
 
 function leerPeriodo(q) {
@@ -1135,11 +1158,12 @@ router.get('/motorizados/:id/dias', async (req, res) => {
       if (!d) return res.json({ desde: '', hasta, dias: [], periodo: sumarDiasMoto([]) });
       desde = d;
     }
-    const [ordenes, pagados] = await Promise.all([
+    const [ordenes, pagados, rv] = await Promise.all([
       ordenesMotosPeriodo(pool, { desde, hasta, idMoto }),
       diasPagadosMoto(pool, { desde, hasta, idMotorizado: idMoto }),
+      revisionCajaDe(pool, 'moto', idMoto),
     ]);
-    const dias = diasPorMoto(ordenes, pagados).get(idMoto) || [];
+    const dias = diasPorMoto(ordenes, pagados, rv).get(idMoto) || [];
     const periodo = sumarDiasMoto(dias);
     if (req.usuario.rol === 'motorizado') {
       dias.forEach(d => { d.liquidado = liquidadoParaRol(req, d.liquidado); });
@@ -1162,11 +1186,12 @@ router.get('/motorizados/:id/reporte', async (req, res) => {
     if (!base) return;
     const { idMoto, fecha, motorizado } = base;
 
-    const [ordenes, pagados] = await Promise.all([
+    const [ordenes, pagados, rv] = await Promise.all([
       ordenesMotosPeriodo(pool, { desde: fecha, idMoto }),
       diasPagadosMoto(pool, { desde: fecha, idMotorizado: idMoto }),
+      revisionCajaDe(pool, 'moto', idMoto),
     ]);
-    const dia = armarDiaMoto(ordenes, pagados[0]);
+    const dia = armarDiaMoto(ordenes, pagados[0], rv);
 
     res.json({
       motorizado: { id: idMoto, nombre: motorizado },
@@ -1175,6 +1200,8 @@ router.get('/motorizados/:id/reporte', async (req, res) => {
       pedidos: dia.pedidos,
       totales: dia.totales,
       liquidado: liquidadoParaRol(req, dia.liquidado),
+      /* D-041: el pago del día en revisión y el AJUSTE (> 0 el moto le debe a Velox) */
+      caja_dia: rv.dia(fecha),
       r2: r2Habilitado(),
       reporte: r2Habilitado() ? await infoReporte('moto', idMoto, fecha) : null,
     });

@@ -84,6 +84,17 @@ Velox Courier — internal management system for a courier/delivery company in L
     / del moto tiene ahora Pendientes / Pagados / Todos (`miCajaPestana`), arranca en Todos (lo de antes).
   - **No se tocó:** Mi cuenta, Gestión / Motorizado, Clientes / Tiendas, reportes y `GET /caja/dias` (este ya
     trataba el saldo 0 como no pendiente).
+  - **OJO al desplegar: `pm2 restart velox` es OBLIGATORIO.** El 9/12 en local, con el 3000 sin reiniciar
+    (arrancado 15:35, antes de `aec29a5`) y el `js/caja.js` nuevo: LUPO "Pendiente · 1 día" en la lista y "No
+    hay días pendientes" en el detalle, MILDRED "Pendiente" con saldo 0 y "Ver el detalle" en vez de "Marcar
+    pagado". Era el servidor viejo (sin `en_pendientes` / `dias_pagables`), no la regla. Arreglo de defensa
+    (commit siguiente): si el servidor no manda esos campos, `_diaEnPestanaCaja` y el botón usan la regla de
+    antes (no esconden días en NO). "Ver el detalle" es a propósito solo cuando la fila tiene días pendientes
+    pero ninguno se puede pagar (solo AJUSTE / revisión / órdenes en proceso).
+  - **Suite c34** (`prueba_c34_api.js`, en `correr_todo.sh`): para TODAS las tiendas y motos y dos períodos,
+    lista = detalle (días pendientes, saldo pendiente = suma de los días, todo día con pendiente ≠ 0 en
+    Pendientes, pestañas, días pagados, "Al día"). 9/12: 1652 OK (186 dueño × período, 216 días, 168 con saldo
+    ≠ 0, 20 sin saldo); contra el 3000 sin reiniciar daba 922 fallas.
   - **Probado el 9/12** (3001, base local): regla con 9 casos (en 0, en 0 con orden en proceso, en 0 que cambió,
     NO, pagado, AJUSTE, revisión del día, orden en revisión, por orden); 10 tiendas con solo días en 0 (ej. AC
     PRODUCTS STORE): fuera de Pendientes, en Pagados "Al día" con "SÍ · sin saldo" y botones en S/ 0.00; moto

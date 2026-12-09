@@ -385,9 +385,15 @@ function _pestanaDiasCaja(lado) { return lado === 'moto' ? _motoFiltroPago : _ca
    servidor, claseDia: Pendientes = NO, EN REVISIÓN y AJUSTE; Pagados = SÍ
    y sin saldo) */
 function _diaEnPestanaCaja(d, pestana) {
-  if (pestana === 'pendientes') return !!d.en_pendientes;
-  if (pestana === 'pagados') return !!d.en_pagados;
-  return true;
+  if (pestana === 'todos') return true;
+  /* Un servidor que todavía no manda en_pendientes / en_pagados (no se
+     reinició después de actualizar): la regla de antes, así no esconde
+     días en NO. */
+  if (d.en_pendientes === undefined) {
+    var pendiente = d.estado === 'pendiente' || d.estado === 'revision' || !!_numCaja(d.ajuste);
+    return pestana === 'pendientes' ? pendiente : !pendiente;
+  }
+  return pestana === 'pendientes' ? !!d.en_pendientes : !!d.en_pagados;
 }
 
 function _nuevoDetalleDiasCaja() {
@@ -764,7 +770,8 @@ window.pintarTiendasCaja = function() {
       : '<span class="caja-chip pendiente">Pendiente</span>' +
         '<div class="caja-tenue" style="font-size:11px;margin-top:3px">' + t.dias_pendientes + ' día' + (t.dias_pendientes === 1 ? '' : 's') + '</div>';
     /* dias_pagables: con saldo, sin órdenes en proceso ni nada en revisión */
-    var accion = t.dias_pagables > 0
+    /* sin dias_pagables (servidor sin reiniciar): como antes */
+    var accion = (t.dias_pagables === undefined ? t.dias_pendientes : t.dias_pagables) > 0
       ? '<button class="btn-pagar" onclick="marcarTiendaPagada(' + t.id + ',this)">Marcar pagado</button>'
       : t.dias_pendientes > 0
         ? '<span class="caja-tenue" style="font-size:12px">Ver el detalle</span>'

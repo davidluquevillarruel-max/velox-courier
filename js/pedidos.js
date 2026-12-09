@@ -215,7 +215,10 @@ function _filaOrdenPedido(o, opciones) {
      data-sin-asignar: el chip "Sin asignar" (js/filters.js); las
      anuladas no cuentan aunque no tengan motorizado. */
   var sinAsignar = !o.motorizado && o.estado !== 'anulado';
-  return '<tr data-id="' + o.id + '"' + (sinAsignar ? ' data-sin-asignar="1"' : '') + '>' +
+  /* data-tienda / data-motorizado: el nombre exacto para los filtros
+     (js/filters.js); la celda puede traer más texto ("Por completar") */
+  return '<tr data-id="' + o.id + '"' + (sinAsignar ? ' data-sin-asignar="1"' : '') +
+    ' data-tienda="' + escHTML(o.tienda || '') + '" data-motorizado="' + escHTML(o.motorizado || 'Sin asignar') + '">' +
     '<td><strong>#' + o.codigo + '</strong>' + _iconoFotoProducto(o.foto_producto_url, o.codigo) + _iconoEvidenciaPendiente(o) + '</td>' +
     '<td>' + tiendaHTML + '</td>' +
     '<td>' + (o.dest_nombre || '—') + '</td>' +

@@ -10,11 +10,30 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 9 de diciembre de 2026 (deploys del 9/12 hechos: D-039 / D-040 / D-041 y Almacén con fotos y filtros; su detalle pasó a `HISTORIAL.md`).
+Última actualización: 9 de diciembre de 2026 (arreglo: el filtro por tienda dejaba afuera las órdenes de ráfaga "Por completar").
 
-- **Sin deploys ni migraciones pendientes (9/12/2026). Último commit en producción: `7f8427c`.** El 9/12
-  entraron D-039, D-040 y D-041 (madrugada, `f4a72fc`, con sus 3 migraciones) y el Almacén con fotos, filtros
-  e "Historial de inventario" (`7f8427c`, sin migración); el detalle está en `HISTORIAL.md`.
+- **Sin migraciones pendientes. Último commit en producción: `7f8427c`** (deploys del 9/12: D-039, D-040 y
+  D-041 de madrugada, `f4a72fc`, con sus 3 migraciones, y el Almacén con fotos y filtros; detalle en `HISTORIAL.md`).
+
+- **DEPLOY PENDIENTE: arreglo del filtro por tienda con órdenes "Por completar" (9/12, subido el 9/12; SOLO
+  frontend: `git pull`, sin `pm2 restart`).** `js/filters.js`, `js/pedidos.js`.
+  - **Causa:** `filtrarTablaOrdenes` comparaba el TEXTO de la celda de tienda contra la tienda elegida. En una
+    orden de ráfaga con datos pendientes, `_filaOrdenPedido` pinta en esa celda la tienda + la etiqueta
+    "⚡ Por completar", así que el texto era "VELOX  Por completar" ≠ "VELOX" y la fila quedaba escondida.
+  - **Arreglo:** la fila lleva `data-tienda` y `data-motorizado` (el nombre exacto; sin moto, "Sin asignar",
+    como decía la celda) y el filtro compara contra eso (si una tabla no los trae, sigue usando el texto de la
+    celda). Vale para Todos los pedidos y Pendiente devolución (las dos usan `_filaOrdenPedido`).
+  - **Revisado sin cambios:** buscador (texto de toda la fila), chip "Sin asignar" (`data-sin-asignar`),
+    estado y sub-estado (etiquetas de siempre), fechas (las filtra el servidor); Asignación y Almacén comparan
+    `o.tienda` / `p.tienda` directo; Clientes / Tiendas las trae del servidor (`GET /tiendas/:id/ordenes` no las
+    excluye); Devolución Tienda pinta la tienda sola. "Autoasignar todos" deja afuera las "Por completar" a
+    propósito (no se pueden repartir sin datos).
+  - **Probado el 9/12** (3001, con las 26 órdenes de ráfaga reales de la base local del 19/11): con la regla
+    vieja, 2BLEA daba 0; ahora 2BLEA 9, AELE 9, AELE + ALEX 3, AELE + chip "Sin asignar" 6 (= su contador), AELE
+    + estado En proceso 9, + "por completar" en el buscador 9, + "c-1309" 1; Asignación AELE las 6 sin moto,
+    Almacén e historial de inventario AELE con las suyas, Clientes / Tiendas AELE 19/11 las 9. Con toques reales
+    en el combo de tienda, en PC (2BLEA) y a 375 px (ADDIR, 8, sin deslizar de costado). Usuarios de prueba
+    borrados, 3001 apagado.
 
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 9/12/2026, D-009 a
   D-041, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle

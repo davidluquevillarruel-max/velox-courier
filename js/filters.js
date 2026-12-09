@@ -54,10 +54,19 @@ function filtrarTablaOrdenes(cfg) {
 
     var checks = [!texto || row.textContent.toLowerCase().includes(texto)];
 
+    /* Tienda y motorizado: el nombre exacto que trae la fila
+       (data-tienda / data-motorizado, ver _filaOrdenPedido) y, si no lo
+       trae, el texto de la celda. Así una orden de ráfaga "Por completar"
+       (la celda dice "VELOX ⚡ Por completar") sigue saliendo al filtrar
+       por VELOX (9/12). */
+    var dato = function(atributo, col) {
+      var v = row.getAttribute(atributo);
+      return v != null ? v : celdas[col].textContent.trim();
+    };
     if (cols.tienda != null)
-      checks.push(!tienda || celdas[cols.tienda].textContent.trim() === tienda);
+      checks.push(!tienda || dato('data-tienda', cols.tienda) === tienda);
     if (cols.motorizado != null)
-      checks.push(!motorizado || celdas[cols.motorizado].textContent.trim() === motorizado);
+      checks.push(!motorizado || dato('data-motorizado', cols.motorizado) === motorizado);
     if (cols.estado != null)
       checks.push(!estado || celdas[cols.estado].textContent.trim() === estado);
     if (cols.condicion != null)

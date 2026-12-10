@@ -170,6 +170,8 @@ function _initFechaRepartoAsig() {
 /* Cuerpo del PATCH /asignar: el motorizado y, si la eligió un
    gestor, la fecha de reparto (el motorizado no la manda) */
 function _cuerpoAsignar(nombreMoto) {
+  /* "ALMACÉN · No salió" (D-047): no es un moto, sin fecha */
+  if (nombreMoto === NOMBRE_ALMACEN_NO_SALIO) return { almacen: true };
   var cuerpo = { motorizado: nombreMoto };
   var bloque = document.getElementById('bloque-fecha-reparto-asig');
   var inp    = document.getElementById('f-fecha-reparto-asig');
@@ -190,7 +192,9 @@ async function _errorAsignar(r, generico) {
    el filtro de búsqueda que esté activo (ver _getOrdenesPendientesFiltradas). */
 function _getOrdenesPendientes() {
   return ORDENES_ASIG.filter(function(o) {
-    return !o.motorizado || o.motorizado.trim() === '';
+    /* Las "no salió" no son pendientes: están en ALMACÉN (D-047) y se
+       reasignan a mano (tampoco las toma "Autoasignar todos") */
+    return (!o.motorizado || o.motorizado.trim() === '') && !o.no_salio;
   });
 }
 
@@ -250,6 +254,13 @@ window.filtrarPoolAsignacion = function() {
    arriba (_compararPorAsignacion, en js/motorizados.js) */
 function _getOrdenesAsignadas(nombreMoto) {
   if (!nombreMoto) return [];
+  /* "ALMACÉN · No salió": las que volvieron sin salir y siguen en proceso
+     (las canceladas van a Devolución Tienda) */
+  if (nombreMoto === NOMBRE_ALMACEN_NO_SALIO) {
+    return ORDENES_ASIG.filter(function(o) {
+      return o.no_salio && !o.motorizado && o.estado === 'en-proceso';
+    }).sort(_compararPorAsignacion);
+  }
   return ORDENES_ASIG.filter(function(o) {
     return o.motorizado && o.motorizado.trim().toUpperCase() === nombreMoto.trim().toUpperCase()
       && o.estado !== 'entregado'
@@ -274,9 +285,13 @@ function _badgeEstadoAsig(estado) {
 ════════════════════════════════════════════ */
 function _initComboMotoAsig() {
   _comboMotoAsig = initComboBuscable('moto-select', function() {
-    return MOTORIZADOS_ASIG.filter(function(m){ return m.activo; }).map(function(m) {
+    var motos = MOTORIZADOS_ASIG.filter(function(m){ return m.activo; }).map(function(m) {
       return { value: m.nombre, label: m.nombre + (m.zona ? ' — ' + m.zona : '') };
     });
+    /* Gestores: primero "ALMACÉN · No salió" (no es un moto, D-047) */
+    var sesion = _obtenerSesionAsig();
+    var esGestor = !sesion || sesion.rol !== 'motorizado';
+    return esGestor ? [{ value: NOMBRE_ALMACEN_NO_SALIO, label: NOMBRE_ALMACEN_NO_SALIO }].concat(motos) : motos;
   }, function() {
     _renderPoolAsignados();
     _actualizarContadores();
@@ -422,7 +437,9 @@ function _renderPoolAsignados() {
 
   if (asignadas.length === 0) {
     if (emptyMsg) {
-      emptyMsg.textContent = 'Sin órdenes asignadas a ' + nombreMoto;
+      emptyMsg.textContent = nombreMoto === NOMBRE_ALMACEN_NO_SALIO
+        ? 'No hay órdenes que hayan vuelto al almacén sin salir'
+        : 'Sin órdenes asignadas a ' + nombreMoto;
       emptyMsg.style.display = 'block';
     }
     return;
@@ -450,10 +467,12 @@ function _renderPoolAsignados() {
               'onclick="abrirReasignar(' + o.id + ')" title="Reasignar a otro motorizado">' +
               '<i class="ti ti-arrows-exchange"></i> Reasignar' +
             '</button>' +
+            /* Una "no salió" sale de ALMACÉN solo con un moto (Reasignar) */
+            (o.no_salio ? '' :
             '<button class="btn btn-danger btn-sm" style="font-size:11px;padding:4px 8px" ' +
               'onclick="desasignarOrden(' + o.id + ')" title="Quitar asignación">' +
               '<i class="ti ti-x"></i>' +
-            '</button>' +
+            '</button>') +
           '</div>'
         : '');
     pool.appendChild(item);
@@ -486,7 +505,9 @@ window.asignarOrden = async function(ordenId) {
     _renderPoolPendientes();
     _renderPoolAsignados();
     _actualizarContadores();
-    if (typeof showNotif === 'function') showNotif('#' + ordenId + ' asignado a ' + nombreMoto);
+    if (typeof showNotif === 'function') {
+      showNotif('#' + ordenId + (nombreMoto === NOMBRE_ALMACEN_NO_SALIO ? ' volvió al almacén (no salió)' : ' asignado a ' + nombreMoto));
+    }
   } catch (err) {
     if (typeof showNotif === 'function') showNotif(err.message || 'Error al asignar el pedido', 5000);
   }
@@ -696,13 +717,34 @@ window.autoAsignar = async function() {
 ════════════════════════════════════════════ */
 window.abrirReasignar = function(ordenId) {
   _reasignandoOrdenId = ordenId;
-  var orden = ORDENES_ASIG.find(function(o){ return o.id === ordenId; });
+  /* El id llega como TEXTO (BIGINT, ver CLAUDE.md) y el botón lo pasa como
+     número: se comparan como texto (con === nunca se encontraba) */
+  var orden = ORDENES_ASIG.find(function(o){ return String(o.id) === String(ordenId); });
   if (!orden) return;
 
   var lista = document.getElementById('reasignar-lista');
   if (!lista) return;
 
   lista.innerHTML = '';
+  /* Primera fila: "ALMACÉN · No salió" (D-047), si todavía no lo está */
+  if (!orden.no_salio) {
+    var filaAlm = document.createElement('div');
+    filaAlm.style.cssText =
+      'display:flex;align-items:center;justify-content:space-between;gap:8px;' +
+      'padding:10px 12px;border-radius:var(--radius-md);border:1px dashed var(--color-border-secondary);margin-bottom:10px';
+    filaAlm.innerHTML =
+      '<div style="display:flex;align-items:center;gap:10px">' +
+        '<div class="avatar" style="width:32px;height:32px;font-size:16px;background:var(--color-bg-secondary)"><i class="ti ti-building-warehouse"></i></div>' +
+        '<div>' +
+          '<div style="font-size:13px;font-weight:600">' + escHTML(NOMBRE_ALMACEN_NO_SALIO) + '</div>' +
+          '<div style="font-size:11px;color:var(--color-text-secondary)">Vuelve al almacén sin salir: no cobra delivery ni paga moto</div>' +
+        '</div>' +
+      '</div>' +
+      '<button class="btn btn-sm" onclick="confirmarReasignar(NOMBRE_ALMACEN_NO_SALIO)">' +
+        '<i class="ti ti-building-warehouse"></i> Seleccionar' +
+      '</button>';
+    lista.appendChild(filaAlm);
+  }
   var activos = MOTORIZADOS_ASIG.filter(function(m){
     return m.activo && m.nombre.toUpperCase() !== (orden.motorizado||'').toUpperCase();
   });
@@ -745,7 +787,7 @@ window.abrirReasignar = function(ordenId) {
 };
 
 window.confirmarReasignar = async function(nuevoMotoNombre) {
-  var orden = ORDENES_ASIG.find(function(o){ return o.id === _reasignandoOrdenId; });
+  var orden = ORDENES_ASIG.find(function(o){ return String(o.id) === String(_reasignandoOrdenId); });
   if (!orden) return;
 
   try {
@@ -754,7 +796,7 @@ window.confirmarReasignar = async function(nuevoMotoNombre) {
       headers: { 'Content-Type': 'application/json' },
       /* Sin fecha: pasarla a otro motorizado conserva su día de
          reparto (para cambiarlo, "Actualizar orden") */
-      body: JSON.stringify({ motorizado: nuevoMotoNombre }),
+      body: JSON.stringify(nuevoMotoNombre === NOMBRE_ALMACEN_NO_SALIO ? { almacen: true } : { motorizado: nuevoMotoNombre }),
     });
     if (!r.ok) throw await _errorAsignar(r, 'Error al reasignar el pedido');
 
@@ -764,7 +806,7 @@ window.confirmarReasignar = async function(nuevoMotoNombre) {
     _renderPoolAsignados();
     _actualizarContadores();
     if (typeof showNotif === 'function') {
-      showNotif('#' + orden.codigo + ' reasignado a ' + nuevoMotoNombre);
+      showNotif('#' + orden.codigo + (nuevoMotoNombre === NOMBRE_ALMACEN_NO_SALIO ? ' volvió al almacén (no salió)' : ' reasignado a ' + nuevoMotoNombre));
     }
   } catch (err) {
     if (typeof showNotif === 'function') showNotif(err.message || 'Error al reasignar el pedido', 5000);

@@ -10,14 +10,23 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 10 de diciembre de 2026 (lote del 10/12 desplegado; arreglo de cobrables sin moto en local, sin push).
+Última actualización: 10 de diciembre de 2026 (cobrables sin moto y "ALMACÉN · No salió" subidos: falta el deploy).
 
 - **Último commit en producción: `adc4151`** (deploy del 10/12 del lote D-042 a D-046, con la migración de facturas;
-  los bloques "DEPLOY PENDIENTE" del lote, más abajo, ya están en producción: pasan a `HISTORIAL.md` en la próxima
-  limpieza de este archivo).
+  su detalle ya está en `HISTORIAL.md`).
 
-- **SIN PUSH (10/12, esperando revisión del usuario): una orden cobrable conserva el moto que hizo el viaje
-  (servidor y frontend: `git pull` + `pm2 restart velox`, sin migración).** `server/routes/ordenes.js`,
+- **DEPLOY PENDIENTE (todo subido a `origin/main`): cobrables sin moto (`c9ce9ac`, `747fc47`) y "ALMACÉN · No
+  salió" (D-047, el último commit del push). Pasos en el servidor, en este orden:**
+  1. Copiar a mano `velox_agregar_no_salio.sql` (en la PC: `D:\courier-velox\velox_agregar_no_salio.sql`; está en
+     `.gitignore`) y correrlo con `sa`: `sqlcmd -S <servidor> -U sa -I -f 65001 -i velox_agregar_no_salio.sql`
+     (idempotente; tiene que decir "OK" y `no_salio` 0).
+  2. `git pull` (hasta el último commit).
+  3. `pm2 restart velox` (**obligatorio**: cambian `routes/ordenes.js` y `almacen.js`).
+  4. Revisar: `node scripts/verificar-cuadre-cajas.js` (CUADRA, sin "cobrables sin motorizado", "No salió: 0
+     órdenes"); Asignación con "ALMACÉN · No salió" en el selector; Actualizar orden con esa opción primero.
+
+- **Cobrables sin moto (subido el 10/12; servidor y frontend, sin migración): una orden cobrable conserva el moto
+  que hizo el viaje.** `server/routes/ordenes.js`,
   `js/motorizados.js`, `server/scripts/moto_de_ordenes_sin_moto.sql` (nuevo, SOLO LECTURA).
   - **Síntoma en producción (10/12):** el cuadre dio NO CUADRA por S/ -128.00 con 15 "cobrables sin motorizado"
     (entregado / devolución sin `id_motorizado`). Toda la diferencia es lo que esas entregadas cobraron en efectivo /
@@ -43,187 +52,42 @@ Velox Courier — internal management system for a courier/delivery company in L
     que mueve, moto sugerido (mismo criterio), días pagados; libro del almacén, reasignaciones, notificaciones y el
     total que explica del cuadre.
   - **Suite c36** (`prueba_c36_api.js`, en `correr_todo.sh`): 21 OK, no deja nada en la base.
+  - **Producción:** Velox ya corrigió a mano las 15 (todas con ALEX, el dueño, 10/12). Con el cuadre, esperar
+    CUADRA con los dos lados en 16395.91 − (pago al moto de esas 15) y, quizá, días de ALEX ya pagados como AJUSTE.
 
-- **DEPLOY PENDIENTE — LOTE DEL 10/12 (todo subido a `origin/main`; el último commit es el de docs
-  "docs: lote del 10/12 …").** Entra todo lo de abajo; el porqué de cada parte, en `DECISIONES.md` D-042 a D-046:
-  1. Filtro por tienda / moto con órdenes "Por completar" (`b8c0650`, D-042).
-  2. Caja: órdenes en proceso visibles en el día y foto referencial de un pago de varios días (`092a76d`, D-043).
-  3. Caja: pestañas Pendientes / Pagados / Todos también por día y días en S/ 0.00 "sin saldo" (`aec29a5`,
-     `0d2a93c`, D-044).
-  4. Facturas por tienda y semana, solo admin (`05dd3fc`, `24ea498`, `7d6ea95`, `c859795`, `d10af75`, D-045).
-  5. Logo y favicon (`184d441`) y fondos del login y del sistema (`d044710`) (D-046).
-
-  **Pasos en el servidor, en este orden:**
-  1. Copiar a mano `velox_agregar_facturas.sql` (en la PC: `D:\courier-velox\velox_agregar_facturas.sql`; está en
-     `.gitignore`, no viaja con el push) y correrlo con `sa`:
-     `sqlcmd -S <servidor> -U sa -I -f 65001 -i velox_agregar_facturas.sql` (idempotente).
-  2. `git pull` (hasta el último commit del lote).
-  3. `pm2 restart velox` (**obligatorio**: cambian `routes/caja.js`, `caja-revision.js`, `caja-facturas.js`,
-     `routes/facturas.js`, `routes/tiendas.js`, `r2.js` y `server.js`; con el servidor viejo, Pendientes de la Caja
-     se ve mal y Facturas da 404).
-  4. Revisar: Caja → Tiendas (Pendientes / Pagados por día), Caja → Facturas como admin, el login con el logo y el
-     fondo, el ícono de la pestaña (en incógnito) y `node scripts/verificar-cuadre-cajas.js`.
-  Las imágenes nuevas (íconos y fondos) van en el repo (`img/`): no hay que copiar nada más a mano. Los PNG
-  originales de los fondos (`img_originales/`) quedan solo en la PC.
-
-- **DEPLOY PENDIENTE: arreglo del filtro por tienda con órdenes "Por completar" (9/12, subido el 9/12; SOLO
-  frontend: `git pull`, sin `pm2 restart`).** `js/filters.js`, `js/pedidos.js`.
-  - **Causa:** `filtrarTablaOrdenes` comparaba el TEXTO de la celda de tienda contra la tienda elegida. En una
-    orden de ráfaga con datos pendientes, `_filaOrdenPedido` pinta en esa celda la tienda + la etiqueta
-    "⚡ Por completar", así que el texto era "VELOX  Por completar" ≠ "VELOX" y la fila quedaba escondida.
-  - **Arreglo:** la fila lleva `data-tienda` y `data-motorizado` (el nombre exacto; sin moto, "Sin asignar",
-    como decía la celda) y el filtro compara contra eso (si una tabla no los trae, sigue usando el texto de la
-    celda). Vale para Todos los pedidos y Pendiente devolución (las dos usan `_filaOrdenPedido`).
-  - **Revisado sin cambios:** buscador (texto de toda la fila), chip "Sin asignar" (`data-sin-asignar`),
-    estado y sub-estado (etiquetas de siempre), fechas (las filtra el servidor); Asignación y Almacén comparan
-    `o.tienda` / `p.tienda` directo; Clientes / Tiendas las trae del servidor (`GET /tiendas/:id/ordenes` no las
-    excluye); Devolución Tienda pinta la tienda sola. "Autoasignar todos" deja afuera las "Por completar" a
-    propósito (no se pueden repartir sin datos).
-  - **Probado el 9/12** (3001, con las 26 órdenes de ráfaga reales de la base local del 19/11): con la regla
-    vieja, 2BLEA daba 0; ahora 2BLEA 9, AELE 9, AELE + ALEX 3, AELE + chip "Sin asignar" 6 (= su contador), AELE
-    + estado En proceso 9, + "por completar" en el buscador 9, + "c-1309" 1; Asignación AELE las 6 sin moto,
-    Almacén e historial de inventario AELE con las suyas, Clientes / Tiendas AELE 19/11 las 9. Con toques reales
-    en el combo de tienda, en PC (2BLEA) y a 375 px (ADDIR, 8, sin deslizar de costado). Usuarios de prueba
-    borrados, 3001 apagado.
-
-- **DEPLOY PENDIENTE (subido el 10/12): Caja — cuáles órdenes traban un día y foto de un pago de varios días (9/12; servidor y
-  frontend: `git pull` + `pm2 restart velox`, sin migración).** `server/routes/caja.js`, `js/caja.js`,
-  `pages/caja.html`, `server/scripts/listar_ordenes_en_proceso.sql` (nuevo, SOLO LECTURA).
-  - **"N órdenes en proceso" (causa):** el servidor cuenta bien (estado `en-proceso`, mismo día `fecha_reparto`
-    que la Caja y Todos los pedidos, misma tienda con moto / mismo moto; no cuenta anuladas, cerradas ni otra
-    tienda), pero la lista del día de la Caja solo trae las CERRADAS (`ESTADOS_COBRABLES`), así que la que
-    traba el día no se ve: el usuario ve 13 entregadas y no la 14ª. Ejemplo local: ADDIR 14/11 muestra 2
-    (C-1277 y C-1281, ausentes) y lo trababan C-1287 y C-1288, sus REINTENTOS (copias) para el mismo 14/11
-    con ALEX, nunca cerrados. En producción además las ráfaga "Por completar" con moto no salían en Todos los
-    pedidos al filtrar por tienda (arreglado en `b8c0650`, deploy pendiente arriba). No se cambió la regla:
-    son órdenes de verdad abiertas (al cerrarse cambian la plata del día).
-  - **Arreglo:** `diasEnProceso` devuelve Map fecha → [órdenes] (id, código, moto, tienda, estado,
-    `por_completar`); `por-dia` manda `en_proceso` (cuántas) + `en_proceso_ordenes`, y `dias_en_proceso` lleva
-    `lista`. El aviso del día, el de arriba de los botones y la ventana de pagar muestran `#código · moto ·
-    En proceso · dd/mm` (y la tienda en la Caja del moto), con link para gestores (`abrirOrdenEnProcesoCaja` →
-    "Actualizar orden").
-  - **Foto de un pago de varios días:** `liquidadosPorDia` suma `pago_varios` { dias, desde, hasta, total } (días
-    pagados de esa liquidación en `caja_pagos_*` y su monto total); debajo de la miniatura y en el título del
-    visor: "Foto referencial del dd/mm al dd/mm · pago total S/ x". Un pago de un día queda como antes. No se
-    tocó la foto de un pago EN REVISIÓN.
-  - **Probado el 9/12** (3001, base local): ADDIR 14/11 lista C-1287/C-1288 en el día y arriba, link real abre
-    "Actualizar orden #C-1287" (cerrada sin guardar); Caja del moto ALEX lista las 7 del 14/11 con su tienda;
-    pago de ALEX de 2 días (20/10 y 28/10, liquidación 20032) con el texto debajo y en el visor (toque real),
-    03/11 de un día sin texto; PC y 375 px sin deslizar de costado; como tienda (PRUEBA CAJA) la API devuelve sus
-    2 (PRB-13, PRB-18). La consulta SQL probada contra la base local. Usuarios de prueba borrados, 3001 apagado.
-
-- **DEPLOY PENDIENTE (subido el 10/12): Caja — las pestañas filtran los DÍAS y los días en S/ 0.00 no se pagan (9/12; servidor y
-  frontend: `git pull` + `pm2 restart velox`, sin migración).** `server/caja-revision.js`, `server/routes/caja.js`,
-  `js/caja.js`, `pages/caja.html`.
-  - **Regla única de cada día: `claseDia(e, enProceso)`** (`caja-revision.js`) → `en_pendientes` (NO, EN REVISIÓN
-    del día o de una orden, AJUSTE, o trabado por órdenes en proceso), `en_pagados` (pagado con su día, todas
-    pagadas solas, o sin saldo) y `sin_saldo` (órdenes sin pagar TODAS en 0, sin órdenes en proceso ni nada en
-    revisión). Un día pagado con AJUSTE va en las dos pestañas. La usan `por-dia` (cada día trae
-    `en_pendientes` / `en_pagados`; el estado `sin_saldo` se pinta "SÍ · sin saldo" en gris) y las listas
-    `GET /caja/tiendas` y `/motorizados` (`clasesDiasLista` = `estadoDiasTodos`, el `estadoDias` de todos los
-    dueños de una vez, + `enProcesoPorDuenio`).
-  - **Listas:** Pendientes = dueños con algún día pendiente (también solo un AJUSTE o un pago en revisión; su
-    saldo suma el ajuste); Pagados = con algún día en SÍ; una orden sin pagar de un día sin saldo cuenta como
-    pagada. "Pagado" del chip pasa a "Al día". El botón "Marcar pagado" de la fila usa `dias_pagables` (tienda) /
-    `dias_liquidables` (moto) = días con saldo, sin órdenes en proceso ni revisión. Los KPIs no cambiaron.
-  - **Pago:** `pagableDias` salta los días sin saldo (no se pagan ni se guardan: no hay fila en `caja_pagos_*`);
-    si un día en 0 cambia después, pasa a pendiente solo (no queda nada guardado que dé AJUSTE).
-  - **Pantalla:** `_detalleDiasHTML` muestra los días de la pestaña (`_pestanaDiasCaja`, `_diaEnPestanaCaja`) y
-    pagina de a 15 sobre esos. "Quedarse donde estaba": `st.fijos` guarda los días ya vistos en la pestaña; si
-    uno se paga / aprueba sigue en su lugar con `.caja-fila-salio` (tenue) hasta cerrar el detalle o cambiar de
-    pestaña o de período (`st.fijosClave`); `_guardarDetalleDias` los conserva al recargar. La Caja de la tienda
-    / del moto tiene ahora Pendientes / Pagados / Todos (`miCajaPestana`), arranca en Todos (lo de antes).
-  - **No se tocó:** Mi cuenta, Gestión / Motorizado, Clientes / Tiendas, reportes y `GET /caja/dias` (este ya
-    trataba el saldo 0 como no pendiente).
-  - **OJO al desplegar: `pm2 restart velox` es OBLIGATORIO.** El 9/12 en local, con el 3000 sin reiniciar
-    (arrancado 15:35, antes de `aec29a5`) y el `js/caja.js` nuevo: LUPO "Pendiente · 1 día" en la lista y "No
-    hay días pendientes" en el detalle, MILDRED "Pendiente" con saldo 0 y "Ver el detalle" en vez de "Marcar
-    pagado". Era el servidor viejo (sin `en_pendientes` / `dias_pagables`), no la regla. Arreglo de defensa
-    (commit siguiente): si el servidor no manda esos campos, `_diaEnPestanaCaja` y el botón usan la regla de
-    antes (no esconden días en NO). "Ver el detalle" es a propósito solo cuando la fila tiene días pendientes
-    pero ninguno se puede pagar (solo AJUSTE / revisión / órdenes en proceso).
-  - **Suite c34** (`prueba_c34_api.js`, en `correr_todo.sh`): para TODAS las tiendas y motos y dos períodos,
-    lista = detalle (días pendientes, saldo pendiente = suma de los días, todo día con pendiente ≠ 0 en
-    Pendientes, pestañas, días pagados, "Al día"). 9/12: 1652 OK (186 dueño × período, 216 días, 168 con saldo
-    ≠ 0, 20 sin saldo); contra el 3000 sin reiniciar daba 922 fallas.
-  - **Probado el 9/12** (3001, base local): regla con 9 casos (en 0, en 0 con orden en proceso, en 0 que cambió,
-    NO, pagado, AJUSTE, revisión del día, orden en revisión, por orden); 10 tiendas con solo días en 0 (ej. AC
-    PRODUCTS STORE): fuera de Pendientes, en Pagados "Al día" con "SÍ · sin saldo" y botones en S/ 0.00; moto
-    PRUEBA CAJA: Pendientes 05 (NO, en proceso), 03 (AJUSTE), 01 (EN REVISIÓN, pagado por el moto); Pagados 03,
-    02; Todos los 4; al aprobar el 01 queda en Pendientes tenue en SÍ y pasa a Pagados al cambiar de pestaña
-    (toque real); paginación con 2 por página: 1 / 2 / 2 páginas; Caja del moto con sus pestañas a 375 px; PC
-    y 375 px sin deslizar de costado. c29 60/60, c30 65/65, c31 107/107, cuadre 818.50 = 818.50. Datos de
-    prueba borrados (el estado final de la autogestión igual que antes: 3 días, 4 avisos).
-
-- **DEPLOY PENDIENTE (subido el 10/12): Facturas por tienda (9/12; MIGRACIÓN `velox_agregar_facturas.sql` + servidor y frontend:
-  migración con `sa` ANTES del `git pull`, después `pm2 restart velox`).** Commits `05dd3fc` (campo), `24ea498`
-  (servidor), `7d6ea95` (cola), `c859795` (pestaña), `d10af75` (archivos ordenados por id numérico + docs).
-  - **Campo "Factura" SÍ / NO** en "Editar tienda cliente" (`tiendas.factura`, BIT 0): solo lo ve y lo cambia el
-    admin (`routes/tiendas.js` no lo manda a otros roles; el PUT del operador no lo pisa: `ISNULL(@factura, factura)`).
-  - **Pestaña Caja → "Facturas"** (`js/facturas.js`, solo admin; `routes/facturas.js` en `/api/caja/facturas` con
-    `requireRol('admin')`): tiendas con Factura = SÍ, una fila por tienda y semana (lunes a domingo, por
-    `fecha_reparto`), servicio de Velox = delivery (base + adicional) de entregado / ausente / devolución con
-    `calcularOrdenCaja` (`server/caja-facturas.js`). El prepago cuenta igual (se muestra "N prepagos"). Filtro de período
-    como la Caja (semanas enteras que tocan el período); Pendientes / Facturadas / Todas (Pendientes también muestra
-    las facturadas con cambio); ojito con las órdenes de la semana. En el celular cada semana es una tarjeta.
-  - **Subir factura** (solo semanas cerradas): número, fecha de emisión (≤ hoy) y 1 a 3 archivos (PDF o foto: cámara,
-    galería o archivo; fotos comprimidas, PDF tal cual, ≤ 10 MB). Se guarda la factura (`caja_facturas`, con el monto y
-    las órdenes de ese momento) y los archivos van por la cola (`encolarArchivoFactura`) a R2
-    `facturas/tienda-<id>/factura-<id>/` (`caja_facturas_archivos`); el tamaño va firmado (`ContentLength`), si no
-    coincide R2 da 403. **Deshacer**: solo admin, con motivo (la factura queda anulada en el historial).
-  - **Monto que cambia después de facturar:** la fila en ámbar ("facturado S/ x, hoy S/ y") y un aviso
-    `factura_cambio` para `admins` en Notificaciones ("Abrir" lleva a la semana; "Entendido" lo cierra y no vuelve
-    con la misma diferencia). Lo abre / actualiza / cierra `revisarFacturasTienda`, llamado desde
-    `revisarCajaTrasOrden`. Una orden nueva cargada en una semana ya facturada avisa recién cuando se toca una
-    orden de esa tienda. La plata de la Caja no cambia. Mi cuenta (tienda) no ve facturas por ahora.
-  - **Suite c35** (`prueba_c35_api.js`, en `correr_todo.sh`): 69 OK, no deja nada en la base.
-  - **Probado el 9/12** (3001, PRUEBA CAJA con Factura = SÍ): semana 28/09 13 órdenes S/ 130 (3 prepagos), 05/10
-    S/ 10; subir con toques reales (sin archivo pide uno, un PDF de 11 MB y un .txt quedan afuera), ámbar + aviso al
-    pasar PRB-18 a ausente y "Abrir" desde Notificaciones, Deshacer con motivo (cierra el aviso), operador sin pestaña
-    y 403; PC y 375 px sin deslizar de costado. Subida real a R2 probada desde Node (PDF y JPG 200, tamaño mal 403):
-    **el CORS del bucket no permite `localhost:3001`**, así que desde el 3001 el navegador no puede subir (en el 3000
-    y en producción sí). **Quedaron 2 archivos de prueba en el bucket para borrar:**
-    `facturas/tienda-2280/factura-10/9fc728a2-3cf1-46e3-9ac0-00fe93f70d7f.pdf` y
-    `facturas/tienda-2280/factura-10/e11b125d-eecd-4ba7-a0c4-6052ee7ab70b.jpg`.
-
-- **DEPLOY PENDIENTE (subido el 10/12): fondos con imagen en el login y en el sistema (10/12; SOLO frontend: `git pull`, sin
-  `pm2 restart` ni migración).** `login.html`, `css/layout.css`, `img/fondo-*` (8 archivos), `.gitignore`.
-  - **Imágenes** (las PNG que dejó el usuario en `img/`, renombradas sin espacios ni acentos): "fondo iniciar sesion"
-    → `fondo-login`, "fondo iniciar sesion responsive" → `fondo-login-movil`, "plataforma fondo" →
-    `fondo-plataforma`, "plataforma fondo responsive" → `fondo-plataforma-movil`. Cada una en WebP + JPG (calidad
-    0.9, mismo tamaño en píxeles; codificadas con el propio Chrome, sin dependencias nuevas): 1.78 MB → 112 KB WebP /
-    191 KB JPG, 1.50 MB → 42 / 94 KB, 1.45 MB → 27 / 65 KB, 1.45 MB → 35 / 77 KB. **Los PNG originales quedaron en
-    `img_originales/`** (raíz del proyecto, no pública y en `.gitignore`).
-  - **Cómo se elige:** cada imagen va SOLO dentro de su media query (`min-width: 769px` PC / `max-width: 768px`
-    celular, el corte del proyecto), así el celular no baja la de PC; primero `url(.jpg)` y después
-    `image-set(url(.webp) type("image/webp"), url(.jpg) type("image/jpeg"))` (navegador moderno: solo el WebP;
-    viejo: el JPG).
-  - **Login:** imagen en el `body` (cover), tarjeta blanca centrada encima (sombra un poco más fuerte). En PC
-    `background-position: 20% center`: en 4:3 / 5:4 el recorte cae sobre la foto del local y "Envíos rápidos y
-    seguros" queda entero y antes de la tarjeta (en 16:9 no hay recorte).
-  - **Sistema:** en `.main` (es el que se desliza, así el fondo queda quieto sin `background-attachment: fixed`,
-    que falla en iPhone), cover, sin repetir; PC `75% bottom` (la moto del dibujo entera), celular `center bottom`.
-    Tarjetas, tablas y menú sin cambios (blancos).
-  - **Probado el 10/12** (3001): login en 1366×768, 1024×768, 1280×1024, 1920×1080 y 375 px; admin (Todos los
-    pedidos y Caja con la página deslizada: el fondo no se mueve), tienda (Mi cuenta) y moto (Mis entregas) en PC y
-    375 px; en cada caso la red bajó solo la imagen que corresponde (PC: `fondo-*.webp`; celular: `*-movil.webp`);
-    sin deslizar de costado; los 8 archivos 200 y `img_originales/` 404. Usuarios de prueba borrados, 3001 apagado.
-
-- **DEPLOY PENDIENTE (subido el 10/12): logo y favicon de Velox (frontend + `server/server.js`: `git pull` +
-  `pm2 restart velox`, sin migración).** `index.html`, `login.html`, `img/` (íconos nuevos), `server/server.js`.
-  - **Íconos** (ya venían hechos en `img/`, no se inventó ninguno): `favicon.ico` (16 + 32), `favicon-16x16.png`,
-    `favicon-32x32.png`, `apple-touch-icon.png` (180, iPhone), `android-chrome-192x192.png` y `-512x512.png`
-    (Android) y `site.webmanifest` (nombre "Velox Courier" / "Velox"; sus íconos apuntaban a la raíz y daban 404 con
-    la lista blanca: ahora `/img/…`). Los `<link>` van en `index.html` y `login.html` (las páginas de `pages/` se
-    cargan dentro de `index.html`, heredan el ícono).
-  - **Lista blanca:** todo vive en `img/` (ya pública). A propósito, `/favicon.ico` de la raíz sirve el de `img/` (el
-    navegador lo pide solo, ej. al abrir un JSON o un PDF del sistema); el resto de la raíz sigue en 404.
-  - **Login:** `velox_logo.jpeg` arriba del formulario (es un cuadrado de 2560 con mucho blanco: caja apaisada
-    2.3:1 de hasta 260 px con `object-fit: cover`, recorta solo el blanco y no deforma) + "Panel de gestión".
-  - **Probado el 10/12** (3001): los 7 archivos 200 con su tipo (`application/manifest+json` el manifest),
-    `/android-chrome-192x192.png`, `/site.webmanifest`, `/server.js` y `/CLAUDE.md` en la raíz siguen 404; login en
-    Chrome en PC y a 375 px (logo 260×113, tarjeta 338 px, sin deslizar de costado). **Falta que el usuario mire la
-    pestaña en incógnito** (desde aquí no se puede abrir una ventana de incógnito).
+- **"ALMACÉN · No salió" (10/12, D-047; MIGRACIÓN `velox_agregar_no_salio.sql` + servidor y frontend).**
+  `server/routes/ordenes.js`, `server/almacen.js`, `server/scripts/verificar-cuadre-cajas.js`, `js/utils.js`,
+  `js/asignacion.js`, `js/motorizados.js`, `js/pedidos.js`, `js/devolucion-tienda.js`,
+  `js/pendiente-devolucion.js`, `js/almacen.js`.
+  - **Regla:** una orden que nunca salió a reparto no cobra a la tienda ni paga a ningún moto. Marca
+    `ordenes.no_salio` (no es un moto: `NOMBRE_ALMACEN_NO_SALIO` = "ALMACÉN · No salió" solo en los selectores).
+  - **Servidor:** `PATCH /asignar` con `{ almacen: true }` (gestores) → `marcarNoSalio`: solo En proceso o
+    Cancelada (`ESTADOS_NO_SALIO`), no "por recibir"; sin moto, `no_salio = 1`, custodia almacén (motivo
+    `no_salio`, "entrada" en el libro con nota "No salió a reparto"; volver a guardar no repite el movimiento),
+    conserva el día. Asignar un moto real → `no_salio = 0` (sin fecha elegida, sale hoy); desasignar no la cambia.
+    `/estado`: una "no salió" solo En proceso / Cancelada / Anular (400 `noSalio`). `/devolver`: 400 (ya está en
+    el almacén). `/devolver-tienda`: acepta la cancelada "no salió" con `devuelto = 0` y la deja **cancelada**
+    (no "devolucion", sin moto). El moto no la ve en Asignación ni se la autoasigna (403).
+  - **Base:** `chk_ordenes_no_salio` (sin moto y en proceso / cancelada / anulada). `caja-motor.js` sin cambios: la
+    plata da 0 por estado y no entra al cuadre; `verificar-cuadre-cajas.js` informa cuántas hay y si alguna quedó mal.
+  - **Pantallas:** Asignación: "ALMACÉN · No salió" primero en el selector (gestores) con su lista (las en proceso
+    "no salió"; sin la X, salen con Reasignar), "Asignar" con esa opción, y primera fila de "Reasignar"; "Autoasignar
+    todos" y el contador de pendientes no las toman. Actualizar orden: la opción primero (prellenada si ya lo es),
+    avisa si el estado no es En proceso / Cancelado. Tablas: `celdaMotoOrden` / `nombreMotoOrden` (`js/utils.js`):
+    "No salió" en la celda, filtro por moto con la opción, fuera del chip "Sin asignar". Devolución Tienda: "Cancelado ·
+    no salió". Pendiente devolución y el botón "Devuelto": no la cuentan (`_calificaDevolucion` con `noSalio`).
+    Almacén: motivo "No salió (ALMACÉN)".
+  - **Suite c37** (`prueba_c37_api.js`, en `correr_todo.sh`): 28 OK, no deja nada en la base.
+  - **De paso, arreglado: "Reasignar" de Asignación no abría** (en producción también): el id de la orden llega como
+    TEXTO (BIGINT) y el botón lo pasaba como número, así que `o.id === ordenId` nunca la encontraba. Ahora compara
+    con `String()` (`abrirReasignar` y `confirmarReasignar`).
+  - **Probado el 10/12** (3001, clics reales): Asignación → ALEX → Reasignar → fila "ALMACÉN · No salió" (ALEX 33 →
+    32, la orden en la lista de ALMACÉN sin la X, fuera de pendientes, aviso "volvió al almacén"); Actualizar orden
+    con la opción prellenada, "Entregado" frenado con el aviso, "Cancelado" guardado; Devolución Tienda con "No salió"
+    y "Cancelado · no salió"; Todos los pedidos filtrando por "ALMACÉN · No salió" (solo esa); a 375 px el campo y
+    la lista de Asignación sin deslizar de costado. Batería completa en verde, cuadre 818.50 = 818.50. Datos de
+    prueba borrados, 3001 apagado. **No probado con clic:** "Devuelto" de Devolución Tienda (pide la foto de la
+    entrega); el mismo camino por API está en c37.
 
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 9/12/2026, D-009 a
   D-041, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle
@@ -231,10 +95,9 @@ Velox Courier — internal management system for a courier/delivery company in L
   todo) y acá queda solo lo que está en curso o falta desplegar.
 
 **Pendiente:**
-- **Corregir las 15 cobrables sin moto de producción (10/12, cuadre S/ -128.00):** correr
-  `server/scripts/moto_de_ordenes_sin_moto.sql` (solo lectura) y, DESPUÉS del deploy del arreglo, ponerles el moto
-  desde "Actualizar orden" (no con un UPDATE a mano: así corre la revisión de la Caja y nacen los AJUSTE y avisos).
-  Las que la consulta no sugiere, preguntarle a la operación. Después, `node scripts/verificar-cuadre-cajas.js`.
+- **Cuadre de producción después del deploy (10/12):** Velox ya les puso ALEX a mano a las 15 cobrables sin moto.
+  Correr `node scripts/verificar-cuadre-cajas.js`: esperar CUADRA, ninguna "cobrable sin motorizado" y, si aparecen
+  días de ALEX ya pagados que difieren, son AJUSTE (decidir si se pagan o se cierran).
 - **Ajuste de producción a revisar (9/12):** `listar-dias-difieren.js` dio 1 ajuste antes de la migración:
   tienda **VELOX (id 107), 07/11, Velox le debe S/ 96.00**. Con D-041 en producción aparece como AJUSTE
   amarillo en Caja → Tiendas y, la primera vez que se toque una orden de esa tienda, como aviso a los
@@ -308,6 +171,9 @@ Velox Courier — internal management system for a courier/delivery company in L
   desconocido como gestor); tienda / moto en la Caja con `RUTAS_DUENIO` (`soloGestoresOMotoPropio`, id SIEMPRE del
   token, `idDuenioDe`). Una ruta nueva para ellos se suma ahí. Un listado nuevo del moto usa `filtroPorRol`, no
   `filtroAsignacion`.
+- **"ALMACÉN · No salió" es una marca (`ordenes.no_salio`), no un moto** (D-047): nunca cobrable ni con moto
+  (servidor + `chk_ordenes_no_salio`). Una ruta nueva que asigne un moto real pone `no_salio = 0`; una que cambie el
+  estado respeta `ESTADOS_NO_SALIO`.
 - **Una orden cobrable (entregado / ausente / devolución) nunca queda sin moto** (`/asignar`, `/estado`,
   `/devolver-tienda`; `motoConocidoDeOrden` en `routes/ordenes.js`): sin moto no se paga el viaje y el cuadre no
   cierra. Una ruta nueva que cierre una orden o le saque el moto respeta esa regla.
@@ -396,12 +262,13 @@ Roles: `admin`, `operador`, `visor`, `tienda`, `motorizado`. `GESTORES = ['admin
 
 ## Migraciones pendientes de aplicar en producción
 
-**1. `velox_agregar_facturas.sql`** (9/12, Facturas por tienda, D-045; en la PC: `D:\courier-velox\velox_agregar_facturas.sql`; aplicada en la base local el 9/12): `tiendas.factura`
-(BIT, 0), tablas `caja_facturas` y `caja_facturas_archivos`, y en `caja_avisos` la columna `id_factura`, el tipo
-`factura_cambio` y el destinatario `admins`. Sin ella, Tiendas y la Caja dan 500 (leen `tiendas.factura`).
-Con `sa`, ANTES del `git pull`: `sqlcmd -S <servidor> -U sa -I -f 65001 -i velox_agregar_facturas.sql`.
+**1. `velox_agregar_no_salio.sql`** (10/12, "ALMACÉN · No salió", D-047; en la PC:
+`D:\courier-velox\velox_agregar_no_salio.sql`; aplicada en la base local el 10/12): `ordenes.no_salio` (BIT, 0,
+`df_ordenes_no_salio`) y la regla `chk_ordenes_no_salio` (una "no salió" no tiene moto y solo está en proceso,
+cancelada o anulada). Sin ella, Todos los pedidos, Asignación y Actualizar orden dan 500 (leen `no_salio`).
+Con `sa`, ANTES del `git pull`: `sqlcmd -S <servidor> -U sa -I -f 65001 -i velox_agregar_no_salio.sql`.
 
-(Las tres de D-039 / D-040 / D-041 se aplicaron en producción el 9/12/2026.)
+(`velox_agregar_facturas.sql` se aplicó en producción el 10/12/2026; las tres de D-039 / D-040 / D-041, el 9/12/2026.)
 
 **Las migraciones ya aplicadas en producción** (del 16/10 al 9/12/2026, con su fecha y el commit del
 deploy) están en `HISTORIAL.md`, sección "Migraciones ya aplicadas en producción".

@@ -71,6 +71,8 @@ const SQL_CUSTODIA_CALCULADA = `
       ELSE NULL END AS custodia,
     CASE
       WHEN o.estado IN ('anulado', 'devolucion') OR o.devuelto_tienda = 1 THEN NULL
+      /* "ALMACÉN · No salió" (D-047): sin moto, en el almacén */
+      WHEN o.no_salio = 1 THEN 'no_salio'
       WHEN o.estado = 'ausente' AND o.devuelto > 0
            AND NOT EXISTS (SELECT 1 FROM ordenes c WHERE c.reprogramado_de = o.id) THEN 'ausente_sin_reintento'
       WHEN o.estado = 'ausente' THEN CASE WHEN o.devuelto = 0 THEN 'ausente' ELSE NULL END

@@ -3,6 +3,27 @@
    CourierAdmin · Sistema de gestión interna
    ============================================================ */
 
+/* "ALMACÉN · No salió" (D-047): la opción de los selectores de moto
+   (Asignación y Actualizar orden) para una orden que NO salió a reparto.
+   No es un moto: el servidor la guarda como ordenes.no_salio, sin moto
+   (PATCH /asignar con { almacen: true }). */
+var NOMBRE_ALMACEN_NO_SALIO = 'ALMACÉN · No salió';
+
+/* Celda y nombre del moto de una orden en las tablas: el moto, la marca
+   "No salió" o "Sin asignar". El nombre es el que usan los filtros
+   (data-motorizado, ver js/filters.js) */
+function nombreMotoOrden(o) {
+  return o.motorizado || (o.no_salio ? NOMBRE_ALMACEN_NO_SALIO : 'Sin asignar');
+}
+function celdaMotoOrden(o) {
+  if (o.motorizado) return escHTML(o.motorizado);
+  if (o.no_salio) {
+    return '<span class="badge reprogramado" title="Volvió al almacén sin salir a reparto: no cobra delivery ni paga moto">' +
+      '<i class="ti ti-building-warehouse" aria-hidden="true"></i> No salió</span>';
+  }
+  return '<span style="color:var(--color-text-tertiary)">Sin asignar</span>';
+}
+
 /**
  * Muestra la fecha actual en el footer del sidebar.
  */

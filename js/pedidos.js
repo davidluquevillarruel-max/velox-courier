@@ -119,6 +119,8 @@ function _subEstadoOrden(o) {
   if (o.almacen_etapa === 'por_liberar') return 'por-liberar';
   /* 'devolucion' = estado final que deja "Devolución Tienda" */
   var aplica = (o.estado === 'cancelado' || o.estado === 'devolucion' || o.condicionEspecial) && parseInt(o.devuelto) > 0;
+  /* Cancelada que no salió (D-047): ya está en el almacén sin haber "vuelto" */
+  if (o.no_salio && o.estado === 'cancelado') aplica = true;
   if (!aplica) return '';
   return o.devuelto_tienda ? 'devuelto' : 'en-almacen';
 }
@@ -138,7 +140,7 @@ function _badgeSubEstado(o) {
    la orden lo necesita — el contador histórico se ve en "Actualizar",
    acá la columna es de acción, no de historial. */
 function _celdaDevuelto(o) {
-  var califica = typeof _calificaDevolucion === 'function' && _calificaDevolucion(o.estado, o.condicionEspecial, o.devuelto);
+  var califica = typeof _calificaDevolucion === 'function' && _calificaDevolucion(o.estado, o.condicionEspecial, o.devuelto, o.no_salio);
   if (!califica) {
     return '<span style="color:var(--color-text-tertiary)">—</span>';
   }
@@ -213,18 +215,19 @@ function _filaOrdenPedido(o, opciones) {
   /* data-id: lo usa "Descargar Excel/CSV" (js/exportar-pedidos.js)
      para saber qué órdenes están visibles con los filtros.
      data-sin-asignar: el chip "Sin asignar" (js/filters.js); las
-     anuladas no cuentan aunque no tengan motorizado. */
-  var sinAsignar = !o.motorizado && o.estado !== 'anulado';
+     anuladas no cuentan aunque no tengan motorizado, ni las "no salió"
+     (están en el almacén a propósito, ver D-047). */
+  var sinAsignar = !o.motorizado && !o.no_salio && o.estado !== 'anulado';
   /* data-tienda / data-motorizado: el nombre exacto para los filtros
      (js/filters.js); la celda puede traer más texto ("Por completar") */
   return '<tr data-id="' + o.id + '"' + (sinAsignar ? ' data-sin-asignar="1"' : '') +
-    ' data-tienda="' + escHTML(o.tienda || '') + '" data-motorizado="' + escHTML(o.motorizado || 'Sin asignar') + '">' +
+    ' data-tienda="' + escHTML(o.tienda || '') + '" data-motorizado="' + escHTML(nombreMotoOrden(o)) + '">' +
     '<td><strong>#' + o.codigo + '</strong>' + _iconoFotoProducto(o.foto_producto_url, o.codigo) + _iconoEvidenciaPendiente(o) + '</td>' +
     '<td>' + tiendaHTML + '</td>' +
     '<td>' + (o.dest_nombre || '—') + '</td>' +
     '<td>' + (typeof _botonWhatsApp === 'function' ? _botonWhatsApp(o.dest_telefono, o.dest_nombre, o.dest_telefono_2) : (o.dest_telefono || '—')) + '</td>' +
     '<td>' + o.distrito + '</td>' +
-    '<td>' + (o.motorizado || '<span style="color:var(--color-text-tertiary)">Sin asignar</span>') + '</td>' +
+    '<td>' + celdaMotoOrden(o) + '</td>' +
     '<td>' + _badgeEstado(o.estado) + '</td>' +
     '<td>' + _badgeCondicionEspecial(o.condicionEspecial) + '</td>' +
     '<td>' + _celdaDevuelto(o) + '</td>' +
@@ -1351,6 +1354,8 @@ function _initFiltrosPedidosTabla() {
   }, function() { filtrarTablaPedidos(); });
 
   initComboBuscable('f-filtro-motorizado-pedidos', function() {
-    return opcionesFiltroMotorizados('chk-inactivos-pedidos');
+    /* Más la marca "No salió" (no es un moto, ver D-047) */
+    return [{ value: NOMBRE_ALMACEN_NO_SALIO, label: NOMBRE_ALMACEN_NO_SALIO }]
+      .concat(opcionesFiltroMotorizados('chk-inactivos-pedidos'));
   }, function() { filtrarTablaPedidos(); });
 }

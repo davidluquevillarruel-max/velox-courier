@@ -53,6 +53,7 @@ var _ALM_MOTIVOS = {
   ausente_sin_reintento: 'Ausente sin reintento (revisar)',
   devuelto:              'Devuelto',
   recojo_pendiente:      'Recojo por hacer',
+  no_salio:              'No salió (ALMACÉN)',
 };
 var _ALM_LUGAR = { almacen: 'Almacén', moto: 'Motorizado', cliente: 'Cliente', tienda: 'Tienda',
                    traspasada: 'Pasó al reintento', sin_paquete: 'Sin paquete', anulada: 'Anulada' };

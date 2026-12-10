@@ -67,6 +67,22 @@ function diferencias(filas, saldoPorDia) {
     console.table(c.sin_motorizado);
   }
 
+  /* "ALMACÉN · No salió" (D-047): no cobran ni pagan, así que no están en
+     el cuadre. Se informa cuántas hay y si alguna quedó cobrable o con moto
+     (no debería: lo frena el servidor y chk_ordenes_no_salio) */
+  const ns = (await pool.request().query(`
+    IF COL_LENGTH('dbo.ordenes', 'no_salio') IS NULL
+      SELECT CAST(NULL AS int) AS total, CAST(NULL AS int) AS mal
+    ELSE
+      EXEC('SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN id_motorizado IS NOT NULL OR estado NOT IN (''en-proceso'', ''cancelado'', ''anulado'') THEN 1 ELSE 0 END) AS mal
+            FROM dbo.ordenes WHERE no_salio = 1')`)).recordset[0];
+  if (ns.total === null) {
+    console.log('\n"No salió": falta la migración velox_agregar_no_salio.sql');
+  } else {
+    console.log(`\n"No salió" (ALMACÉN, sin cobro): ${ns.total} órdenes${ns.mal ? ` · ${ns.mal} MAL (con moto o cobrables): revisar` : ''}`);
+  }
+
   /* Días ya pagados: guardado contra lo que da hoy */
   const porTienda = new Map(), porMoto = new Map();
   const sumar = (m, k, v) => m.set(k, (m.get(k) || 0) + v);

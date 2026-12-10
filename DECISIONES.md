@@ -1402,8 +1402,7 @@ revisión del mismo día.
 
 ## D-042 · El filtro de tienda / moto compara el dato, no el texto de la celda
 
-**Estado:** subido el 9/12/2026 (`b8c0650`), **falta el deploy** (solo frontend, entra con el lote del
-10/12, ver "Deploy pendiente" en `CLAUDE.md`).
+**Estado:** subido el 9/12/2026 (`b8c0650`), en producción desde el 10/12/2026 (deploy del lote hasta `adc4151`).
 
 **Problema.** En Todos los pedidos y Pendiente devolución, al filtrar por tienda desaparecían las órdenes de
 ráfaga "⚡ Por completar": el filtro comparaba el TEXTO de la celda ("VELOX  Por completar") contra la tienda
@@ -1415,7 +1414,7 @@ nuevos dentro de una celda ya no rompen el filtro.
 
 ## D-043 · La Caja muestra qué órdenes traban un día, y aclara la foto de un pago de varios días
 
-**Estado:** subido el 10/12/2026 (`092a76d`), **falta el deploy** (servidor: `pm2 restart velox`, sin migración).
+**Estado:** subido el 10/12/2026 (`092a76d`), en producción desde el 10/12/2026 (deploy del lote hasta `adc4151`).
 
 **Problema.** Un día con "N órdenes en proceso" no se puede pagar, pero la lista del día solo trae las órdenes
 cerradas: el usuario veía 13 entregadas y no encontraba la 14ª (en general reintentos o ráfagas "Por
@@ -1432,8 +1431,8 @@ completar" con moto). Y la foto de un pago que cubrió varios días se veía en 
 
 ## D-044 · Las pestañas de la Caja filtran también los días; un día en S/ 0.00 es "sin saldo"
 
-**Estado:** subido el 10/12/2026 (`aec29a5`, `0d2a93c`), **falta el deploy** (servidor: `pm2 restart velox`
-OBLIGATORIO, sin migración).
+**Estado:** subido el 10/12/2026 (`aec29a5`, `0d2a93c`), en producción desde el 10/12/2026 (deploy del lote hasta
+`adc4151`).
 
 **Problema.** Pendientes / Pagados filtraban las tiendas y los motos, pero el detalle mostraba todos los días
 mezclados. Y un día cuyas órdenes sin pagar daban todas S/ 0.00 quedaba "pendiente" para siempre: había que
@@ -1456,9 +1455,8 @@ diciendo cosas distintas (justo el bug que mostró c34).
 
 ## D-045 · Facturas por tienda y semana (solo admin)
 
-**Estado:** subido el 10/12/2026 (`05dd3fc`, `24ea498`, `7d6ea95`, `c859795`, `d10af75`), **falta el deploy.
-Con migración** `velox_agregar_facturas.sql` (con `sa`, `sqlcmd -I -f 65001`, ANTES del `git pull`: sin ella
-Tiendas y la Caja dan 500). Toca el servidor: `pm2 restart velox`.
+**Estado:** subido el 10/12/2026 (`05dd3fc`, `24ea498`, `7d6ea95`, `c859795`, `d10af75`), en producción desde el
+10/12/2026 (deploy del lote hasta `adc4151`, con la migración `velox_agregar_facturas.sql`).
 
 **Problema.** Algunas tiendas piden factura por el servicio de Velox y no había dónde ver qué semanas ya
 estaban facturadas, con qué número y su archivo, ni enterarse si una orden cambiaba después de facturar.
@@ -1485,8 +1483,8 @@ una orden de esa tienda. El CORS del bucket solo permite `localhost:3000` y prod
 
 ## D-046 · Imagen de Velox: logo, favicon y fondos
 
-**Estado:** logo y favicon subidos el 10/12/2026 (`184d441`); fondos subidos el 10/12/2026 (`d044710`); **falta
-el deploy** (`184d441` toca `server.js`: `pm2 restart velox`; sin migración).
+**Estado:** logo y favicon (`184d441`) y fondos (`d044710`) subidos el 10/12/2026, en producción desde el 10/12/2026
+(deploy del lote hasta `adc4151`).
 
 **Decisión.**
 - **Favicon y pantalla de inicio:** los íconos que ya venían hechos en `img/` (16, 32, `.ico`, 180 para iPhone,
@@ -1501,6 +1499,51 @@ el deploy** (`184d441` toca `server.js`: `pm2 restart velox`; sin migración).
 
 **Alternativas descartadas.** `background-attachment: fixed` (falla en iPhone): el fondo va en `.main`, que es el
 que se desliza. Elegir la imagen por JS: con CSS el navegador baja solo la que aplica, sin esperar al script.
+
+## D-047 · "ALMACÉN · No salió": órdenes que nunca salieron a reparto
+
+**Estado:** hecho el 10/12/2026, **falta el deploy. Con migración** `velox_agregar_no_salio.sql` (con `sa`,
+`sqlcmd -I -f 65001`, ANTES del `git pull`) y `pm2 restart velox`.
+
+**Problema.** Si una orden no llega a salir (antes de salir el cliente no contesta, o cancela), no se le cobra nada
+a la tienda ni se le paga a ningún moto. En el sistema no había cómo decirlo: una cancelada sin moto no se distinguía
+de una que sí salió (por ejemplo, un reprogramado al que el "Devuelto" blanco le sacó el moto), y Devolución Tienda
+pasaba toda cancelada a "devolucion", que cobra el delivery y paga el viaje (desde el arreglo de cobrables sin moto,
+además le vuelve a poner el último moto conocido).
+
+**Decisión.**
+- **Una marca, no un moto:** `ordenes.no_salio` (BIT, 0). En los selectores de moto de Asignación (selector,
+  "Asignar" y "Reasignar") y de Actualizar orden, la opción **"ALMACÉN · No salió"** manda `PATCH /asignar` con
+  `{ almacen: true }` (solo gestores). No hay un usuario ni una fila de `motorizados`: por eso no aparece en
+  Caja → Motorizados, Gestión, reportes, autoasignación ni el cuadre.
+- **Al marcarla:** sin moto (y sin `asignada_en`), `no_salio = 1`, el paquete al almacén (custodia almacén,
+  motivo `no_salio`, movimiento "entrada" en el libro con la nota "No salió a reparto", en la misma transacción).
+  Conserva su día de reparto (el día que no salió).
+- **Solo desde En proceso o Cancelada** (estados que no suman en la Caja): una entregada / ausente / devolución /
+  reprogramada / no entregada ya salió y se rechaza. Una "por recibir" primero se recibe. **Una orden que ya salió
+  una vez** (reprogramada, "Devuelto" blanco, recibida) y el día del segundo viaje no sale, también puede ir a
+  ALMACÉN y cobra 0 (decisión del usuario).
+- **La plata da 0 por estado, sin tocar `caja-motor.js`:** una "no salió" nunca puede ser cobrable ni tener moto.
+  Lo frena el servidor (`/estado` solo deja En proceso, Cancelada o Anular; `/asignar` y `/devolver-tienda`) y,
+  debajo, la base (`chk_ordenes_no_salio`). Por eso tampoco mueve el cuadre; `verificar-cuadre-cajas.js` informa
+  cuántas hay y si alguna quedó mal.
+- **Canceló antes de salir:** cancelada → Devolución Tienda la acepta aunque nunca haya "vuelto" (`devuelto = 0`)
+  y la deja **cancelada** (devuelta a la tienda), no "devolucion", y no le busca moto. No figura en Pendiente
+  devolución ni tiene "Devuelto" (ya está en el almacén; el servidor también lo rechaza).
+- **No contestó:** sigue En proceso, en ALMACÉN. Se reasigna **a mano** (Asignación → "ALMACÉN · No salió" →
+  Reasignar, o Actualizar orden): al asignarle un moto de verdad vuelve a `no_salio = 0` y, si no se elige fecha,
+  sale hoy. La autoasignación y el moto que se autoasigna no la toman. Desasignar (sin moto) no le saca la marca.
+- **Pantallas:** la celda del moto dice "No salió" (Todos los pedidos, Devolución Tienda), el filtro por moto tiene
+  "ALMACÉN · No salió", el chip "Sin asignar" no las cuenta, Almacén muestra el motivo "No salió (ALMACÉN)".
+
+**Qué NO cambia.** Las órdenes que ya existen quedan con `no_salio = 0` (incluidas las 15 cobrables sin moto
+corregidas a mano el 10/12 con ALEX): nada pagado cambia. Una cancelada que sí salió con un moto sigue pasando a
+"devolucion" en Devolución Tienda y cobra como siempre.
+
+**Alternativas descartadas.** Un moto "ALMACÉN" de mentira (aparecería en la Caja, Gestión, reportes,
+autoasignación y el cuadre como si fuera un moto, y habría que excluirlo en cada lugar). Deducir "no salió" del
+libro del almacén o de `devuelto = 0` (es ambiguo: un reprogramado al que el "Devuelto" blanco le sacó el moto
+también queda sin moto). Poner la regla en `caja-motor.js` (alcanza con que la orden nunca sea cobrable).
 
 ## D-028 · El servidor publica solo el frontend; contraseñas fuera del código
 

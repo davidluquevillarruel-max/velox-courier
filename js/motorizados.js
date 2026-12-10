@@ -743,8 +743,10 @@ var _ESTADOS_CON_DEVOLUCION = ['reprogramado', 'cancelado', 'no-entregado', 'aus
    la página "Devolución Tienda", no volver a aparecer en esta lista). */
 var _ESTADOS_UNA_SOLA_VEZ = ['ausente', 'cancelado'];
 
-function _calificaDevolucion(estado, condicionEspecial, devuelto) {
+function _calificaDevolucion(estado, condicionEspecial, devuelto, noSalio) {
   if (estado === 'anulado') return false;
+  /* "No salió" (D-047): ya está en el almacén, no hay nada que traer */
+  if (noSalio) return false;
   var yaConfirmado = parseInt(devuelto) > 0;
   if (_ESTADOS_UNA_SOLA_VEZ.includes(estado) || condicionEspecial) {
     return !yaConfirmado;
@@ -756,7 +758,7 @@ function _renderModalActualizarOrden(orden, tiendas, distritos, motorizados) {
   var overlay = document.getElementById('orden-estado-modal-overlay');
   if (!overlay) return;
 
-  var calificaDevolucion = _calificaDevolucion(orden.estado, orden.condicionEspecial, orden.devuelto);
+  var calificaDevolucion = _calificaDevolucion(orden.estado, orden.condicionEspecial, orden.devuelto, orden.no_salio);
   var vecesDevuelto = parseInt(orden.devuelto) || 0;
   _ordenActualizarBloqueaEnProceso = calificaDevolucion;
   _ordenActualizarVersion = orden.version || null;
@@ -999,7 +1001,7 @@ function _renderModalActualizarOrden(orden, tiendas, distritos, motorizados) {
 
         '<div>' +
           '<label style="font-size:12px;color:var(--color-text-secondary);display:block;margin-bottom:4px">Motorizado asignado <span style="font-weight:400;color:var(--color-text-tertiary)">(opcional)</span></label>' +
-          '<input id="f-orden-motorizado-update" class="search-box" style="width:100%" placeholder="Escribe para buscar motorizado..." value="' + (orden.motorizado||'').replace(/"/g,'&quot;') + '" />' +
+          '<input id="f-orden-motorizado-update" class="search-box" style="width:100%" placeholder="Escribe para buscar motorizado..." value="' + (orden.motorizado || (orden.no_salio ? NOMBRE_ALMACEN_NO_SALIO : '')).replace(/"/g,'&quot;') + '" />' +
         '</div>' +
 
         /* Día de reparto: el que manda en Pedidos, Motorizados y la Caja.
@@ -1056,10 +1058,12 @@ function _renderModalActualizarOrden(orden, tiendas, distritos, motorizados) {
      sin moto). Una cobrable SIN moto los lista a todos: el que hizo el
      viaje puede estar inactivo hoy (el servidor lo acepta para reparar) */
   var _reparaSinMoto = !orden.motorizado && ['entregado', 'ausente', 'devolucion'].indexOf(orden.estado) !== -1;
+  /* Primera opción: "ALMACÉN · No salió" (D-047), no es un moto */
   initComboBuscable('f-orden-motorizado-update', function() {
-    return motorizados.filter(function(m){ return m.activo || m.nombre === orden.motorizado || _reparaSinMoto; }).map(function(m) {
-      return { value: m.nombre, label: m.nombre + (m.zona ? ' — ' + m.zona : '') + (m.activo ? '' : ' (inactivo)') };
-    });
+    return [{ value: NOMBRE_ALMACEN_NO_SALIO, label: NOMBRE_ALMACEN_NO_SALIO }].concat(
+      motorizados.filter(function(m){ return m.activo || m.nombre === orden.motorizado || _reparaSinMoto; }).map(function(m) {
+        return { value: m.nombre, label: m.nombre + (m.zona ? ' — ' + m.zona : '') + (m.activo ? '' : ' (inactivo)') };
+      }));
   });
 
   initComboBuscable('f-orden-distrito-update', function() {
@@ -1706,6 +1710,16 @@ window.guardarActualizarEstadoOrden = async function() {
      no se le paga el viaje y el cuadre no cierra. El servidor también lo
      frena (/asignar y /estado); acá se avisa ANTES de mandar nada, así el
      guardado no queda a medias. El moto que se cierra solo ya es él mismo. */
+  /* "ALMACÉN · No salió" (D-047): solo En proceso (no contestó, se
+     reprograma) o Cancelado (canceló antes de salir). El servidor también
+     lo frena; acá se avisa antes de mandar nada */
+  var aAlmacen = !_esSesionMotorizado() && motorizado === NOMBRE_ALMACEN_NO_SALIO;
+  if (aAlmacen && ['en-proceso', 'cancelado'].indexOf(estado) === -1) {
+    errEl.textContent = '"' + NOMBRE_ALMACEN_NO_SALIO + '" es para órdenes que no salieron a reparto: el estado tiene que ser En proceso o Cancelado. ' +
+      'Si sí salió, elige el motorizado que la llevó.';
+    errEl.style.display = 'block';
+    return;
+  }
   if (!_esSesionMotorizado() && ['entregado', 'ausente', 'devolucion'].indexOf(estado) !== -1 && !motorizado) {
     errEl.textContent = 'Para dejarla en este estado, elige en "Motorizado asignado" el motorizado que hizo el viaje (cobra por él).';
     errEl.style.display = 'block';
@@ -1720,8 +1734,8 @@ window.guardarActualizarEstadoOrden = async function() {
        igual lo rechazaría (una orden que ya tiene motorizado no se
        puede "autoasignar" de nuevo), así evitamos ese error confuso. */
     if (!_esSesionMotorizado()) {
-      var cuerpoAsignar = { motorizado: motorizado || null };
-      if (motorizado && fechaReparto) cuerpoAsignar.fechaReparto = fechaReparto;
+      var cuerpoAsignar = aAlmacen ? { almacen: true } : { motorizado: motorizado || null };
+      if (!aAlmacen && motorizado && fechaReparto) cuerpoAsignar.fechaReparto = fechaReparto;
       await _patchOrdenConVersion(API + '/ordenes/' + _ordenActualizarId + '/asignar', cuerpoAsignar);
     }
 

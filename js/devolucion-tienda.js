@@ -22,6 +22,10 @@ var _ultimoHtmlDevolucionTienda = null;
 
 /* Motivo: "Cancelado" o la condición especial que tenga */
 function _motivoDevolucionTienda(o) {
+  /* Canceló antes de salir (D-047): vuelve cancelada, sin cobro */
+  if (o.no_salio) {
+    return '<span class="badge no-entregado" title="Se canceló antes de salir a reparto: no cobra delivery ni paga moto">Cancelado · no salió</span>';
+  }
   if (o.condicionEspecial) {
     return typeof _badgeCondicionEspecial === 'function'
       ? _badgeCondicionEspecial(o.condicionEspecial)
@@ -52,7 +56,8 @@ function _initFiltrosDevolucionTienda() {
   }, function() { filtrarTablaDevolucionTienda(); });
 
   initComboBuscable('f-filtro-motorizado-devolucion-tienda', function() {
-    return typeof opcionesFiltroMotorizados === 'function' ? opcionesFiltroMotorizados('chk-inactivos-devolucion-tienda') : [];
+    return [{ value: NOMBRE_ALMACEN_NO_SALIO, label: NOMBRE_ALMACEN_NO_SALIO }]
+      .concat(typeof opcionesFiltroMotorizados === 'function' ? opcionesFiltroMotorizados('chk-inactivos-devolucion-tienda') : []);
   }, function() { filtrarTablaDevolucionTienda(); });
 }
 
@@ -94,12 +99,12 @@ window._recargarTablaDevolucionTienda = async function(opciones) {
         '</td></tr>';
     } else {
       html = enAlmacen.map(function(o) {
-        return '<tr>' +
+        return '<tr data-tienda="' + escHTML(o.tienda || '') + '" data-motorizado="' + escHTML(nombreMotoOrden(o)) + '">' +
           '<td><strong>#' + o.codigo + '</strong></td>' +
           '<td>' + o.tienda + '</td>' +
           '<td>' + (o.dest_nombre || '—') + '</td>' +
           '<td>' + o.distrito + '</td>' +
-          '<td>' + (o.motorizado || '<span style="color:var(--color-text-tertiary)">Sin asignar</span>') + '</td>' +
+          '<td>' + celdaMotoOrden(o) + '</td>' +
           '<td>' + _motivoDevolucionTienda(o) + '</td>' +
           '<td style="font-size:12px;color:var(--color-text-secondary)">' + (typeof _celdaFechaOrden === 'function' ? _celdaFechaOrden(o) : (o.fecha_reparto || o.fecha)) + '</td>' +
           '<td>' + (typeof _badgeSubEstado === 'function' ? _badgeSubEstado(o) : 'En almacén') + '</td>' +

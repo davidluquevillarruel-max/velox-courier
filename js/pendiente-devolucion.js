@@ -66,7 +66,7 @@ window._recargarTablaPendienteDevolucion = async function(opciones) {
     var ordenes = await r.json();
 
     var filtradas = ordenes.filter(function(o) {
-      return typeof _calificaDevolucion === 'function' && _calificaDevolucion(o.estado, o.condicionEspecial, o.devuelto);
+      return typeof _calificaDevolucion === 'function' && _calificaDevolucion(o.estado, o.condicionEspecial, o.devuelto, o.no_salio);
     });
 
     var elTotal = document.getElementById('total-pendiente-devolucion');

@@ -44,6 +44,14 @@ const ROLES_ALMACEN = [...GESTORES, 'almacenero'];
    condiciones especiales aparte (ver condicion_especial) */
 const CONDICIONES_ESPECIALES = ['cambio', 'recojo', 'escoge-talla'];
 
+/* "ALMACÉN · No salió" (D-047): la orden NO salió a reparto (antes de salir
+   el cliente no contestó o canceló). No es un moto: es la marca
+   ordenes.no_salio, sin moto. Solo desde estos estados (nunca cobrables:
+   la plata da 0 por estado, sin tocar caja-motor). La base lo exige con
+   chk_ordenes_no_salio (sin moto y en proceso / cancelada / anulada). Se
+   vuelve a 0 solo al asignarle un moto de verdad (sale a reparto). */
+const ESTADOS_NO_SALIO = ['en-proceso', 'cancelado'];
+
 /* Cómo se pagó por adelantado en oficina (solo aplica si pago_velox = 'PAGADO') */
 const PAGO_VELOX_METODOS = ['efectivo', 'yape'];
 
@@ -353,7 +361,8 @@ function filtroAsignacion(usuario, request) {
   if (usuario.rol !== 'motorizado') return filtroPorRol(usuario, request);
   if (!usuario.id_motorizado) return { sql: 'AND 1 = 0' };
   request.input('scopeMoto', sql.Int, usuario.id_motorizado);
-  return { sql: `AND (o.id_motorizado = @scopeMoto OR o.id_motorizado IS NULL) AND ${SQL_ASIGNABLE}` };
+  /* Las "no salió" (ALMACÉN) no se autoasignan: las reasigna la oficina */
+  return { sql: `AND (o.id_motorizado = @scopeMoto OR (o.id_motorizado IS NULL AND o.no_salio = 0)) AND ${SQL_ASIGNABLE}` };
 }
 
 /* Quién sube una foto a la orden: los de siempre (puedeTocarOrden) y el
@@ -421,7 +430,7 @@ const SELECT_ORDEN = `
     z.nombre  AS zona,
     m.nombre  AS motorizado,
     o.dest_nombre, o.dest_telefono, o.dest_telefono_2, o.dest_direccion,
-    o.estado, o.condicion_especial AS condicionEspecial, o.devuelto, o.devuelto_tienda, o.metodo_pago, o.medio_pago, o.pago_velox, o.pago_velox_metodo,
+    o.estado, o.condicion_especial AS condicionEspecial, o.devuelto, o.devuelto_tienda, o.no_salio, o.metodo_pago, o.medio_pago, o.pago_velox, o.pago_velox_metodo,
     (SELECT TOP 1 url FROM ordenes_fotos WHERE id_orden = o.id AND tipo = 'evidencia_medio_pago' ORDER BY subido_en DESC) AS evidencia_url,
     (SELECT TOP 1 url FROM ordenes_fotos WHERE id_orden = o.id AND tipo = 'foto_producto' ORDER BY subido_en DESC) AS foto_producto_url,
     /* Medio de pago que exige foto, pero la foto todavía no llegó
@@ -1087,10 +1096,19 @@ router.patch('/:id/estado', soloAdminSiAnulada, async (req, res) => {
        datos, la marca ya se apagó y el cierre pasa. */
     const previa = await pool.request()
       .input('id', sql.BigInt, req.params.id)
-      .query(`SELECT estado, datos_pendientes, id_motorizado FROM ordenes WHERE id = @id`);
+      .query(`SELECT estado, datos_pendientes, id_motorizado, no_salio FROM ordenes WHERE id = @id`);
     if (!previa.recordset[0]) return res.status(404).json({ error: 'Orden no encontrada' });
     if (!anular && previa.recordset[0].datos_pendientes && estado !== 'en-proceso' && estado !== previa.recordset[0].estado) {
       return res.status(400).json({ error: ERROR_CIERRE_PENDIENTE, datosPendientes: true });
+    }
+    /* "No salió" (ALMACÉN): solo en proceso o cancelada. Si de verdad salió,
+       primero se elige el moto que la llevó (eso apaga la marca) */
+    if (!anular && previa.recordset[0].no_salio && !ESTADOS_NO_SALIO.includes(estado)) {
+      return res.status(400).json({
+        noSalio: true,
+        error: 'Esta orden está en "ALMACÉN · No salió": solo puede quedar En proceso o Cancelada. ' +
+               'Si sí salió a reparto, elige en "Motorizado asignado" el motorizado que la llevó.',
+      });
     }
     /* Cobrable sin moto, no (ver motoConocidoDeOrden). Anular sí: no suma en la Caja */
     if (!anular && ESTADOS_COBRABLES.includes(estado) && !previa.recordset[0].id_motorizado) {
@@ -1650,6 +1668,8 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
 
     let id_motorizado;
     let motoInactivo = false;
+    /* "ALMACÉN · No salió" (ver ESTADOS_NO_SALIO): solo gestores */
+    const aAlmacen = esGestor && req.body.almacen === true;
 
     if (esMotorizado) {
       if (!req.usuario.id_motorizado) {
@@ -1661,10 +1681,13 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
 
       const actual = await pool.request()
         .input('id', sql.BigInt, req.params.id)
-        .query(`SELECT id_motorizado FROM ordenes WHERE id = @id`);
+        .query(`SELECT id_motorizado, no_salio FROM ordenes WHERE id = @id`);
       if (!actual.recordset[0]) return res.status(404).json({ error: 'Orden no encontrada' });
       if (actual.recordset[0].id_motorizado) {
         return res.status(403).json({ error: 'Esta orden ya tiene un motorizado asignado' });
+      }
+      if (actual.recordset[0].no_salio) {
+        return res.status(403).json({ error: 'Esta orden volvió al almacén (no salió): la reasigna la oficina.' });
       }
 
       id_motorizado = req.usuario.id_motorizado; /* se autoasigna, no puede elegir a otro */
@@ -1675,7 +1698,7 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
     } else {
       const { motorizado } = req.body;
       id_motorizado = null;
-      if (motorizado) {
+      if (motorizado && !aAlmacen) {
         /* Antes un nombre desconocido desasignaba la orden sin avisar */
         const moto = await motorizadoPorNombre(pool, motorizado);
         if (!moto) return res.status(400).json({ error: `Motorizado no encontrado: ${motorizado}` });
@@ -1687,7 +1710,7 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
     const actualRes = await pool.request()
       .input('id', sql.BigInt, req.params.id)
       .query(`
-        SELECT o.id_tienda, o.id_motorizado, o.estado, o.pago_velox, o.datos_pendientes, o.almacen_etapa,
+        SELECT o.id_tienda, o.id_motorizado, o.estado, o.pago_velox, o.datos_pendientes, o.almacen_etapa, o.no_salio,
                CONVERT(varchar, o.fecha, 23)            AS fecha,
                CONVERT(varchar, o.fecha_asignacion, 23) AS fecha_asignacion,
                CONVERT(varchar, o.fecha_reparto, 23)    AS fecha_reparto,
@@ -1699,6 +1722,8 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
       `);
     const actual = actualRes.recordset[0];
     if (!actual) return res.status(404).json({ error: 'Orden no encontrada' });
+
+    if (aAlmacen) return marcarNoSalio(req, res, pool, actual);
 
     /* Una orden cobrable no queda sin moto (ver motoConocidoDeOrden):
        se puede corregir a OTRO moto, no vaciar */
@@ -1766,7 +1791,9 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
         }
         fechaAsignacion = pedida;
       } else {
-        fechaAsignacion = actual.fecha_asignacion || hoy;
+        /* Una "no salió" (D-047) que vuelve a salir sin fecha elegida
+           sale hoy, no el día que no salió */
+        fechaAsignacion = actual.no_salio ? hoy : (actual.fecha_asignacion || hoy);
       }
     }
 
@@ -1791,6 +1818,9 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
         UPDATE ordenes
         SET fecha_asignacion = @fasig,
             id_motorizado    = @moto,
+            /* Sale a reparto con un moto de verdad: deja de ser "no salió".
+               Desasignar (sin moto) la deja como estaba */
+            no_salio         = CASE WHEN @moto IS NULL THEN no_salio ELSE 0 END,
             /* asignada_en (orden de las listas del motorizado, la última
                arriba): desasignar la borra; asignarla o pasarla a OTRO
                motorizado pone ahora (Lima); el mismo motorizado la
@@ -1819,6 +1849,47 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
     res.status(500).json({ error: 'Error al asignar la orden' });
   }
 });
+
+/* PATCH /asignar con { almacen: true }: "ALMACÉN · No salió" (D-047).
+   Sin moto, no_salio = 1 y el paquete al almacén (movimiento "entrada"
+   con motivo no_salio en el libro, en la misma transacción). La fecha de
+   reparto se conserva (el día que no salió). No toca plata: solo desde
+   estados que no suman en la Caja (ESTADOS_NO_SALIO). */
+async function marcarNoSalio(req, res, pool, actual) {
+  if (!ESTADOS_NO_SALIO.includes(actual.estado)) {
+    return res.status(400).json({
+      noSalio: true,
+      error: 'Esta orden está en "' + actual.estado + '": ya salió a reparto. "ALMACÉN · No salió" es solo para órdenes ' +
+             'En proceso o Canceladas que nunca salieron.',
+    });
+  }
+  if (actual.almacen_etapa === ETAPA_POR_RECIBIR) {
+    return res.status(400).json({ error: 'El almacén todavía no recibió este paquete: primero tiene que marcarlo "Recibido".' });
+  }
+  const ifVersion = bufferDeVersion(req.body.ifVersion);
+  const filas = await enTransaccion(pool, async (tx) => {
+    const request = new sql.Request(tx).input('id', sql.BigInt, req.params.id);
+    let whereVersion = '';
+    if (ifVersion) { request.input('ifVersion', sql.VarBinary(8), ifVersion); whereVersion = ' AND row_version = @ifVersion'; }
+    const result = await request.query(`
+      UPDATE ordenes SET id_motorizado = NULL, asignada_en = NULL, no_salio = 1
+      WHERE id = @id${whereVersion}
+    `);
+    if (result.rowsAffected[0] > 0) {
+      /* Volver a guardar una que ya era "no salió" no escribe otro movimiento */
+      await sincronizarCustodia(tx, [req.params.id], actual.no_salio
+        ? { idUsuario: req.usuario.id }
+        : { idUsuario: req.usuario.id, tipo: 'entrada', nota: 'No salió a reparto' });
+    }
+    return result.rowsAffected[0];
+  });
+  if (ifVersion && filas === 0) {
+    const fresca = await conflictoDeVersion(pool, req.params.id);
+    if (!fresca) return res.status(404).json({ error: 'Orden no encontrada' });
+    return res.status(409).json({ error: 'Esta orden fue modificada por otro usuario mientras la editabas.', orden: fresca });
+  }
+  res.json({ ok: true, noSalio: true, version: await versionActualHex(pool, req.params.id) });
+}
 
 /* ── Una orden cobrable conserva el moto que hizo el viaje ────
    Entregado / ausente / devolución suman en la Caja del moto: sin moto,
@@ -1994,6 +2065,10 @@ router.patch('/:id/devolver', requireRol(...GESTORES), soloAdminSiAnulada, async
       (CONDICIONES_ESPECIALES.includes(orden.condicion_especial) && !orden.devuelto);
     if (!califica) {
       return res.status(400).json({ error: 'Esta orden ya no está pendiente de devolución.' });
+    }
+    /* "No salió" (D-047): ya está en el almacén, no hay nada que traer */
+    if (orden.no_salio) {
+      return res.status(400).json({ error: 'Esta orden no salió a reparto: ya está en el almacén (se devuelve a la tienda desde "Devolución Tienda").' });
     }
 
     const vuelveASalir = orden.estado !== 'cancelado' && !CONDICIONES_ESPECIALES.includes(orden.condicion_especial);
@@ -2201,7 +2276,7 @@ router.patch('/:id/devolver-tienda', requireRol(...ROLES_ALMACEN), soloAdminSiAn
 
     const r = await pool.request()
       .input('id', sql.BigInt, ordenId)
-      .query(`SELECT estado, condicion_especial, devuelto, devuelto_tienda, id_tienda, almacen_etapa, id_motorizado,
+      .query(`SELECT estado, condicion_especial, devuelto, devuelto_tienda, id_tienda, almacen_etapa, id_motorizado, no_salio,
                      CONVERT(varchar, fecha_reparto, 23) AS fecha_reparto
               FROM ordenes WHERE id = @id`);
     const orden = r.recordset[0];
@@ -2209,7 +2284,8 @@ router.patch('/:id/devolver-tienda', requireRol(...ROLES_ALMACEN), soloAdminSiAn
 
     const enAlmacen = orden.estado !== ESTADO_ANULADO &&
       (orden.estado === 'cancelado' || CONDICIONES_ESPECIALES.includes(orden.condicion_especial)) &&
-      orden.devuelto && !orden.devuelto_tienda;
+      /* Una cancelada que no salió ya está en el almacén sin haber "vuelto" */
+      (orden.devuelto || (orden.no_salio && orden.estado === 'cancelado')) && !orden.devuelto_tienda;
 
     if (!enAlmacen) {
       return res.status(400).json({ error: 'Esta orden no está pendiente de devolver a la tienda.' });
@@ -2224,7 +2300,8 @@ router.patch('/:id/devolver-tienda', requireRol(...ROLES_ALMACEN), soloAdminSiAn
        llegar días después de liquidarlo y bloquearla la dejaría trabada
        (la Caja no tiene "desmarcar"). Lo pagado no cambia, el día queda
        "Difiere de lo pagado" y ese viaje se resuelve a mano (D-012). */
-    const pasaADevolucion = !sumaEnCajaTienda(orden.estado);
+    /* Una que no salió (D-047) queda cancelada: no cobra delivery ni paga moto */
+    const pasaADevolucion = !sumaEnCajaTienda(orden.estado) && !orden.no_salio;
     if (pasaADevolucion) {
       const tienda = await tiendaConDiaPagado(pool, orden.id_tienda, orden.fecha_reparto);
       if (tienda) {

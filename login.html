@@ -28,12 +28,33 @@
       align-items: center;
       justify-content: center;
       min-height: 100vh;
-      background: var(--color-bg-secondary);
+      margin: 0;
+      background-color: #0b3aa8; /* el azul del fondo, mientras carga la imagen */
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+    }
+    /* Fondo de Velox: cada imagen SOLO dentro de su media query (el celular no baja la de PC).
+       Primero el JPG (navegadores viejos) y después WebP con respaldo JPG (image-set). */
+    @media (min-width: 769px) {
+      body {
+        /* 20%: en pantallas 4:3 / 5:4 el recorte del cover cae a la derecha (la foto del local) y el
+           texto de la izquierda queda entero y antes de la tarjeta; en 16:9 no hay recorte */
+        background-position: 20% center;
+        background-image: url("img/fondo-login.jpg");
+        background-image: image-set(url("img/fondo-login.webp") type("image/webp"), url("img/fondo-login.jpg") type("image/jpeg"));
+      }
+    }
+    @media (max-width: 768px) {
+      body {
+        background-image: url("img/fondo-login-movil.jpg");
+        background-image: image-set(url("img/fondo-login-movil.webp") type("image/webp"), url("img/fondo-login-movil.jpg") type("image/jpeg"));
+      }
     }
     .login-box {
       background: var(--color-bg-primary);
       border-radius: var(--radius-lg);
-      box-shadow: 0 8px 32px rgba(0,0,0,0.10);
+      box-shadow: 0 12px 40px rgba(0,0,0,0.25);
       padding: 36px 32px;
       width: 380px;
       max-width: 90vw;

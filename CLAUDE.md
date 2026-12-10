@@ -10,7 +10,7 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 10 de diciembre de 2026 (logo y favicon de Velox; subido todo lo pendiente: Caja, Facturas y logo).
+Última actualización: 10 de diciembre de 2026 (fondos con imagen en el login y en el sistema; antes: logo y favicon, y subido todo lo pendiente).
 
 - **Migración pendiente: `velox_agregar_facturas.sql` (ver abajo). Último commit en producción: `7f8427c`** (deploys del 9/12: D-039, D-040 y
   D-041 de madrugada, `f4a72fc`, con sus 3 migraciones, y el Almacén con fotos y filtros; detalle en `HISTORIAL.md`).
@@ -135,6 +135,29 @@ Velox Courier — internal management system for a courier/delivery company in L
     `facturas/tienda-2280/factura-10/9fc728a2-3cf1-46e3-9ac0-00fe93f70d7f.pdf` y
     `facturas/tienda-2280/factura-10/e11b125d-eecd-4ba7-a0c4-6052ee7ab70b.jpg`.
 
+- **SIN PUSH TODAVÍA: fondos con imagen en el login y en el sistema (10/12; SOLO frontend: `git pull`, sin
+  `pm2 restart` ni migración).** `login.html`, `css/layout.css`, `img/fondo-*` (8 archivos), `.gitignore`.
+  - **Imágenes** (las PNG que dejó el usuario en `img/`, renombradas sin espacios ni acentos): "fondo iniciar sesion"
+    → `fondo-login`, "fondo iniciar sesion responsive" → `fondo-login-movil`, "plataforma fondo" →
+    `fondo-plataforma`, "plataforma fondo responsive" → `fondo-plataforma-movil`. Cada una en WebP + JPG (calidad
+    0.9, mismo tamaño en píxeles; codificadas con el propio Chrome, sin dependencias nuevas): 1.78 MB → 112 KB WebP /
+    191 KB JPG, 1.50 MB → 42 / 94 KB, 1.45 MB → 27 / 65 KB, 1.45 MB → 35 / 77 KB. **Los PNG originales quedaron en
+    `img_originales/`** (raíz del proyecto, no pública y en `.gitignore`).
+  - **Cómo se elige:** cada imagen va SOLO dentro de su media query (`min-width: 769px` PC / `max-width: 768px`
+    celular, el corte del proyecto), así el celular no baja la de PC; primero `url(.jpg)` y después
+    `image-set(url(.webp) type("image/webp"), url(.jpg) type("image/jpeg"))` (navegador moderno: solo el WebP;
+    viejo: el JPG).
+  - **Login:** imagen en el `body` (cover), tarjeta blanca centrada encima (sombra un poco más fuerte). En PC
+    `background-position: 20% center`: en 4:3 / 5:4 el recorte cae sobre la foto del local y "Envíos rápidos y
+    seguros" queda entero y antes de la tarjeta (en 16:9 no hay recorte).
+  - **Sistema:** en `.main` (es el que se desliza, así el fondo queda quieto sin `background-attachment: fixed`,
+    que falla en iPhone), cover, sin repetir; PC `75% bottom` (la moto del dibujo entera), celular `center bottom`.
+    Tarjetas, tablas y menú sin cambios (blancos).
+  - **Probado el 10/12** (3001): login en 1366×768, 1024×768, 1280×1024, 1920×1080 y 375 px; admin (Todos los
+    pedidos y Caja con la página deslizada: el fondo no se mueve), tienda (Mi cuenta) y moto (Mis entregas) en PC y
+    375 px; en cada caso la red bajó solo la imagen que corresponde (PC: `fondo-*.webp`; celular: `*-movil.webp`);
+    sin deslizar de costado; los 8 archivos 200 y `img_originales/` 404. Usuarios de prueba borrados, 3001 apagado.
+
 - **DEPLOY PENDIENTE (subido el 10/12): logo y favicon de Velox (frontend + `server/server.js`: `git pull` +
   `pm2 restart velox`, sin migración).** `index.html`, `login.html`, `img/` (íconos nuevos), `server/server.js`.
   - **Íconos** (ya venían hechos en `img/`, no se inventó ninguno): `favicon.ico` (16 + 32), `favicon-16x16.png`,
@@ -238,7 +261,8 @@ Velox Courier — internal management system for a courier/delivery company in L
   `_GRUPOS_FOTOS_ORDEN` (con `titulo` y `columna`) y `_EXPORT_COLUMNAS_FOTOS`. Siempre por la cola a R2 (ver
   "Fotos" abajo).
 - **Carpeta pública nueva:** `CARPETAS_PUBLICAS` en `server/server.js` (todo lo demás da 404). En la raíz solo
-  `index.html`, `login.html` y `/favicon.ico` (servido desde `img/`); un ícono o manifest nuevo va en `img/`.
+  `index.html`, `login.html` y `/favicon.ico` (servido desde `img/`); un ícono, manifest o fondo nuevo va en `img/`
+  (imágenes optimizadas: WebP + JPG; los originales pesados en `img_originales/`, que no es pública).
 - **Hora de Lima:** `ahoraEnLima()` / `ahoraLima()` (texto + `CONVERT(datetime2(0), …, 120)`); nunca un `Date` de JS ni
   `GETDATE()` (UTC). `hora_asignacion` es la hora de CREACIÓN (D-018); la de asignación es `asignada_en`.
 - **`mssql`:** BIGINT (ids de `caja_avisos`, `LEN()` de un NVARCHAR(MAX)) llega como TEXTO → `String()` / `Number()`;

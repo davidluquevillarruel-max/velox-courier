@@ -7,7 +7,7 @@
 const express = require('express');
 const router  = express.Router();
 const { getPool, sql } = require('../db');
-const { sumaEnCajaTienda, sumaEnCajaMoto, ESTADO_ANULADO,
+const { sumaEnCajaTienda, sumaEnCajaMoto, ESTADO_ANULADO, ESTADOS_COBRABLES,
         TIPO_COMPROBANTE_PREPAGO, TIPO_COMPROBANTE_PAGO_TIENDA, TIPO_COMPROBANTE_PAGO_MOTO } = require('../caja-motor');
 const { sqlTiposOcultos, fotoVisiblePara } = require('../fotos-ordenes');
 const { requireAuth, requireRol } = require('../middleware/auth');
@@ -1087,10 +1087,19 @@ router.patch('/:id/estado', soloAdminSiAnulada, async (req, res) => {
        datos, la marca ya se apagó y el cierre pasa. */
     const previa = await pool.request()
       .input('id', sql.BigInt, req.params.id)
-      .query(`SELECT estado, datos_pendientes FROM ordenes WHERE id = @id`);
+      .query(`SELECT estado, datos_pendientes, id_motorizado FROM ordenes WHERE id = @id`);
     if (!previa.recordset[0]) return res.status(404).json({ error: 'Orden no encontrada' });
     if (!anular && previa.recordset[0].datos_pendientes && estado !== 'en-proceso' && estado !== previa.recordset[0].estado) {
       return res.status(400).json({ error: ERROR_CIERRE_PENDIENTE, datosPendientes: true });
+    }
+    /* Cobrable sin moto, no (ver motoConocidoDeOrden). Anular sí: no suma en la Caja */
+    if (!anular && ESTADOS_COBRABLES.includes(estado) && !previa.recordset[0].id_motorizado) {
+      const sugerido = await motoConocidoDeOrden(pool, req.params.id);
+      return res.status(400).json({
+        sinMotorizado: true, sugerido: sugerido ? sugerido.nombre : null,
+        error: 'Para dejarla en "' + estado + '" la orden necesita el motorizado que hizo el viaje (cobra por él): ' +
+               'elígelo en "Motorizado asignado"' + (sugerido ? ' (el último que la tuvo fue ' + sugerido.nombre + ')' : '') + '.',
+      });
     }
 
     /* Un motorizado no puede cambiar el método de pago ni la condición
@@ -1545,6 +1554,11 @@ async function bloqueoPorDiaPagado(pool, orden, antes, despues) {
   const cambiaDia  = antes.fecha_reparto !== despues.fecha_reparto;
   const cambiaMoto = (antes.id_motorizado || null) !== (despues.id_motorizado || null);
   if (!cambiaDia && !cambiaMoto) return null;
+  /* Reparación: una orden cobrable que quedó SIN moto recibe el que hizo
+     el viaje, en el mismo día. No se frena aunque ese día ya esté pagado:
+     lo pagado no cambia y la diferencia sale como AJUSTE del día del moto
+     (D-041, con aviso), que es justo pagarle el viaje que le faltaba. */
+  if (!antes.id_motorizado && despues.id_motorizado && !cambiaDia && sumaEnCajaMoto(orden.estado)) return null;
 
   if (sumaEnCajaTienda(orden.estado) && cambiaDia) {
     for (const dia of [antes.fecha_reparto, despues.fecha_reparto]) {
@@ -1686,6 +1700,16 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
     const actual = actualRes.recordset[0];
     if (!actual) return res.status(404).json({ error: 'Orden no encontrada' });
 
+    /* Una orden cobrable no queda sin moto (ver motoConocidoDeOrden):
+       se puede corregir a OTRO moto, no vaciar */
+    if (!id_motorizado && ESTADOS_COBRABLES.includes(actual.estado)) {
+      return res.status(400).json({
+        sinMotorizado: true,
+        error: 'Esta orden está en "' + actual.estado + '": no puede quedar sin motorizado (es el que hizo el viaje y cobra por él). ' +
+               'Si el motorizado está mal, elige el correcto.',
+      });
+    }
+
     /* El almacén manda: lo que espera recibir o liberar no sale */
     if (id_motorizado && actual.almacen_etapa === ETAPA_POR_RECIBIR) {
       return res.status(400).json({ error: 'El almacén todavía no recibió este paquete: no se puede asignar.' });
@@ -1695,8 +1719,11 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
     }
 
     /* A un motorizado inactivo no se le asignan órdenes. Si la orden ya
-       era suya (ej. solo se cambia la fecha), se deja pasar */
-    if (motoInactivo && id_motorizado !== actual.id_motorizado) {
+       era suya (ej. solo se cambia la fecha), se deja pasar. Tampoco se
+       frena la reparación de una cobrable que quedó sin moto: el viaje ya
+       se hizo y el que lo hizo puede estar dado de baja hoy */
+    const reparaSinMoto = !actual.id_motorizado && ESTADOS_COBRABLES.includes(actual.estado);
+    if (motoInactivo && id_motorizado !== actual.id_motorizado && !reparaSinMoto) {
       return res.status(400).json({ error: 'Ese motorizado está inactivo: no se le pueden asignar órdenes.' });
     }
 
@@ -1792,6 +1819,40 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
     res.status(500).json({ error: 'Error al asignar la orden' });
   }
 });
+
+/* ── Una orden cobrable conserva el moto que hizo el viaje ────
+   Entregado / ausente / devolución suman en la Caja del moto: sin moto,
+   el viaje no se le paga y lo que cobró en efectivo / Yape no aparece en
+   ninguna Caja (el cuadre da NO CUADRA). Por eso:
+   · /asignar no deja una orden cobrable sin moto (cambiarlo, sí).
+   · /estado no la cierra en un estado cobrable sin moto (pide elegirlo y
+     sugiere el último conocido).
+   · /devolver-tienda, si la orden quedó sin moto (el "Devuelto" blanco de
+     un reprogramado / no entregado lo saca a propósito), le devuelve el
+     último conocido: el que trajo el paquete.
+   motoConocidoDeOrden: el que la tiene que traer (id_motorizado_devuelve),
+   si no el último moto del libro (almacen_movimientos) o de una
+   reasignación aceptada. null si no hay ninguno. */
+async function motoConocidoDeOrden(runner, idOrden) {
+  const r = await new sql.Request(runner)
+    .input('id', sql.BigInt, idOrden)
+    .query(`
+      SELECT TOP 1 m.id, m.nombre
+      FROM (
+        SELECT id_motorizado_devuelve AS id_moto, CAST('9999-12-31' AS datetime2(0)) AS cuando
+          FROM ordenes WHERE id = @id AND id_motorizado_devuelve IS NOT NULL
+        UNION ALL
+        SELECT id_motorizado, creado_en FROM almacen_movimientos
+          WHERE id_orden = @id AND id_motorizado IS NOT NULL
+        UNION ALL
+        SELECT id_motorizado_para, ISNULL(respondida_en, creada_en) FROM reasignaciones
+          WHERE id_orden = @id AND estado = 'aceptada'
+      ) x
+      JOIN motorizados m ON m.id = x.id_moto
+      ORDER BY x.cuando DESC
+    `);
+  return r.recordset[0] || null;
+}
 
 /* ────────────────────────────────────────────────────────────
    DEVOLUCIONES Y ETAPAS DE ALMACÉN (server/almacen.js,
@@ -2140,7 +2201,7 @@ router.patch('/:id/devolver-tienda', requireRol(...ROLES_ALMACEN), soloAdminSiAn
 
     const r = await pool.request()
       .input('id', sql.BigInt, ordenId)
-      .query(`SELECT estado, condicion_especial, devuelto, devuelto_tienda, id_tienda, almacen_etapa,
+      .query(`SELECT estado, condicion_especial, devuelto, devuelto_tienda, id_tienda, almacen_etapa, id_motorizado,
                      CONVERT(varchar, fecha_reparto, 23) AS fecha_reparto
               FROM ordenes WHERE id = @id`);
     const orden = r.recordset[0];
@@ -2175,16 +2236,24 @@ router.patch('/:id/devolver-tienda', requireRol(...ROLES_ALMACEN), soloAdminSiAn
       }
     }
 
+    /* Pasa a "devolucion" (cobrable) sin moto: vuelve el que trajo el
+       paquete, así cobra su viaje (ver motoConocidoDeOrden). Si no se
+       conoce ninguno (nunca salió), queda como antes, sin moto. */
+    const motoVuelve = (pasaADevolucion && !orden.id_motorizado) ? await motoConocidoDeOrden(pool, ordenId) : null;
+
     /* Sale del almacén: en la misma transacción que el cambio */
     await enTransaccion(pool, async (tx) => {
       await new sql.Request(tx)
         .input('id', sql.BigInt, ordenId)
         .input('estado', sql.NVarChar(20), pasaADevolucion ? 'devolucion' : orden.estado)
-        .query(`UPDATE ordenes SET devuelto_tienda = 1, estado = @estado WHERE id = @id`);
+        .input('moto', sql.Int, motoVuelve ? motoVuelve.id : null)
+        .query(`UPDATE ordenes SET devuelto_tienda = 1, estado = @estado,
+                       id_motorizado = COALESCE(id_motorizado, @moto)
+                WHERE id = @id`);
       await sincronizarCustodia(tx, [ordenId], { idUsuario: req.usuario.id });
     });
 
-    res.json({ ok: true });
+    res.json({ ok: true, motoAsignado: motoVuelve ? motoVuelve.nombre : null });
   } catch (err) {
     console.error('PATCH /ordenes/:id/devolver-tienda:', err.message);
     res.status(500).json({ error: 'Error al procesar la devolución a la tienda' });

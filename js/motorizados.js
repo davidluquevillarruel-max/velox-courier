@@ -1004,10 +1004,11 @@ function _renderModalActualizarOrden(orden, tiendas, distritos, motorizados) {
 
         /* Día de reparto: el que manda en Pedidos, Motorizados y la Caja.
            Con motorizado, el que ya tiene; sin motorizado, hoy (es el
-           día que tomaría al asignarla). Solo gestores (ver más abajo). */
+           día que tomaría al asignarla), salvo una cobrable sin moto: la suya
+           (al reparar el moto no se mueve de día). Solo gestores (ver más abajo). */
         '<div id="bloque-fecha-reparto-update">' +
           '<label style="font-size:12px;color:var(--color-text-secondary);display:block;margin-bottom:4px">Fecha de reparto <span style="font-weight:400;color:var(--color-text-tertiary)">(creada el ' + _fechaDisplayM(orden.fecha) + ')</span></label>' +
-          '<input id="f-orden-fecha-reparto-update" type="date" class="search-box" style="width:100%" min="' + orden.fecha + '" value="' + (orden.motorizado ? (orden.fecha_reparto || orden.fecha) : _hoy()) + '" />' +
+          '<input id="f-orden-fecha-reparto-update" type="date" class="search-box" style="width:100%" min="' + orden.fecha + '" value="' + ((orden.motorizado || ['entregado', 'ausente', 'devolucion'].indexOf(orden.estado) !== -1) ? (orden.fecha_reparto || orden.fecha) : _hoy()) + '" />' +
         '</div>' +
 
         '<div>' +
@@ -1692,6 +1693,16 @@ window.guardarActualizarEstadoOrden = async function() {
 
   if (_ordenActualizarRecibidoRequerido && !_ordenActualizarRecibidoConfirmado) {
     errEl.textContent = 'Confirma "Recibido" antes de guardar esta orden.';
+    errEl.style.display = 'block';
+    return;
+  }
+
+  /* Entregado / ausente / devolución suman en la Caja del moto: sin moto
+     no se le paga el viaje y el cuadre no cierra. El servidor también lo
+     frena (/asignar y /estado); acá se avisa ANTES de mandar nada, así el
+     guardado no queda a medias. El moto que se cierra solo ya es él mismo. */
+  if (!_esSesionMotorizado() && ['entregado', 'ausente', 'devolucion'].indexOf(estado) !== -1 && !motorizado) {
+    errEl.textContent = 'Para dejarla en este estado, elige en "Motorizado asignado" el motorizado que hizo el viaje (cobra por él).';
     errEl.style.display = 'block';
     return;
   }

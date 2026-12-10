@@ -10,10 +10,38 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 10 de diciembre de 2026 (lote del 10/12 cerrado y subido: falta el deploy, ver abajo).
+Última actualización: 10 de diciembre de 2026 (lote del 10/12 desplegado; arreglo de cobrables sin moto en local, sin push).
 
-- **Último commit en producción: `7f8427c`** (deploys del 9/12: D-039, D-040 y D-041 de madrugada, `f4a72fc`, con
-  sus 3 migraciones, y el Almacén con fotos y filtros; detalle en `HISTORIAL.md`).
+- **Último commit en producción: `adc4151`** (deploy del 10/12 del lote D-042 a D-046, con la migración de facturas;
+  los bloques "DEPLOY PENDIENTE" del lote, más abajo, ya están en producción: pasan a `HISTORIAL.md` en la próxima
+  limpieza de este archivo).
+
+- **SIN PUSH (10/12, esperando revisión del usuario): una orden cobrable conserva el moto que hizo el viaje
+  (servidor y frontend: `git pull` + `pm2 restart velox`, sin migración).** `server/routes/ordenes.js`,
+  `js/motorizados.js`, `server/scripts/moto_de_ordenes_sin_moto.sql` (nuevo, SOLO LECTURA).
+  - **Síntoma en producción (10/12):** el cuadre dio NO CUADRA por S/ -128.00 con 15 "cobrables sin motorizado"
+    (entregado / devolución sin `id_motorizado`). Toda la diferencia es lo que esas entregadas cobraron en efectivo /
+    Yape del moto (`en_mano_moto`): sin moto no suma en ninguna Caja. Las devoluciones sin moto no mueven el cuadre
+    pero no se le paga el viaje al moto. El "VELOX 07/11 difiere" no suma nada a la diferencia (es el ajuste ya
+    anotado abajo).
+  - **Causas (del código):** (1) `/asignar` vaciaba el moto de cualquier orden, también cerrada, y "Actualizar orden"
+    SIEMPRE lo manda: el combo borra al salir lo que no se eligió de la lista (y la lista solo trae motos activos), así
+    que tocar el campo de una orden de un moto dado de baja la dejaba sin moto al guardar. (2) `/estado` dejaba cerrar
+    en entregado / ausente / devolución una orden sin moto (ej. después del "Devuelto" blanco de un reprogramado / no
+    entregado, que saca el moto a propósito, y de "Recibido", que borra `id_motorizado_devuelve`). (3)
+    `/devolver-tienda` pasaba un cancelado a "devolucion" sin mirar el moto.
+  - **Arreglo:** `motoConocidoDeOrden` (el que la tiene que traer, si no el último del libro del almacén o de una
+    reasignación aceptada). `/asignar` no vacía el moto de una cobrable (400 `sinMotorizado`; cambiarlo por otro
+    sí). `/estado` no la cierra cobrable sin moto (400 con el sugerido; anular y estados no cobrables, igual que
+    antes). `/devolver-tienda` le devuelve el moto conocido al pasarla a "devolucion" (`motoAsignado` en la
+    respuesta). **Reparación:** `/asignar` a una cobrable SIN moto acepta un moto inactivo y no se frena por día
+    pagado si no cambia el día (lo pagado no cambia; la diferencia sale como AJUSTE del día del moto, con aviso).
+    "Actualizar orden" avisa antes de mandar nada si el estado es cobrable y no hay moto, y en una cobrable sin moto
+    deja la fecha de reparto que ya tiene (no hoy).
+  - **Consulta para producción:** `server/scripts/moto_de_ordenes_sin_moto.sql` (SOLO SELECT): por orden, plata
+    que mueve, moto sugerido (mismo criterio), días pagados; libro del almacén, reasignaciones, notificaciones y el
+    total que explica del cuadre.
+  - **Suite c36** (`prueba_c36_api.js`, en `correr_todo.sh`): 21 OK, no deja nada en la base.
 
 - **DEPLOY PENDIENTE — LOTE DEL 10/12 (todo subido a `origin/main`; el último commit es el de docs
   "docs: lote del 10/12 …").** Entra todo lo de abajo; el porqué de cada parte, en `DECISIONES.md` D-042 a D-046:
@@ -202,6 +230,10 @@ Velox Courier — internal management system for a courier/delivery company in L
   todo) y acá queda solo lo que está en curso o falta desplegar.
 
 **Pendiente:**
+- **Corregir las 15 cobrables sin moto de producción (10/12, cuadre S/ -128.00):** correr
+  `server/scripts/moto_de_ordenes_sin_moto.sql` (solo lectura) y, DESPUÉS del deploy del arreglo, ponerles el moto
+  desde "Actualizar orden" (no con un UPDATE a mano: así corre la revisión de la Caja y nacen los AJUSTE y avisos).
+  Las que la consulta no sugiere, preguntarle a la operación. Después, `node scripts/verificar-cuadre-cajas.js`.
 - **Ajuste de producción a revisar (9/12):** `listar-dias-difieren.js` dio 1 ajuste antes de la migración:
   tienda **VELOX (id 107), 07/11, Velox le debe S/ 96.00**. Con D-041 en producción aparece como AJUSTE
   amarillo en Caja → Tiendas y, la primera vez que se toque una orden de esa tienda, como aviso a los
@@ -275,6 +307,9 @@ Velox Courier — internal management system for a courier/delivery company in L
   desconocido como gestor); tienda / moto en la Caja con `RUTAS_DUENIO` (`soloGestoresOMotoPropio`, id SIEMPRE del
   token, `idDuenioDe`). Una ruta nueva para ellos se suma ahí. Un listado nuevo del moto usa `filtroPorRol`, no
   `filtroAsignacion`.
+- **Una orden cobrable (entregado / ausente / devolución) nunca queda sin moto** (`/asignar`, `/estado`,
+  `/devolver-tienda`; `motoConocidoDeOrden` en `routes/ordenes.js`): sin moto no se paga el viaje y el cuadre no
+  cierra. Una ruta nueva que cierre una orden o le saque el moto respeta esa regla.
 - **Una ruta nueva que cambie una orden:** estado / moto / `devuelto` / condición especial → `sincronizarCustodia`
   en la MISMA transacción (`enTransaccion`); estado o medio de pago → `tipoAvisoDeOrden` + `registrarAvisoSiNace`;
   plata → montar `revisarCajaTrasOrden` en `routes/ordenes.js`.

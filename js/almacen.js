@@ -642,13 +642,16 @@ function _almPintarSalidas() {
           '<i class="ti ti-truck-delivery"></i> Liberar todas (' + listas.length + ')</button>' : '') +
       '</div>' +
       visibles.map(function(p) {
+        /* Ya recibida: "Devolver a tienda" (no vuelve a salir) al lado de Liberar */
+        var aTienda = '<button type="button" class="btn btn-sm" onclick="paraTiendaAlmacen(' + Number(p.id) + ', this)">' +
+          '<i class="ti ti-building-store" aria-hidden="true"></i> Devolver a tienda</button>';
         var accion = p.etapa !== 'por_liberar'
           ? '<span class="alm-motivo alm-motivo-ambar" title="Lo trae ' + _almEsc(p.motorizado) + '">Falta recibir</span>'
           : llego
-          ? '<button type="button" class="btn btn-sm btn-primary" onclick="liberarSalidaAlmacen(' + Number(p.id) + ', this)">Liberar</button>'
-          : '<div class="alm-sale-el">' + saleEl + '</div>' +
+          ? aTienda + '<button type="button" class="btn btn-sm btn-primary" onclick="liberarSalidaAlmacen(' + Number(p.id) + ', this)">Liberar</button>'
+          : '<div class="alm-sale-el">' + saleEl + '</div>' + aTienda +
             '<button type="button" class="btn btn-sm btn-primary" disabled title="Se libera ese día">Liberar</button>';
-        return '<div class="alm-linea">' + _almFotosHTML(p) +
+        return '<div class="alm-linea' + (p.etapa === 'por_liberar' ? ' alm-linea-dos' : '') + '">' + _almFotosHTML(p) +
           '<div class="alm-linea-datos">' + _almTituloLinea(p) + '<div class="alm-sub">' +
             _almEsc(p.distrito || '—') + ' · ' + _almEsc(p.tienda) +
             (p.etapa !== 'por_liberar' && p.motorizado ? ' · lo trae ' + _almEsc(p.motorizado) : '') + '</div></div>' +
@@ -670,6 +673,55 @@ window.liberarSalidaAlmacen = async function(id, btn) {
   }
   _almFirma = null;
   await _recargarAlmacen();
+};
+
+/* "Devolver a tienda" (D-047): la orden ya recibida no vuelve a salir.
+   El servidor dice qué pasa con la plata (GET /para-tienda); al confirmar
+   queda Cancelada y pasa a "Para la tienda". */
+function _almTextoPlataParaTienda(i) {
+  var soles = function(n) { return n != null ? ' (S/ ' + Number(n).toFixed(2) + ')' : ''; };
+  if (i.cobra) {
+    return 'Salió a reparto y ese viaje no se cobró: al devolverla, <strong>se le cobrará el delivery a la tienda' +
+      soles(i.cobro_delivery) + '</strong> y <strong>se le pagará el viaje a ' +
+      (i.moto ? _almEsc(i.moto) : 'el motorizado que la llevó') + soles(i.pago_viaje) + '</strong>.';
+  }
+  if (i.motivo === 'ausente') {
+    return '<strong>No se cobra:</strong> el viaje ya se cobró en el ausente original (ni a la tienda ni otro viaje al motorizado).';
+  }
+  return '<strong>No se cobra:</strong> no salió a reparto (no se le cobra a la tienda ni se le paga a ningún motorizado).';
+}
+
+window.paraTiendaAlmacen = async function(id, btn) {
+  var info;
+  try {
+    var r = await fetch(API + '/ordenes/' + id + '/para-tienda');
+    info = await r.json().catch(function() { return {}; });
+    if (!r.ok) {
+      showNotif(info.error || 'No se pudo leer la orden', 4000);
+      _almFirma = null;
+      _recargarAlmacen();
+      return;
+    }
+  } catch (e) {
+    showNotif('Sin conexión: no se hizo nada.', 4000);
+    return;
+  }
+  abrirVentanaConfirmar({
+    titulo: '¿Está seguro de pasar esta orden a \'Para la tienda\'?',
+    icono: 'ti-building-store', botonOrigen: btn,
+    infoHTML: '<strong>#' + _almEsc(info.codigo) + '</strong>',
+    cuerpoHTML: 'Sale de "Salidas por fecha", queda <strong>Cancelada</strong> y pasa a "Para la tienda".' +
+      '<div style="margin-top:8px">' + _almTextoPlataParaTienda(info) + '</div>',
+    textoConfirmar: 'Confirmar',
+    onConfirmar: async function() {
+      var r2 = await fetch(API + '/ordenes/' + id + '/para-tienda', { method: 'PATCH' });
+      var d = await r2.json().catch(function() { return {}; });
+      if (!r2.ok) return { error: d.error || 'No se pudo pasar a "Para la tienda".' };
+      _almFirma = null;
+      _recargarAlmacen();
+      return { cerrar: true, aviso: '#' + d.codigo + ' pasó a "Para la tienda" (cancelada)' };
+    },
+  });
 };
 
 window.liberarDiaAlmacen = function(fecha, n, btn) {

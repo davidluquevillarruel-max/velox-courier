@@ -1516,9 +1516,15 @@ además le vuelve a poner el último moto conocido).
   "Asignar" y "Reasignar") y de Actualizar orden, la opción **"ALMACÉN · No salió"** manda `PATCH /asignar` con
   `{ almacen: true }` (solo gestores). No hay un usuario ni una fila de `motorizados`: por eso no aparece en
   Caja → Motorizados, Gestión, reportes, autoasignación ni el cuadre.
-- **Al marcarla:** sin moto (y sin `asignada_en`), `no_salio = 1`, el paquete al almacén (custodia almacén,
-  motivo `no_salio`, movimiento "entrada" en el libro con la nota "No salió a reparto", en la misma transacción).
-  Conserva su día de reparto (el día que no salió).
+- **Al marcarla:** sin moto (y sin `asignada_en`), `no_salio = 1`, y el paquete vuelve al almacén por el mismo
+  camino que el resto (ajuste del 10/12, decisión del usuario):
+  - **Lo tenía un moto** (se lo asignaron y salió con él, según el libro): Almacén → "Por recibir", trayéndolo ese
+    moto, como el "Devuelto" blanco. Al "Recibido", la En proceso pasa a "Salidas por fecha" con salida al día
+    siguiente y la Cancelada a "Para la tienda".
+  - **Nunca salió del almacén:** la En proceso, directo a "Salidas por fecha" (sale al día siguiente); la Cancelada,
+    a "Para la tienda" (movimiento "entrada" con la nota "No salió a reparto").
+  - Volver a guardar una que ya era "no salió" no la mueve (solo la Cancelada que esperaba salida pasa a "Para la
+    tienda"). Actualizar orden manda esta opción después del estado, para saber si quedó Cancelada.
 - **Solo desde En proceso o Cancelada** (estados que no suman en la Caja): una entregada / ausente / devolución /
   reprogramada / no entregada ya salió y se rechaza. Una "por recibir" primero se recibe. **Una orden que ya salió
   una vez** (reprogramada, "Devuelto" blanco, recibida) y el día del segundo viaje no sale, también puede ir a
@@ -1535,6 +1541,15 @@ además le vuelve a poner el último moto conocido).
   sale hoy. La autoasignación y el moto que se autoasigna no la toman. Desasignar (sin moto) no le saca la marca.
 - **Pantallas:** la celda del moto dice "No salió" (Todos los pedidos, Devolución Tienda), el filtro por moto tiene
   "ALMACÉN · No salió", el chip "Sin asignar" no las cuenta, Almacén muestra el motivo "No salió (ALMACÉN)".
+- **"Devolver a tienda" en Almacén → Salidas por fecha** (al lado de "Liberar"; admin, operador y almacenero). Caso
+  real: se iba a reprogramar, la tienda habló con el cliente y desistió. Con confirmación (foco en Cancelar), la
+  orden sale de "Salidas por fecha", queda **Cancelada** y pasa a "Para la tienda"; el libro guarda quién y cuándo
+  (tipo `para_tienda`). La ventana dice qué pasa con la plata. Plata al devolverla a la tienda (decisión del
+  usuario):
+  - **Salió una vez y ese viaje no se cobró** (reprogramada / no entregada): cobra **una vez** el delivery a la
+    tienda y paga el viaje al moto que la llevó (pasa a "devolucion" con el último moto conocido).
+  - **Reintento de un ausente:** cobra 0 (el viaje ya se cobró en la orden original): se marca "no salió".
+  - **Ya era "no salió":** cobra 0 y paga 0.
 
 **Qué NO cambia.** Las órdenes que ya existen quedan con `no_salio = 0` (incluidas las 15 cobrables sin moto
 corregidas a mano el 10/12 con ALEX): nada pagado cambia. Una cancelada que sí salió con un moto sigue pasando a

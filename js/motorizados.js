@@ -1733,9 +1733,11 @@ window.guardarActualizarEstadoOrden = async function() {
        pantalla) — directamente no se manda este PATCH: el servidor
        igual lo rechazaría (una orden que ya tiene motorizado no se
        puede "autoasignar" de nuevo), así evitamos ese error confuso. */
-    if (!_esSesionMotorizado()) {
-      var cuerpoAsignar = aAlmacen ? { almacen: true } : { motorizado: motorizado || null };
-      if (!aAlmacen && motorizado && fechaReparto) cuerpoAsignar.fechaReparto = fechaReparto;
+    /* "ALMACÉN · No salió" va DESPUÉS del estado (abajo): dónde queda el
+       paquete depende de si sigue En proceso o ya está Cancelada */
+    if (!_esSesionMotorizado() && !aAlmacen) {
+      var cuerpoAsignar = { motorizado: motorizado || null };
+      if (motorizado && fechaReparto) cuerpoAsignar.fechaReparto = fechaReparto;
       await _patchOrdenConVersion(API + '/ordenes/' + _ordenActualizarId + '/asignar', cuerpoAsignar);
     }
 
@@ -1751,6 +1753,8 @@ window.guardarActualizarEstadoOrden = async function() {
     await _patchOrdenConVersion(API + '/ordenes/' + _ordenActualizarId + '/estado', {
       estado: estado, metodoPago: metodoPago, condicionEspecial: condicionEspecial,
     });
+
+    if (aAlmacen) await _patchOrdenConVersion(API + '/ordenes/' + _ordenActualizarId + '/asignar', { almacen: true });
 
     await _patchOrdenConVersion(API + '/ordenes/' + _ordenActualizarId + '/medio-pago', {
       medioPago: medioPago || null,

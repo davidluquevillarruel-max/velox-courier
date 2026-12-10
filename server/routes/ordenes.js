@@ -7,7 +7,7 @@
 const express = require('express');
 const router  = express.Router();
 const { getPool, sql } = require('../db');
-const { sumaEnCajaTienda, sumaEnCajaMoto, ESTADO_ANULADO, ESTADOS_COBRABLES,
+const { sumaEnCajaTienda, sumaEnCajaMoto, ESTADO_ANULADO, ESTADOS_COBRABLES, calcularOrdenCaja, aSoles,
         TIPO_COMPROBANTE_PREPAGO, TIPO_COMPROBANTE_PAGO_TIENDA, TIPO_COMPROBANTE_PAGO_MOTO } = require('../caja-motor');
 const { sqlTiposOcultos, fotoVisiblePara } = require('../fotos-ordenes');
 const { requireAuth, requireRol } = require('../middleware/auth');
@@ -31,7 +31,7 @@ router.use(requireAuth);
    Una ruta nueva que cambie algo de eso se suma a esta lista. */
 router.patch([
   '/:id/estado', '/:id/resolver', '/:id/completo', '/:id/asignar', '/:id/devolver',
-  '/:id/devolver-tienda', '/:id/medio-pago', '/:id/sin-ingreso', '/:id/completar-datos',
+  '/:id/devolver-tienda', '/:id/medio-pago', '/:id/sin-ingreso', '/:id/completar-datos', '/:id/para-tienda',
 ], revisarCajaTrasOrden(getPool));
 
 /* Roles que pueden modificar datos operativos */
@@ -1710,7 +1710,7 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
     const actualRes = await pool.request()
       .input('id', sql.BigInt, req.params.id)
       .query(`
-        SELECT o.id_tienda, o.id_motorizado, o.estado, o.pago_velox, o.datos_pendientes, o.almacen_etapa, o.no_salio,
+        SELECT o.id_tienda, o.id_motorizado, o.estado, o.pago_velox, o.datos_pendientes, o.almacen_etapa, o.no_salio, o.custodia,
                CONVERT(varchar, o.fecha, 23)            AS fecha,
                CONVERT(varchar, o.fecha_asignacion, 23) AS fecha_asignacion,
                CONVERT(varchar, o.fecha_reparto, 23)    AS fecha_reparto,
@@ -1850,11 +1850,24 @@ router.patch('/:id/asignar', soloAdminSiAnulada, async (req, res) => {
   }
 });
 
+/* Día siguiente a hoy (Lima), 'YYYY-MM-DD' */
+function mananaEnLima() {
+  const p = hoyEnLima().split('-').map(Number);
+  return new Date(Date.UTC(p[0], p[1] - 1, p[2] + 1)).toISOString().slice(0, 10);
+}
+
 /* PATCH /asignar con { almacen: true }: "ALMACÉN · No salió" (D-047).
-   Sin moto, no_salio = 1 y el paquete al almacén (movimiento "entrada"
-   con motivo no_salio en el libro, en la misma transacción). La fecha de
-   reparto se conserva (el día que no salió). No toca plata: solo desde
-   estados que no suman en la Caja (ESTADOS_NO_SALIO). */
+   Sin moto y no_salio = 1. No toca plata: solo desde estados que no suman
+   en la Caja (ESTADOS_NO_SALIO). Dónde queda el paquete (en la misma
+   transacción, con su movimiento en el libro):
+   · Lo tenía un moto (custodia "moto": se lo asignaron y salió con él):
+     "Por recibir", trayéndolo ese moto, como el "Devuelto" blanco. Al
+     recibirlo, la En proceso pasa a "Salidas por fecha" (sale mañana) y
+     la Cancelada a "Para la tienda".
+   · Nunca salió del almacén: la En proceso, directo a "Salidas por
+     fecha" (sale mañana); la Cancelada, a "Para la tienda".
+   · Ya era "no salió" (volver a guardar Actualizar orden): no se mueve;
+     solo una Cancelada que esperaba salida pasa a "Para la tienda". */
 async function marcarNoSalio(req, res, pool, actual) {
   if (!ESTADOS_NO_SALIO.includes(actual.estado)) {
     return res.status(400).json({
@@ -1863,24 +1876,46 @@ async function marcarNoSalio(req, res, pool, actual) {
              'En proceso o Canceladas que nunca salieron.',
     });
   }
-  if (actual.almacen_etapa === ETAPA_POR_RECIBIR) {
+  const yaEra = !!actual.no_salio;
+  if (actual.almacen_etapa === ETAPA_POR_RECIBIR && !yaEra) {
     return res.status(400).json({ error: 'El almacén todavía no recibió este paquete: primero tiene que marcarlo "Recibido".' });
+  }
+  const enProceso = actual.estado === 'en-proceso';
+  const lotieneMoto = !yaEra && actual.custodia === 'moto' && actual.id_motorizado;
+  let etapa, fecha = null, opc;
+  if (yaEra) {
+    etapa = actual.almacen_etapa === ETAPA_POR_RECIBIR ? ETAPA_POR_RECIBIR : (enProceso ? actual.almacen_etapa : null);
+    opc = { idUsuario: req.usuario.id };
+  } else if (lotieneMoto) {
+    etapa = ETAPA_POR_RECIBIR;
+    if (enProceso) fecha = mananaEnLima();
+    opc = { idUsuario: req.usuario.id, tipo: 'por_recibir', nota: 'No salió a reparto: vuelve al almacén' };
+  } else {
+    etapa = enProceso ? ETAPA_POR_LIBERAR : null;
+    if (enProceso && actual.almacen_etapa !== ETAPA_POR_LIBERAR) fecha = mananaEnLima();
+    opc = { idUsuario: req.usuario.id, tipo: 'entrada', nota: 'No salió a reparto' };
   }
   const ifVersion = bufferDeVersion(req.body.ifVersion);
   const filas = await enTransaccion(pool, async (tx) => {
-    const request = new sql.Request(tx).input('id', sql.BigInt, req.params.id);
+    const request = new sql.Request(tx)
+      .input('id', sql.BigInt, req.params.id)
+      .input('etapa', sql.NVarChar(12), etapa)
+      .input('moto', sql.Int, lotieneMoto ? actual.id_motorizado : null)
+      .input('fasig', sql.Date, fecha)
+      .input('ahora', sql.VarChar(19), ahoraEnLima());
     let whereVersion = '';
     if (ifVersion) { request.input('ifVersion', sql.VarBinary(8), ifVersion); whereVersion = ' AND row_version = @ifVersion'; }
     const result = await request.query(`
-      UPDATE ordenes SET id_motorizado = NULL, asignada_en = NULL, no_salio = 1
+      UPDATE ordenes SET id_motorizado = NULL, asignada_en = NULL, no_salio = 1,
+        almacen_etapa = @etapa,
+        almacen_etapa_desde = CASE WHEN @etapa IS NULL THEN NULL
+                                   WHEN almacen_etapa = @etapa THEN almacen_etapa_desde
+                                   ELSE CONVERT(datetime2(0), @ahora, 120) END,
+        id_motorizado_devuelve = CASE WHEN @etapa = '${ETAPA_POR_RECIBIR}' THEN ISNULL(@moto, id_motorizado_devuelve) END,
+        fecha_asignacion = ISNULL(@fasig, fecha_asignacion)
       WHERE id = @id${whereVersion}
     `);
-    if (result.rowsAffected[0] > 0) {
-      /* Volver a guardar una que ya era "no salió" no escribe otro movimiento */
-      await sincronizarCustodia(tx, [req.params.id], actual.no_salio
-        ? { idUsuario: req.usuario.id }
-        : { idUsuario: req.usuario.id, tipo: 'entrada', nota: 'No salió a reparto' });
-    }
+    if (result.rowsAffected[0] > 0) await sincronizarCustodia(tx, [req.params.id], opc);
     return result.rowsAffected[0];
   });
   if (ifVersion && filas === 0) {
@@ -1888,7 +1923,13 @@ async function marcarNoSalio(req, res, pool, actual) {
     if (!fresca) return res.status(404).json({ error: 'Orden no encontrada' });
     return res.status(409).json({ error: 'Esta orden fue modificada por otro usuario mientras la editabas.', orden: fresca });
   }
-  res.json({ ok: true, noSalio: true, version: await versionActualHex(pool, req.params.id) });
+  let loTrae = null;
+  if (etapa === ETAPA_POR_RECIBIR) {
+    const m = await pool.request().input('id', sql.BigInt, req.params.id).query(`
+      SELECT m.nombre FROM ordenes o JOIN motorizados m ON m.id = o.id_motorizado_devuelve WHERE o.id = @id`);
+    loTrae = m.recordset[0] ? m.recordset[0].nombre : null;
+  }
+  res.json({ ok: true, noSalio: true, etapa, loTrae, saleEl: fecha, version: await versionActualHex(pool, req.params.id) });
 }
 
 /* ── Una orden cobrable conserva el moto que hizo el viaje ────
@@ -2258,6 +2299,88 @@ router.post('/liberar-dia', requireRol(...ROLES_ALMACEN), async (req, res) => {
   } catch (err) {
     console.error('POST /ordenes/liberar-dia:', err.message);
     res.status(500).json({ error: 'Error al liberar las salidas del día' });
+  }
+});
+
+/* ── "Devolver a tienda" desde Almacén → Salidas por fecha (D-047) ──
+   Una orden ya recibida que esperaba su salida ("por_liberar") no vuelve
+   a salir (ej. la tienda habló con el cliente y desistió): queda
+   CANCELADA y pasa a "Para la tienda" (el libro guarda quién y cuándo,
+   tipo 'para_tienda'). La plata, al devolverla a la tienda:
+   · cobra  · salió alguna vez con un moto y ese viaje no se cobró
+              (reprogramada / no entregada: devuelto > 0): al pasar a
+              "devolucion" cobra el delivery una vez y le paga el viaje al
+              moto que la llevó (motoConocidoDeOrden).
+   · no_salio · ya era "ALMACÉN · No salió": 0.
+   · ausente  · reintento de un ausente que no volvió a salir: el viaje ya
+              se cobró en la original → se marca "no salió": 0.
+   Sin salida previa ni reintento (no debería pasar) → "no salió": 0. */
+async function casoParaTienda(runner, id) {
+  const r = await new sql.Request(runner).input('id', sql.BigInt, id).query(`
+    SELECT codigo, estado, almacen_etapa, no_salio, devuelto, reprogramado_de,
+           delivery_total, pago_moto_total, pago_velox, metodo_pago, medio_pago
+    FROM ordenes WHERE id = @id`);
+  const o = r.recordset[0];
+  if (!o) return null;
+  const cobra = !o.no_salio && o.devuelto > 0;
+  const motivo = cobra ? 'cobra' : (o.no_salio ? 'no_salio' : (o.reprogramado_de ? 'ausente' : 'no_salio'));
+  const moto = cobra ? await motoConocidoDeOrden(runner, id) : null;
+  const c = cobra ? calcularOrdenCaja({ ...o, estado: 'devolucion', id_motorizado: moto ? moto.id : null }) : null;
+  return { orden: o, cobra, motivo, moto, delivery: c ? aSoles(c.delivery) : 0, pagoMoto: c ? aSoles(c.pago_moto) : 0 };
+}
+const errorNoEsperaSalida = 'Esta orden ya no está esperando su salida en el almacén: se actualizó la lista.';
+
+/* GET: qué va a pasar con la plata, para la ventana de confirmación.
+   El almacenero no ve montos (solo si cobra y a qué moto se le paga). */
+router.get('/:id/para-tienda', requireRol(...ROLES_ALMACEN), async (req, res) => {
+  try {
+    if (!/^\d+$/.test(String(req.params.id))) return res.status(400).json({ error: 'Orden no válida' });
+    const caso = await casoParaTienda(await getPool(), req.params.id);
+    if (!caso) return res.status(404).json({ error: 'Orden no encontrada' });
+    if (caso.orden.almacen_etapa !== ETAPA_POR_LIBERAR) return res.status(409).json({ error: errorNoEsperaSalida });
+    const verPlata = GESTORES.includes(req.usuario.rol);
+    res.json({
+      codigo: caso.orden.codigo, cobra: caso.cobra, motivo: caso.motivo, moto: caso.moto ? caso.moto.nombre : null,
+      ...(verPlata ? { cobro_delivery: caso.delivery, pago_viaje: caso.pagoMoto } : {}),
+    });
+  } catch (err) {
+    console.error('GET /ordenes/:id/para-tienda:', err.message);
+    res.status(500).json({ error: 'Error al leer la orden' });
+  }
+});
+
+router.patch('/:id/para-tienda', requireRol(...ROLES_ALMACEN), soloAdminSiAnulada, async (req, res) => {
+  try {
+    const ordenId = req.params.id;
+    if (!/^\d+$/.test(String(ordenId))) return res.status(400).json({ error: 'Orden no válida' });
+    const pool = await getPool();
+    const avisoAntes = await tipoAvisoDeOrden(pool, ordenId);
+    const resultado = await enTransaccion(pool, async (tx) => {
+      const caso = await casoParaTienda(tx, ordenId);
+      if (!caso || caso.orden.almacen_etapa !== ETAPA_POR_LIBERAR || caso.orden.estado !== 'en-proceso') return null;
+      const up = await new sql.Request(tx)
+        .input('id', sql.BigInt, ordenId)
+        .input('noSalio', sql.Bit, caso.cobra ? 0 : 1)
+        .query(`
+          UPDATE ordenes
+          SET estado = 'cancelado', id_motorizado = NULL, asignada_en = NULL, no_salio = @noSalio,
+              almacen_etapa = NULL, almacen_etapa_desde = NULL, id_motorizado_devuelve = NULL
+          WHERE id = @id AND almacen_etapa = '${ETAPA_POR_LIBERAR}' AND estado = 'en-proceso'`);
+      if (up.rowsAffected[0] === 0) return null;
+      await sincronizarCustodia(tx, [ordenId], {
+        idUsuario: req.usuario.id, tipo: 'para_tienda',
+        nota: caso.cobra ? 'Para la tienda (cancelada): cobra el viaje que hizo'
+            : caso.motivo === 'ausente' ? 'Para la tienda (cancelada): el viaje ya se cobró en el ausente'
+            : 'Para la tienda (cancelada): no salió, no cobra',
+      });
+      return caso;
+    });
+    if (!resultado) return res.status(409).json({ error: errorNoEsperaSalida });
+    await registrarAvisoSiNace(pool, ordenId, avisoAntes);
+    res.json({ ok: true, codigo: resultado.orden.codigo, cobra: resultado.cobra, motivo: resultado.motivo });
+  } catch (err) {
+    console.error('PATCH /ordenes/:id/para-tienda:', err.message);
+    res.status(500).json({ error: 'Error al pasar la orden a "Para la tienda"' });
   }
 });
 

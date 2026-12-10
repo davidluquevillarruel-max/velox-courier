@@ -252,6 +252,17 @@ window.filtrarPoolAsignacion = function() {
 
 /* Ordenes asignadas al motorizado seleccionado: la última asignada
    arriba (_compararPorAsignacion, en js/motorizados.js) */
+/* "ALMACÉN · No salió": dónde quedó el paquete (respuesta de /asignar) */
+function _avisoNoSalioAsig(d) {
+  if (d && d.etapa === 'por_recibir') {
+    return ' no salió: vuelve al almacén ("Por recibir"' + (d.loTrae ? ', la trae ' + d.loTrae : '') + ')';
+  }
+  if (d && d.etapa === 'por_liberar') {
+    return ' no salió: queda en el almacén ("Salidas por fecha"' + (d.saleEl ? ', sale el ' + fechaCortaDia(d.saleEl) : '') + ')';
+  }
+  return ' volvió al almacén (no salió)';
+}
+
 function _getOrdenesAsignadas(nombreMoto) {
   if (!nombreMoto) return [];
   /* "ALMACÉN · No salió": las que volvieron sin salir y siguen en proceso
@@ -499,6 +510,7 @@ window.asignarOrden = async function(ordenId) {
       body: JSON.stringify(_cuerpoAsignar(nombreMoto)),
     });
     if (!r.ok) throw await _errorAsignar(r, 'Error al asignar el pedido');
+    var dAsig = await r.json().catch(function() { return {}; });
 
     /* Volver a cargar desde la BD para reflejar el cambio real */
     await _cargarDatosAsignacion();
@@ -506,7 +518,7 @@ window.asignarOrden = async function(ordenId) {
     _renderPoolAsignados();
     _actualizarContadores();
     if (typeof showNotif === 'function') {
-      showNotif('#' + ordenId + (nombreMoto === NOMBRE_ALMACEN_NO_SALIO ? ' volvió al almacén (no salió)' : ' asignado a ' + nombreMoto));
+      showNotif('#' + ordenId + (nombreMoto === NOMBRE_ALMACEN_NO_SALIO ? _avisoNoSalioAsig(dAsig) : ' asignado a ' + nombreMoto), 5000);
     }
   } catch (err) {
     if (typeof showNotif === 'function') showNotif(err.message || 'Error al asignar el pedido', 5000);
@@ -799,6 +811,7 @@ window.confirmarReasignar = async function(nuevoMotoNombre) {
       body: JSON.stringify(nuevoMotoNombre === NOMBRE_ALMACEN_NO_SALIO ? { almacen: true } : { motorizado: nuevoMotoNombre }),
     });
     if (!r.ok) throw await _errorAsignar(r, 'Error al reasignar el pedido');
+    var dReasig = await r.json().catch(function() { return {}; });
 
     cerrarModalReasignar();
     await _cargarDatosAsignacion();
@@ -806,7 +819,7 @@ window.confirmarReasignar = async function(nuevoMotoNombre) {
     _renderPoolAsignados();
     _actualizarContadores();
     if (typeof showNotif === 'function') {
-      showNotif('#' + orden.codigo + (nuevoMotoNombre === NOMBRE_ALMACEN_NO_SALIO ? ' volvió al almacén (no salió)' : ' reasignado a ' + nuevoMotoNombre));
+      showNotif('#' + orden.codigo + (nuevoMotoNombre === NOMBRE_ALMACEN_NO_SALIO ? _avisoNoSalioAsig(dReasig) : ' reasignado a ' + nuevoMotoNombre), 5000);
     }
   } catch (err) {
     if (typeof showNotif === 'function') showNotif(err.message || 'Error al reasignar el pedido', 5000);

@@ -31,7 +31,7 @@ const CAMPOS_PROHIBIDOS = {
     'delivery_base', 'delivery_total', 'monto_adicional', 'monto_producto', 'monto_cobrado',
     'delivery', 'precio_delivery', 'margen', 'pago_velox', 'pago_velox_metodo', 'metodo_pago', 'medio_pago',
     'pago_moto_base', 'pago_moto_adicional', 'pago_moto_total', 'pago_moto', 'pago_motorizado',
-    'saldo_moto', 'saldo', 'retenido', 'caja',
+    'saldo_moto', 'saldo', 'retenido', 'caja', 'cobro_delivery', 'pago_viaje',
   ]),
 };
 

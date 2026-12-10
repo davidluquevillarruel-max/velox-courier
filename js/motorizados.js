@@ -1051,9 +1051,14 @@ function _renderModalActualizarOrden(orden, tiendas, distritos, motorizados) {
       .map(function(t) { return { value: t.nombre, label: t.nombre + (t.activa ? '' : ' (inactiva)') }; });
   });
 
+  /* Solo motos activos, más el que la orden ya tiene aunque esté dado de
+     baja (si no, el combo lo borra al tocar el campo y la orden quedaba
+     sin moto). Una cobrable SIN moto los lista a todos: el que hizo el
+     viaje puede estar inactivo hoy (el servidor lo acepta para reparar) */
+  var _reparaSinMoto = !orden.motorizado && ['entregado', 'ausente', 'devolucion'].indexOf(orden.estado) !== -1;
   initComboBuscable('f-orden-motorizado-update', function() {
-    return motorizados.filter(function(m){ return m.activo; }).map(function(m) {
-      return { value: m.nombre, label: m.nombre + (m.zona ? ' — ' + m.zona : '') };
+    return motorizados.filter(function(m){ return m.activo || m.nombre === orden.motorizado || _reparaSinMoto; }).map(function(m) {
+      return { value: m.nombre, label: m.nombre + (m.zona ? ' — ' + m.zona : '') + (m.activo ? '' : ' (inactivo)') };
     });
   });
 

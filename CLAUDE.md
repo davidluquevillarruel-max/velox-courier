@@ -37,7 +37,8 @@ Velox Courier — internal management system for a courier/delivery company in L
     respuesta). **Reparación:** `/asignar` a una cobrable SIN moto acepta un moto inactivo y no se frena por día
     pagado si no cambia el día (lo pagado no cambia; la diferencia sale como AJUSTE del día del moto, con aviso).
     "Actualizar orden" avisa antes de mandar nada si el estado es cobrable y no hay moto, y en una cobrable sin moto
-    deja la fecha de reparto que ya tiene (no hoy).
+    deja la fecha de reparto que ya tiene (no hoy). Su combo de moto suma el que la orden ya tiene aunque esté
+    inactivo (antes el combo lo borraba al tocar el campo) y, en una cobrable sin moto, todos, marcados "(inactivo)".
   - **Consulta para producción:** `server/scripts/moto_de_ordenes_sin_moto.sql` (SOLO SELECT): por orden, plata
     que mueve, moto sugerido (mismo criterio), días pagados; libro del almacén, reasignaciones, notificaciones y el
     total que explica del cuadre.

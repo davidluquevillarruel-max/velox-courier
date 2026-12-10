@@ -48,6 +48,9 @@ for (const pagina of PAGINAS_PUBLICAS) {
   app.get('/' + pagina, (req, res) => res.sendFile(path.join(RAIZ_FRONT, pagina)));
 }
 app.get('/', (req, res) => res.sendFile(path.join(RAIZ_FRONT, 'index.html')));
+/* El navegador pide /favicon.ico solo (ej. al abrir un PDF o un JSON del sistema):
+   a propósito, la raíz sirve el de img/ (el resto de la raíz sigue en 404) */
+app.get('/favicon.ico', (req, res) => res.sendFile(path.join(RAIZ_FRONT, 'img', 'favicon.ico')));
 
 /* ── Rutas de la API ── */
 /* Antes de todas: a la tienda y al motorizado no les sale ningún campo

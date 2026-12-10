@@ -10,7 +10,7 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 9 de diciembre de 2026 (Facturas por tienda: campo Factura SÍ / NO y pestaña "Facturas" en la Caja, solo admin).
+Última actualización: 10 de diciembre de 2026 (logo y favicon de Velox; subido todo lo pendiente: Caja, Facturas y logo).
 
 - **Migración pendiente: `velox_agregar_facturas.sql` (ver abajo). Último commit en producción: `7f8427c`** (deploys del 9/12: D-039, D-040 y
   D-041 de madrugada, `f4a72fc`, con sus 3 migraciones, y el Almacén con fotos y filtros; detalle en `HISTORIAL.md`).
@@ -35,7 +35,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     en el combo de tienda, en PC (2BLEA) y a 375 px (ADDIR, 8, sin deslizar de costado). Usuarios de prueba
     borrados, 3001 apagado.
 
-- **SIN PUSH TODAVÍA: Caja — cuáles órdenes traban un día y foto de un pago de varios días (9/12; servidor y
+- **DEPLOY PENDIENTE (subido el 10/12): Caja — cuáles órdenes traban un día y foto de un pago de varios días (9/12; servidor y
   frontend: `git pull` + `pm2 restart velox`, sin migración).** `server/routes/caja.js`, `js/caja.js`,
   `pages/caja.html`, `server/scripts/listar_ordenes_en_proceso.sql` (nuevo, SOLO LECTURA).
   - **"N órdenes en proceso" (causa):** el servidor cuenta bien (estado `en-proceso`, mismo día `fecha_reparto`
@@ -61,7 +61,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     03/11 de un día sin texto; PC y 375 px sin deslizar de costado; como tienda (PRUEBA CAJA) la API devuelve sus
     2 (PRB-13, PRB-18). La consulta SQL probada contra la base local. Usuarios de prueba borrados, 3001 apagado.
 
-- **SIN PUSH TODAVÍA: Caja — las pestañas filtran los DÍAS y los días en S/ 0.00 no se pagan (9/12; servidor y
+- **DEPLOY PENDIENTE (subido el 10/12): Caja — las pestañas filtran los DÍAS y los días en S/ 0.00 no se pagan (9/12; servidor y
   frontend: `git pull` + `pm2 restart velox`, sin migración).** `server/caja-revision.js`, `server/routes/caja.js`,
   `js/caja.js`, `pages/caja.html`.
   - **Regla única de cada día: `claseDia(e, enProceso)`** (`caja-revision.js`) → `en_pendientes` (NO, EN REVISIÓN
@@ -104,9 +104,9 @@ Velox Courier — internal management system for a courier/delivery company in L
     y 375 px sin deslizar de costado. c29 60/60, c30 65/65, c31 107/107, cuadre 818.50 = 818.50. Datos de
     prueba borrados (el estado final de la autogestión igual que antes: 3 días, 4 avisos).
 
-- **SIN PUSH TODAVÍA: Facturas por tienda (9/12; MIGRACIÓN `velox_agregar_facturas.sql` + servidor y frontend:
+- **DEPLOY PENDIENTE (subido el 10/12): Facturas por tienda (9/12; MIGRACIÓN `velox_agregar_facturas.sql` + servidor y frontend:
   migración con `sa` ANTES del `git pull`, después `pm2 restart velox`).** Commits `05dd3fc` (campo), `24ea498`
-  (servidor), `7d6ea95` (cola), `c859795` (pestaña).
+  (servidor), `7d6ea95` (cola), `c859795` (pestaña), `d10af75` (archivos ordenados por id numérico + docs).
   - **Campo "Factura" SÍ / NO** en "Editar tienda cliente" (`tiendas.factura`, BIT 0): solo lo ve y lo cambia el
     admin (`routes/tiendas.js` no lo manda a otros roles; el PUT del operador no lo pisa: `ISNULL(@factura, factura)`).
   - **Pestaña Caja → "Facturas"** (`js/facturas.js`, solo admin; `routes/facturas.js` en `/api/caja/facturas` con
@@ -134,6 +134,22 @@ Velox Courier — internal management system for a courier/delivery company in L
     y en producción sí). **Quedaron 2 archivos de prueba en el bucket para borrar:**
     `facturas/tienda-2280/factura-10/9fc728a2-3cf1-46e3-9ac0-00fe93f70d7f.pdf` y
     `facturas/tienda-2280/factura-10/e11b125d-eecd-4ba7-a0c4-6052ee7ab70b.jpg`.
+
+- **DEPLOY PENDIENTE (subido el 10/12): logo y favicon de Velox (frontend + `server/server.js`: `git pull` +
+  `pm2 restart velox`, sin migración).** `index.html`, `login.html`, `img/` (íconos nuevos), `server/server.js`.
+  - **Íconos** (ya venían hechos en `img/`, no se inventó ninguno): `favicon.ico` (16 + 32), `favicon-16x16.png`,
+    `favicon-32x32.png`, `apple-touch-icon.png` (180, iPhone), `android-chrome-192x192.png` y `-512x512.png`
+    (Android) y `site.webmanifest` (nombre "Velox Courier" / "Velox"; sus íconos apuntaban a la raíz y daban 404 con
+    la lista blanca: ahora `/img/…`). Los `<link>` van en `index.html` y `login.html` (las páginas de `pages/` se
+    cargan dentro de `index.html`, heredan el ícono).
+  - **Lista blanca:** todo vive en `img/` (ya pública). A propósito, `/favicon.ico` de la raíz sirve el de `img/` (el
+    navegador lo pide solo, ej. al abrir un JSON o un PDF del sistema); el resto de la raíz sigue en 404.
+  - **Login:** `velox_logo.jpeg` arriba del formulario (es un cuadrado de 2560 con mucho blanco: caja apaisada
+    2.3:1 de hasta 260 px con `object-fit: cover`, recorta solo el blanco y no deforma) + "Panel de gestión".
+  - **Probado el 10/12** (3001): los 7 archivos 200 con su tipo (`application/manifest+json` el manifest),
+    `/android-chrome-192x192.png`, `/site.webmanifest`, `/server.js` y `/CLAUDE.md` en la raíz siguen 404; login en
+    Chrome en PC y a 375 px (logo 260×113, tarjeta 338 px, sin deslizar de costado). **Falta que el usuario mire la
+    pestaña en incógnito** (desde aquí no se puede abrir una ventana de incógnito).
 
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 9/12/2026, D-009 a
   D-041, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle
@@ -221,7 +237,8 @@ Velox Courier — internal management system for a courier/delivery company in L
   plata, también en la lista del almacenero),
   `_GRUPOS_FOTOS_ORDEN` (con `titulo` y `columna`) y `_EXPORT_COLUMNAS_FOTOS`. Siempre por la cola a R2 (ver
   "Fotos" abajo).
-- **Carpeta pública nueva:** `CARPETAS_PUBLICAS` en `server/server.js` (todo lo demás da 404).
+- **Carpeta pública nueva:** `CARPETAS_PUBLICAS` en `server/server.js` (todo lo demás da 404). En la raíz solo
+  `index.html`, `login.html` y `/favicon.ico` (servido desde `img/`); un ícono o manifest nuevo va en `img/`.
 - **Hora de Lima:** `ahoraEnLima()` / `ahoraLima()` (texto + `CONVERT(datetime2(0), …, 120)`); nunca un `Date` de JS ni
   `GETDATE()` (UTC). `hora_asignacion` es la hora de CREACIÓN (D-018); la de asignación es `asignada_en`.
 - **`mssql`:** BIGINT (ids de `caja_avisos`, `LEN()` de un NVARCHAR(MAX)) llega como TEXTO → `String()` / `Number()`;

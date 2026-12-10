@@ -10,10 +10,32 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 10 de diciembre de 2026 (fondos con imagen en el login y en el sistema; antes: logo y favicon, y subido todo lo pendiente).
+Última actualización: 10 de diciembre de 2026 (lote del 10/12 cerrado y subido: falta el deploy, ver abajo).
 
-- **Migración pendiente: `velox_agregar_facturas.sql` (ver abajo). Último commit en producción: `7f8427c`** (deploys del 9/12: D-039, D-040 y
-  D-041 de madrugada, `f4a72fc`, con sus 3 migraciones, y el Almacén con fotos y filtros; detalle en `HISTORIAL.md`).
+- **Último commit en producción: `7f8427c`** (deploys del 9/12: D-039, D-040 y D-041 de madrugada, `f4a72fc`, con
+  sus 3 migraciones, y el Almacén con fotos y filtros; detalle en `HISTORIAL.md`).
+
+- **DEPLOY PENDIENTE — LOTE DEL 10/12 (todo subido a `origin/main`; el último commit es el de docs
+  "docs: lote del 10/12 …").** Entra todo lo de abajo; el porqué de cada parte, en `DECISIONES.md` D-042 a D-046:
+  1. Filtro por tienda / moto con órdenes "Por completar" (`b8c0650`, D-042).
+  2. Caja: órdenes en proceso visibles en el día y foto referencial de un pago de varios días (`092a76d`, D-043).
+  3. Caja: pestañas Pendientes / Pagados / Todos también por día y días en S/ 0.00 "sin saldo" (`aec29a5`,
+     `0d2a93c`, D-044).
+  4. Facturas por tienda y semana, solo admin (`05dd3fc`, `24ea498`, `7d6ea95`, `c859795`, `d10af75`, D-045).
+  5. Logo y favicon (`184d441`) y fondos del login y del sistema (`d044710`) (D-046).
+
+  **Pasos en el servidor, en este orden:**
+  1. Copiar a mano `velox_agregar_facturas.sql` (en la PC: `D:\courier-velox\velox_agregar_facturas.sql`; está en
+     `.gitignore`, no viaja con el push) y correrlo con `sa`:
+     `sqlcmd -S <servidor> -U sa -I -f 65001 -i velox_agregar_facturas.sql` (idempotente).
+  2. `git pull` (hasta el último commit del lote).
+  3. `pm2 restart velox` (**obligatorio**: cambian `routes/caja.js`, `caja-revision.js`, `caja-facturas.js`,
+     `routes/facturas.js`, `routes/tiendas.js`, `r2.js` y `server.js`; con el servidor viejo, Pendientes de la Caja
+     se ve mal y Facturas da 404).
+  4. Revisar: Caja → Tiendas (Pendientes / Pagados por día), Caja → Facturas como admin, el login con el logo y el
+     fondo, el ícono de la pestaña (en incógnito) y `node scripts/verificar-cuadre-cajas.js`.
+  Las imágenes nuevas (íconos y fondos) van en el repo (`img/`): no hay que copiar nada más a mano. Los PNG
+  originales de los fondos (`img_originales/`) quedan solo en la PC.
 
 - **DEPLOY PENDIENTE: arreglo del filtro por tienda con órdenes "Por completar" (9/12, subido el 9/12; SOLO
   frontend: `git pull`, sin `pm2 restart`).** `js/filters.js`, `js/pedidos.js`.
@@ -135,7 +157,7 @@ Velox Courier — internal management system for a courier/delivery company in L
     `facturas/tienda-2280/factura-10/9fc728a2-3cf1-46e3-9ac0-00fe93f70d7f.pdf` y
     `facturas/tienda-2280/factura-10/e11b125d-eecd-4ba7-a0c4-6052ee7ab70b.jpg`.
 
-- **SIN PUSH TODAVÍA: fondos con imagen en el login y en el sistema (10/12; SOLO frontend: `git pull`, sin
+- **DEPLOY PENDIENTE (subido el 10/12): fondos con imagen en el login y en el sistema (10/12; SOLO frontend: `git pull`, sin
   `pm2 restart` ni migración).** `login.html`, `css/layout.css`, `img/fondo-*` (8 archivos), `.gitignore`.
   - **Imágenes** (las PNG que dejó el usuario en `img/`, renombradas sin espacios ni acentos): "fondo iniciar sesion"
     → `fondo-login`, "fondo iniciar sesion responsive" → `fondo-login-movil`, "plataforma fondo" →
@@ -338,7 +360,7 @@ Roles: `admin`, `operador`, `visor`, `tienda`, `motorizado`. `GESTORES = ['admin
 
 ## Migraciones pendientes de aplicar en producción
 
-**1. `velox_agregar_facturas.sql`** (9/12, Facturas por tienda; aplicada en la base local el 9/12): `tiendas.factura`
+**1. `velox_agregar_facturas.sql`** (9/12, Facturas por tienda, D-045; en la PC: `D:\courier-velox\velox_agregar_facturas.sql`; aplicada en la base local el 9/12): `tiendas.factura`
 (BIT, 0), tablas `caja_facturas` y `caja_facturas_archivos`, y en `caja_avisos` la columna `id_factura`, el tipo
 `factura_cambio` y el destinatario `admins`. Sin ella, Tiendas y la Caja dan 500 (leen `tiendas.factura`).
 Con `sa`, ANTES del `git pull`: `sqlcmd -S <servidor> -U sa -I -f 65001 -i velox_agregar_facturas.sql`.

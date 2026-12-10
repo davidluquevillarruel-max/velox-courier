@@ -4,7 +4,7 @@
 > Sirve también como contexto de arranque para Claude Code: si se copia a `CLAUDE.md`
 > en la raíz del repo, la herramienta lo lee automáticamente al iniciar.
 >
-> Última actualización: 18 de noviembre de 2026
+> Última actualización: 10 de diciembre de 2026
 
 ---
 
@@ -1256,7 +1256,7 @@ pantalla.
 
 ## D-039 · Caja → Tiendas: el detalle de cada tienda por días, con contraseña para pagar
 
-**Estado:** subido el 8/12/2026 (`72631b0`, `3d78221`), **falta el deploy. Con migración**
+**Estado:** en producción desde el 9/12/2026 (deploy hasta `f4a72fc`; `72631b0`, `3d78221`). **Con migración (ya aplicada)**
 `velox_agregar_deshacer_pago_dia_tienda.sql` (con `sa`, `sqlcmd -I -f 65001`, ANTES del `git pull`;
 crea una tabla vacía, no toca datos: sin ella falla "Deshacer" de un día y, con el código de D-039 solo,
 también el ojito de un día; ver D-040). Toca el servidor:
@@ -1307,7 +1307,7 @@ la tienda ya no lista "Pagos registrados": cada día SÍ trae su comprobante.
 
 ## D-040 · Caja → Motorizados por días, con el mismo código que Tiendas
 
-**Estado:** subido el 8/12/2026 (`ed3328b`, `996bf49`), **falta el deploy. Con migración**
+**Estado:** en producción desde el 9/12/2026 (deploy hasta `f4a72fc`; `ed3328b`, `996bf49`). **Con migración (ya aplicada)**
 `velox_agregar_deshacer_pago_dia_moto.sql` (con `sa`, `sqlcmd -I -f 65001`, ANTES del `git pull` y
 después de la de D-039: sin la tabla, Caja real da 500). Toca el servidor: `pm2 restart velox`.
 
@@ -1349,9 +1349,9 @@ editó una orden del día después de pagarlo, el reparto puede no ser el de ent
 
 ## D-041 · Autogestión de la Caja: la tienda y el moto pagan, la oficina aprueba; AJUSTES por día
 
-**Estado:** en local, **sin subir** (8/12/2026: `03d322f`, `028f93c`, `e019681`, `7d34f74`, `4359656`,
+**Estado:** en producción desde el 9/12/2026 (deploy hasta `f4a72fc`; `03d322f`, `028f93c`, `e019681`, `7d34f74`, `4359656`,
 `5e08090`). **Con migración** `velox_agregar_caja_autogestion.sql` (con `sa`, `sqlcmd -I -f 65001`,
-ANTES del `git pull` y después de las de D-039 y D-040: sin ella TODA la Caja da 500). Antes de la
+ANTES del `git pull` y después de las de D-039 y D-040: sin ella TODA la Caja da 500; ya aplicada el 9/12). Antes de la
 migración, correr `server/scripts/listar-dias-difieren.js` (solo lectura). Toca el servidor:
 `pm2 restart velox`.
 
@@ -1399,6 +1399,108 @@ avisos de TODOS sus días que hoy difieren (por eso el script). En un período, 
 se netean en Mi cuenta / Gestión (el detalle por día está en la Caja). El control de concurrencia
 sigue roto (nota del 14/11), pero el índice único de `caja_liquidaciones_dias` impide dos pagos en
 revisión del mismo día.
+
+## D-042 · El filtro de tienda / moto compara el dato, no el texto de la celda
+
+**Estado:** subido el 9/12/2026 (`b8c0650`), **falta el deploy** (solo frontend, entra con el lote del
+10/12, ver "Deploy pendiente" en `CLAUDE.md`).
+
+**Problema.** En Todos los pedidos y Pendiente devolución, al filtrar por tienda desaparecían las órdenes de
+ráfaga "⚡ Por completar": el filtro comparaba el TEXTO de la celda ("VELOX  Por completar") contra la tienda
+elegida ("VELOX").
+
+**Decisión.** Cada fila lleva `data-tienda` y `data-motorizado` (el nombre exacto; sin moto, "Sin asignar") y
+el filtro compara contra eso; una tabla que no los traiga sigue usando el texto. Etiquetas, íconos o avisos
+nuevos dentro de una celda ya no rompen el filtro.
+
+## D-043 · La Caja muestra qué órdenes traban un día, y aclara la foto de un pago de varios días
+
+**Estado:** subido el 10/12/2026 (`092a76d`), **falta el deploy** (servidor: `pm2 restart velox`, sin migración).
+
+**Problema.** Un día con "N órdenes en proceso" no se puede pagar, pero la lista del día solo trae las órdenes
+cerradas: el usuario veía 13 entregadas y no encontraba la 14ª (en general reintentos o ráfagas "Por
+completar" con moto). Y la foto de un pago que cubrió varios días se veía en cada día como si fuera de ese día.
+
+**Decisión.**
+- **No se cambia la regla** (una orden abierta cambia la plata del día al cerrarse, así que el día sigue
+  trabado), pero se muestran: el aviso del día, el de arriba de los botones y la ventana de pagar listan
+  `#código · moto · En proceso · dd/mm` (y la tienda en la Caja del moto), con link para los gestores a
+  "Actualizar orden". El servidor manda la lista (`diasEnProceso` → Map fecha → órdenes).
+- **Foto de un pago de varios días:** debajo de la miniatura y en el visor, "Foto referencial del dd/mm al
+  dd/mm · pago total S/ x" (`pago_varios`). Un pago de un día queda igual.
+- Consulta de solo lectura para revisar en producción: `server/scripts/listar_ordenes_en_proceso.sql`.
+
+## D-044 · Las pestañas de la Caja filtran también los días; un día en S/ 0.00 es "sin saldo"
+
+**Estado:** subido el 10/12/2026 (`aec29a5`, `0d2a93c`), **falta el deploy** (servidor: `pm2 restart velox`
+OBLIGATORIO, sin migración).
+
+**Problema.** Pendientes / Pagados filtraban las tiendas y los motos, pero el detalle mostraba todos los días
+mezclados. Y un día cuyas órdenes sin pagar daban todas S/ 0.00 quedaba "pendiente" para siempre: había que
+"pagar" cero para sacarlo de la lista.
+
+**Decisión.**
+- **Una sola regla por día, en el servidor: `claseDia`** (`caja-revision.js`): `en_pendientes` (NO, en revisión,
+  AJUSTE o trabado por órdenes en proceso), `en_pagados` (pagado, o sin saldo) y `sin_saldo` (órdenes sin pagar
+  todas en 0, sin órdenes en proceso ni revisión). La usan el detalle por días y las listas, así **lista =
+  detalle** (suite c34: todas las tiendas y motos, dos períodos).
+- **Un día sin saldo no se paga ni se guarda** ("SÍ · sin saldo", en gris); si después cambia, pasa a pendiente
+  solo (no queda nada guardado que dé AJUSTE). "Pagado" del chip pasa a "Al día".
+- El detalle "se queda donde estaba": un día que se paga sigue visible y tenue hasta cambiar de pestaña. La
+  Caja de la tienda / del moto también tiene Pendientes / Pagados / Todos (arranca en Todos).
+- **Defensa:** si el navegador nuevo habla con un servidor viejo (sin `en_pendientes` / `dias_pagables`), usa la
+  regla de antes y no esconde días en NO (pasó en local con el 3000 sin reiniciar).
+
+**Alternativa descartada.** Recalcular la clase del día en el navegador: dos copias de la regla terminan
+diciendo cosas distintas (justo el bug que mostró c34).
+
+## D-045 · Facturas por tienda y semana (solo admin)
+
+**Estado:** subido el 10/12/2026 (`05dd3fc`, `24ea498`, `7d6ea95`, `c859795`, `d10af75`), **falta el deploy.
+Con migración** `velox_agregar_facturas.sql` (con `sa`, `sqlcmd -I -f 65001`, ANTES del `git pull`: sin ella
+Tiendas y la Caja dan 500). Toca el servidor: `pm2 restart velox`.
+
+**Problema.** Algunas tiendas piden factura por el servicio de Velox y no había dónde ver qué semanas ya
+estaban facturadas, con qué número y su archivo, ni enterarse si una orden cambiaba después de facturar.
+
+**Decisión.**
+- **Campo "Factura" SÍ / NO** por tienda (`tiendas.factura`, empieza en NO); lo ve y lo cambia solo el admin.
+- **Caja → Facturas**, solo admin (servidor con `requireRol('admin')`): una fila por tienda con Factura = SÍ y
+  **semana de lunes a domingo** (por `fecha_reparto`), con el **servicio de Velox** = delivery (base +
+  adicional) de entregado / ausente / devolución, calculado por `caja-motor.js`. **El prepago cuenta igual**.
+- **Solo se facturan semanas cerradas.** Subir factura: número, fecha de emisión y **1 a 3 archivos** (PDF o
+  foto); se guarda el monto y las órdenes de ese momento. Deshacer: solo admin, con motivo (queda en el
+  historial).
+- **Si el monto cambia después de facturar:** la fila en ámbar y un aviso `factura_cambio` a los admins en
+  Notificaciones (se abre, se actualiza y se cierra solo; "Entendido" no lo repite con la misma diferencia).
+- **La plata de la Caja no cambia.** La tienda todavía no ve sus facturas (Mi cuenta, más adelante).
+
+**Excepción acordada a "un solo pipeline de fotos".** Los archivos de la factura no son de una orden: van en
+dos tablas nuevas (`caja_facturas`, `caja_facturas_archivos`), pero por **la misma cola** (`encolarArchivoFactura`)
+y a R2 (`facturas/tienda-<id>/factura-<id>/`), como las fotos del pago de la Caja (D-011 / D-012). La cola ahora
+sube también PDF (≤ 10 MB) con el tamaño firmado en la URL (R2 rechaza otro tamaño).
+
+**Límites aceptados.** Una orden NUEVA cargada en una semana ya facturada avisa recién la próxima vez que se toca
+una orden de esa tienda. El CORS del bucket solo permite `localhost:3000` y producción (no el 3001 de pruebas).
+
+## D-046 · Imagen de Velox: logo, favicon y fondos
+
+**Estado:** logo y favicon subidos el 10/12/2026 (`184d441`); fondos subidos el 10/12/2026 (`d044710`); **falta
+el deploy** (`184d441` toca `server.js`: `pm2 restart velox`; sin migración).
+
+**Decisión.**
+- **Favicon y pantalla de inicio:** los íconos que ya venían hechos en `img/` (16, 32, `.ico`, 180 para iPhone,
+  192 / 512 para Android) y `site.webmanifest` con sus rutas en `/img/…`. **Todo en `img/`**; a propósito, la
+  raíz sirve solo `/favicon.ico` (desde `img/`), lo demás de la raíz sigue en 404.
+- **Login:** el logo arriba del formulario, sin deformar (`object-fit: cover` recorta solo el blanco del archivo).
+- **Fondos:** login (azul, a pantalla completa, tarjeta centrada) y sistema (celeste suave detrás de las
+  páginas, quieto al deslizar; tarjetas, tablas y menú siguen blancos). Versión de PC y de celular elegidas por
+  **media query** (cada imagen solo en su regla: el celular no baja la de PC) y **WebP con respaldo JPG**
+  (`image-set`). De ~1.5 MB cada PNG a 27–112 KB en WebP; los PNG originales quedan fuera del repo
+  (`img_originales/`, no pública).
+
+**Alternativas descartadas.** `background-attachment: fixed` (falla en iPhone): el fondo va en `.main`, que es el
+que se desliza. Elegir la imagen por JS: con CSS el navegador baja solo la que aplica, sin esperar al script.
 
 ## D-028 · El servidor publica solo el frontend; contraseñas fuera del código
 

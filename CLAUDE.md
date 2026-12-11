@@ -10,42 +10,11 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 11 de diciembre de 2026 ("Por cobrar / Por pagar" en la Caja: subido, falta el deploy).
+Última actualización: 11 de diciembre de 2026 (deploy hasta `1483154` hecho: no hay deploys pendientes).
 
-- **Último commit en producción: `f05d9c8`** (deploy del 11/12/2026 de "Cambiar fecha de salida" y el logo del
-  menú en el celular, sin migración, `pm2 restart` OK; confirmado por el usuario). Su detalle ya está en
-  `HISTORIAL.md`.
-- **DEPLOY PENDIENTE (todo subido a `origin/main`, el último commit del push): "Por cobrar / Por pagar / Ambos" en
-  Caja → Tiendas y → Motorizados (11/12). SIN migración.** En el servidor: `git pull` y **`pm2 restart velox`**
-  (obligatorio: cambió `server/routes/caja.js`). Revisar: Caja → Tiendas con "Por cobrar (n) · Por pagar (n) · Ambos"
-  al lado de Pendientes / Pagados / Todos.
-
-- **"Por cobrar / Por pagar / Ambos" en la Caja (11/12; servidor y frontend, sin migración).**
-  `server/routes/caja.js`, `js/caja.js`, `pages/caja.html`.
-  - **Regla:** "Por cobrar" = nos deben (saldo > 0, verde); "Por pagar" = les debemos (saldo < 0, ámbar); "Ambos" (por
-    defecto) = como antes. El sentido lo decide SOLO el servidor (`sentidoDe`, `leerSentido`): en cada fila de
-    `GET /caja/tiendas` y `/caja/motorizados` (`sentido` = el signo del saldo que muestra la fila, el de la
-    pestaña) y en cada día de `/por-dia` (en Pendientes, `pendiente + ajuste`; si no, lo pagado del día o de sus
-    órdenes). El navegador solo filtra y cuenta.
-  - **Indicadores:** con `?sentido=`, los KPIs miran solo los dueños de ese lado (por `saldo_pendiente`, como
-    siempre). Pueden diferir en 1 del contador de la lista: el contador usa el saldo de la fila (con el AJUSTE) y los
-    KPIs no cuentan ajustes (regla vieja, sin cambiar).
-  - **Pagar:** `pagableDias` recibe `opts.sentido` ('cobrar' / 'pagar' / ''; reemplaza a `soloPositivos`).
-    `/por-dia?sentido=` da los montos del amarillo y el azul ya filtrados y `POST /caja/<lado>/pagar` con
-    `sentido` paga solo esos días (mismo control de monto: si cambió, 409). La tienda / el moto: siempre
-    `cobrar` (`sentidoPago`, se ignora lo que mande). "Marcar pagado" de la fila también usa el filtro.
-  - **Pantalla:** `_cajaSentido` (uno para Tiendas y Motorizados: se mantiene al cambiar de pestaña),
-    `filtroSentidoCaja`, `_pintarSentidoCaja` (contadores con el buscador), `_notaKpisCaja`. En el detalle, los días
-    del filtro y "Ver todos" pagina solo esos; un día pagado queda tenue en su lugar (la clave de `fijos` incluye el
-    sentido). Una fila con el detalle abierto que deja de ser del filtro se queda, tenue, hasta cerrarlo. La ventana
-    de pago dice «…solo los días en que la tienda nos debe (del dd/mm al dd/mm)» y el monto exacto.
-  - **Suite c39** (`prueba_c39_api.js`, en `correr_todo.sh`): 36 OK, no deja nada en la base.
-  - **Probado el 11/12** (3001, clics reales): Tiendas → Por cobrar (38) / Por pagar (27) con indicadores filtrados;
-    buscador "PRUEBA" → contadores (0) / (1); detalle de PRUEBA CAJA con Por cobrar → solo el 25/11, amarillo «nos
-    paga S/ 10.00», ventana con el rango exacto, pago OK y el día tenue en su lugar; pasa a Motorizados con Por cobrar
-    elegido; a 375 px Pagados + Por cobrar / Por pagar y el detalle de un moto, sin deslizar de costado.
-  - **Bug encontrado y corregido en la prueba:** en `_iniciarPagoCaja` ya había un `var sentido` (el texto «nos
-    paga…»): el filtro se llama `filtro` ahí. Un `var` repetido en la misma función se pisa igual que un global.
+- **Último commit en producción: `1483154`** (deploy del 11/12/2026 del filtro "Por cobrar / Por pagar / Ambos"
+  de la Caja, sin migración, `pm2 restart` OK; confirmado por el usuario). Su detalle ya está en `HISTORIAL.md`.
+- **No hay deploys pendientes** ni commits sin subir.
 
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 11/12/2026, D-009 a
   D-047, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle

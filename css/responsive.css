@@ -85,6 +85,9 @@
     overflow-y: auto;
   }
   .sidebar.open { transform: translateX(0); }
+  /* El botón ✕ (fijo arriba a la izquierda, 14 + 40 px) no pisa el logo:
+     el logo y el nombre del panel bajan debajo del botón */
+  .sidebar .logo { padding-top: 66px; }
 
   /* Área principal ocupa todo el ancho */
   .main {

@@ -2302,6 +2302,51 @@ router.post('/liberar-dia', requireRol(...ROLES_ALMACEN), async (req, res) => {
   }
 });
 
+/* ── PATCH /api/ordenes/:id/fecha-salida {fecha} — almacén ─────────
+   Almacén → "Salidas por fecha" → "Cambiar fecha de salida" (11/12): la
+   tienda habló con el cliente y acordaron otro día. Solo una orden En
+   proceso que espera su salida (por recibir o por liberar), también si
+   su día ya pasó. La nueva fecha, entre hoy y hoy + 30 (errorFechaSalida,
+   como el "Devuelto"). Sigue sin poder liberarse antes de ese día. La
+   plata no cambia: una En proceso no suma en la Caja. El libro guarda
+   quién, cuándo y las dos fechas (tipo 'correccion', con nota). */
+router.patch('/:id/fecha-salida', requireRol(...ROLES_ALMACEN), soloAdminSiAnulada, async (req, res) => {
+  try {
+    const ordenId = req.params.id;
+    if (!/^\d+$/.test(String(ordenId))) return res.status(400).json({ error: 'Orden no válida' });
+    const fecha = typeof req.body.fecha === 'string' ? req.body.fecha.trim() : '';
+    const error = errorFechaSalida(fecha);
+    if (error) return res.status(400).json({ error });
+    const pool = await getPool();
+    const resultado = await enTransaccion(pool, async (tx) => {
+      const r = await new sql.Request(tx).input('id', sql.BigInt, ordenId).query(`
+        SELECT codigo, estado, almacen_etapa, CONVERT(varchar(10), fecha_reparto, 23) AS f FROM ordenes WHERE id = @id`);
+      const o = r.recordset[0];
+      if (!o || o.estado !== 'en-proceso' || ![ETAPA_POR_RECIBIR, ETAPA_POR_LIBERAR].includes(o.almacen_etapa)) return null;
+      if (o.f === fecha) return { ...o, sinCambios: true };
+      const up = await new sql.Request(tx)
+        .input('id', sql.BigInt, ordenId)
+        .input('fasig', sql.Date, fecha)
+        .query(`UPDATE ordenes SET fecha_asignacion = @fasig
+                WHERE id = @id AND estado = 'en-proceso'
+                  AND almacen_etapa IN ('${ETAPA_POR_RECIBIR}', '${ETAPA_POR_LIBERAR}')`);
+      if (up.rowsAffected[0] === 0) return null;
+      await sincronizarCustodia(tx, [ordenId], {
+        idUsuario: req.usuario.id, tipo: 'correccion',
+        nota: `Cambio de fecha de salida: ${o.f ? fechaDMY(o.f) : '—'} → ${fechaDMY(fecha)}`,
+      });
+      return o;
+    });
+    if (!resultado) {
+      return res.status(409).json({ error: 'Esta orden ya no está esperando su salida en el almacén: se actualizó la lista.' });
+    }
+    res.json({ ok: true, codigo: resultado.codigo, fechaAntes: resultado.f, fecha, sinCambios: !!resultado.sinCambios });
+  } catch (err) {
+    console.error('PATCH /ordenes/:id/fecha-salida:', err.message);
+    res.status(500).json({ error: 'Error al cambiar la fecha de salida' });
+  }
+});
+
 /* ── "Devolver a tienda" desde Almacén → Salidas por fecha (D-047) ──
    Una orden ya recibida que esperaba su salida ("por_liberar") no vuelve
    a salir (ej. la tienda habló con el cliente y desistió): queda

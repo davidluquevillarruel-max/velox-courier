@@ -60,7 +60,7 @@ var _ALM_LUGAR = { almacen: 'Almacén', moto: 'Motorizado', cliente: 'Cliente', 
 var _ALM_TIPO = { carga_inicial: 'Estado al instalar', entrada: 'Entrada', salida: 'Salida',
                   cambio_moto: 'Cambio de motorizado', sin_ingreso: 'Sin ingreso', traspaso: 'Traspaso',
                   correccion: 'Corrección', por_recibir: 'Devuelto: por recibir', recepcion: 'Recibido',
-                  liberacion: 'Salida liberada' };
+                  liberacion: 'Salida liberada', para_tienda: 'Para la tienda' };
 
 function _almEsc(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -645,16 +645,21 @@ function _almPintarSalidas() {
         /* Ya recibida: "Devolver a tienda" (no vuelve a salir) al lado de Liberar */
         var aTienda = '<button type="button" class="btn btn-sm" onclick="paraTiendaAlmacen(' + Number(p.id) + ', this)">' +
           '<i class="ti ti-building-store" aria-hidden="true"></i> Devolver a tienda</button>';
-        var accion = p.etapa !== 'por_liberar'
+        /* Cualquiera (también "Falta recibir" y un día que ya pasó): otro día de salida */
+        var cambiar = '<button type="button" class="btn btn-sm" onclick="cambiarFechaSalidaAlmacen(' + Number(p.id) + ', this)">' +
+          '<i class="ti ti-calendar-event" aria-hidden="true"></i> Cambiar fecha de salida</button>';
+        var accion = cambiar + (p.etapa !== 'por_liberar'
           ? '<span class="alm-motivo alm-motivo-ambar" title="Lo trae ' + _almEsc(p.motorizado) + '">Falta recibir</span>'
           : llego
           ? aTienda + '<button type="button" class="btn btn-sm btn-primary" onclick="liberarSalidaAlmacen(' + Number(p.id) + ', this)">Liberar</button>'
-          : '<div class="alm-sale-el">' + saleEl + '</div>' + aTienda +
-            '<button type="button" class="btn btn-sm btn-primary" disabled title="Se libera ese día">Liberar</button>';
-        return '<div class="alm-linea' + (p.etapa === 'por_liberar' ? ' alm-linea-dos' : '') + '">' + _almFotosHTML(p) +
+          : aTienda + '<button type="button" class="btn btn-sm btn-primary" disabled title="Se libera ese día">Liberar</button>');
+        return '<div class="alm-linea alm-linea-dos">' + _almFotosHTML(p) +
           '<div class="alm-linea-datos">' + _almTituloLinea(p) + '<div class="alm-sub">' +
             _almEsc(p.distrito || '—') + ' · ' + _almEsc(p.tienda) +
-            (p.etapa !== 'por_liberar' && p.motorizado ? ' · lo trae ' + _almEsc(p.motorizado) : '') + '</div></div>' +
+            (p.etapa !== 'por_liberar' && p.motorizado ? ' · lo trae ' + _almEsc(p.motorizado) : '') + '</div>' +
+            /* El día de salida en cada orden (no solo en el título del bloque) */
+            '<div class="alm-sale-linea' + (pasado ? ' alm-sale-pasado' : '') + '"><i class="ti ti-calendar-event" aria-hidden="true"></i> ' +
+              saleEl + (pasado ? ' (ya pasó)' : '') + '</div></div>' +
           '<div class="alm-linea-accion">' + accion + '</div>' +
         '</div>';
       }).join('') +
@@ -720,6 +725,41 @@ window.paraTiendaAlmacen = async function(id, btn) {
       _almFirma = null;
       _recargarAlmacen();
       return { cerrar: true, aviso: '#' + d.codigo + ' pasó a "Para la tienda" (cancelada)' };
+    },
+  });
+};
+
+/* "Cambiar fecha de salida" (11/12): la tienda acordó otro día con el
+   cliente. Entre hoy y hoy + 30 (lo revisa el servidor, como el "Devuelto"). */
+window.cambiarFechaSalidaAlmacen = function(id, btn) {
+  var p = _almDatos.paquetes.find(function(x) { return String(x.id) === String(id); });
+  if (!p) return;
+  var hoy = hoyLima(0);
+  var dias = typeof _DIAS_NUEVA_SALIDA_ADELANTE === 'number' ? _DIAS_NUEVA_SALIDA_ADELANTE : 30;
+  var sugerida = p.fecha_salida && p.fecha_salida >= hoy ? p.fecha_salida : hoy;
+  abrirVentanaConfirmar({
+    titulo: 'Cambiar fecha de salida', icono: 'ti-calendar-event', botonOrigen: btn,
+    infoHTML: '<strong>#' + _almEsc(p.codigo) + '</strong>' +
+      (p.fecha_salida ? ' · salida actual: ' + _almEsc(fechaCortaDia(p.fecha_salida)) + (p.fecha_salida < hoy ? ' (ya pasó)' : '') : ''),
+    cuerpoHTML: '<label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--color-text-secondary)">' +
+        'Nueva fecha de salida' +
+        '<input type="date" class="search-box alm-nueva-fecha" style="width:auto" value="' + sugerida + '" min="' + hoy + '" max="' + hoyLima(dias) + '" />' +
+      '</label>' +
+      '<div style="font-size:12px;color:var(--color-text-tertiary);margin-top:8px">Pasa al bloque de ese día y se libera recién ese día. La plata no cambia.</div>',
+    textoConfirmar: 'Cambiar fecha',
+    onConfirmar: async function(ventana) {
+      var inp = ventana.querySelector('.alm-nueva-fecha');
+      var fecha = inp ? inp.value : '';
+      if (!fecha) return { error: 'Elegí la nueva fecha de salida.' };
+      var r = await fetch(API + '/ordenes/' + id + '/fecha-salida', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fecha: fecha }),
+      });
+      var d = await r.json().catch(function() { return {}; });
+      if (!r.ok) return { error: d.error || 'No se pudo cambiar la fecha.' };
+      _almFirma = null;
+      _recargarAlmacen();
+      return { cerrar: true, aviso: d.sinCambios ? 'La fecha ya era esa: no cambió nada.'
+        : '#' + d.codigo + ' sale el ' + fechaCortaDia(d.fecha) };
     },
   });
 };

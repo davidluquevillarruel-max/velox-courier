@@ -1502,8 +1502,9 @@ que se desliza. Elegir la imagen por JS: con CSS el navegador baja solo la que a
 
 ## D-047 · "ALMACÉN · No salió": órdenes que nunca salieron a reparto
 
-**Estado:** hecho el 10/12/2026, **falta el deploy. Con migración** `velox_agregar_no_salio.sql` (con `sa`,
-`sqlcmd -I -f 65001`, ANTES del `git pull`) y `pm2 restart velox`.
+**Estado:** **en producción desde el 10/12/2026 (deploy hasta `a534d13`)**, con la migración
+`velox_agregar_no_salio.sql` aplicada ese día (OK: 7532 órdenes, 0 "no salió"; backup previo
+`velox_antes_no_salio.bak`).
 
 **Problema.** Si una orden no llega a salir (antes de salir el cliente no contesta, o cancela), no se le cobra nada
 a la tienda ni se le paga a ningún moto. En el sistema no había cómo decirlo: una cancelada sin moto no se distinguía

@@ -48,7 +48,7 @@ function limpiarCookieSesion(res) {
 /* ── Exige sesión válida. Deja el usuario en req.usuario ── */
 /* ── Rol "almacenero": las únicas rutas que puede usar ──
    Ver su sesión, cambiar su contraseña y salir; leer el almacén; recibir,
-   liberar, pasar a "Para la tienda" y devolver a la tienda; y subir fotos (la ruta de la foto solo
+   liberar, cambiar la fecha de salida, pasar a "Para la tienda" y devolver a la tienda; y subir fotos (la ruta de la foto solo
    le acepta las de devolución, ver puedeSubirFoto en routes/ordenes.js). */
 const RUTAS_ALMACENERO = [
   ['GET',   /^\/api\/auth\/me$/],
@@ -57,7 +57,7 @@ const RUTAS_ALMACENERO = [
   ['GET',   /^\/api\/almacen$/],
   ['GET',   /^\/api\/almacen\/salidas$/],
   ['GET',   /^\/api\/almacen\/paquetes\/\d+\/historial$/],
-  ['PATCH', /^\/api\/ordenes\/\d+\/(recibir|liberar|devolver-tienda|para-tienda)$/],
+  ['PATCH', /^\/api\/ordenes\/\d+\/(recibir|liberar|devolver-tienda|para-tienda|fecha-salida)$/],
   ['GET',   /^\/api\/ordenes\/\d+\/para-tienda$/],
   ['POST',  /^\/api\/ordenes\/liberar-dia$/],
   ['POST',  /^\/api\/ordenes\/\d+\/(evidencia\/presigned|foto\/registrar|foto\/local)$/],

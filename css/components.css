@@ -1816,15 +1816,17 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
 .alm-linea:nth-child(even) { background: var(--color-bg-secondary); }
 .alm-linea-datos { min-width: 0; }
 .alm-linea-accion { flex-shrink: 0; }
-.alm-linea-accion:has(.alm-sale-el) { display: flex; align-items: center; gap: 8px; }
-.alm-sale-el { font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
-/* Salida ya recibida: "Devolver a tienda" + "Liberar" (en el celular, debajo de los datos y a lo ancho) */
+/* Día de salida en cada orden de "Salidas por fecha" */
+.alm-sale-linea { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); margin-top: 3px; }
+.alm-sale-pasado { color: var(--color-red-text); }
+/* Salidas: "Cambiar fecha de salida" + "Devolver a tienda" + "Liberar" (en el celular, debajo de los datos y a lo ancho) */
 .alm-linea-dos .alm-linea-accion { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 768px) {
   .alm-linea-dos { flex-wrap: wrap; }
   .alm-linea-dos .alm-linea-accion { width: 100%; }
   .alm-linea-dos .alm-linea-accion .btn { flex: 1; justify-content: center; min-height: 40px; }
-  .alm-linea-dos .alm-sale-el { width: 100%; }
+  /* Con tres botones: "Cambiar fecha de salida" en su renglón y los otros dos debajo */
+  .alm-linea-dos .alm-linea-accion:has(> .btn:nth-of-type(3)) > .btn:first-child { flex-basis: 100%; }
 }
 /* Liberar antes del día de la salida: apagado (y que se note) */
 .alm-dia .btn:disabled { opacity: 0.4; cursor: not-allowed; }

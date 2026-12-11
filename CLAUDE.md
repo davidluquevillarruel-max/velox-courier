@@ -10,12 +10,42 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 10 de diciembre de 2026 (deploy hasta `a534d13` hecho: no hay deploys pendientes).
+Última actualización: 11 de diciembre de 2026 ("Cambiar fecha de salida" en el Almacén y el logo del menú en el
+celular: subidos, falta el deploy).
 
 - **Último commit en producción: `a534d13`** (deploy del 10/12/2026 de cobrables sin moto, "ALMACÉN · No salió" y
   "Devolver a tienda", D-047, con la migración `velox_agregar_no_salio.sql`; confirmado por el usuario: OK, 7532
   órdenes, 0 "no salió"; backup previo `velox_antes_no_salio.bak`). Su detalle ya está en `HISTORIAL.md`.
-- **No hay deploys pendientes** ni commits sin subir.
+- **DEPLOY PENDIENTE (todo subido a `origin/main`, el último commit del push): "Cambiar fecha de salida" y el logo
+  del menú en el celular (11/12). SIN migración.** En el servidor: `git pull` y **`pm2 restart velox`**
+  (obligatorio: ruta nueva en `routes/ordenes.js` y la lista blanca del almacenero en `middleware/auth.js`).
+  Revisar: Almacén → Salidas por fecha con "Sale el …" en cada orden y "Cambiar fecha de salida"; en el celular,
+  el menú abierto con el logo entero debajo de la ✕.
+
+- **"Cambiar fecha de salida" (11/12; servidor y frontend, sin migración).** `server/routes/ordenes.js`,
+  `server/middleware/auth.js`, `js/almacen.js`, `css/components.css`.
+  - **Servidor:** `PATCH /ordenes/:id/fecha-salida {fecha}` (admin, operador, almacenero; en `RUTAS_ALMACENERO`):
+    solo una En proceso que espera su salida (`por_recibir` o `por_liberar`, también con el día ya pasado; si no,
+    409). Fecha entre hoy y hoy + 30 (`errorFechaSalida`, como el "Devuelto"; si no, 400). Cambia
+    `fecha_asignacion` (`fecha_reparto` es calculada) y escribe en el libro, en la misma transacción, un movimiento
+    tipo `correccion` (tipo que ya existía: sin SQL) con quién, cuándo y la nota «Cambio de fecha de salida:
+    dd/mm/aaaa → dd/mm/aaaa». La misma fecha → `sinCambios`, sin movimiento. Sigue sin poder liberarse antes de ese
+    día. La plata no cambia: una En proceso no suma en la Caja (por eso no monta `revisarCajaTrasOrden`).
+  - **Pantalla:** en cada orden de "Salidas por fecha", la línea «Sale el …» (en rojo con «(ya pasó)») y el botón
+    "Cambiar fecha de salida" (también en las "Falta recibir"); ventana (`cambiarFechaSalidaAlmacen`,
+    `abrirVentanaConfirmar`, foco en Cancelar) con el calendario de hoy a hoy + 30; al confirmar pasa al bloque de
+    ese día. En el celular, con tres botones, "Cambiar fecha de salida" va en su renglón y los otros dos debajo.
+    El libro muestra `para_tienda` como "Para la tienda" (`_ALM_TIPO`; antes salía el texto crudo).
+  - **Suite c38f** (`prueba_c38f_api.js`, en `correr_todo.sh`): 15 OK, no deja nada en la base.
+  - **Probado el 11/12** (3001, clics reales): admin en PC cambió una recibida del 05/12 (ya pasó) al 15/12 → bloque
+    «mar 15/12», "Liberar" apagado, aviso «sale el mar 15/12»; almacenero a 375 px cambió una "Falta recibir" del
+    12/12 al 18/12; el libro con el rol y las dos fechas; sin deslizar de costado.
+
+- **Logo del menú en el celular (11/12; solo CSS):** `css/responsive.css` → en ≤ 768 px, `.sidebar .logo` con
+  `padding-top: 66px`: el logo y "VeloxCourier… / Panel de gestión" quedan debajo del botón ✕ (fijo, 14 + 40 px),
+  enteros. Medido a 375 px en los 6 roles (admin, operador, visor, tienda, motorizado, almacenero): el botón termina
+  en 54 px y el logo empieza en 66 px, el nombre entra entero y sin deslizar de costado; con el menú cerrado el
+  panel queda fuera de la pantalla. Operador y visor muestran "VeloxCourierAdmin" (como antes).
 
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 10/12/2026, D-009 a
   D-047, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle

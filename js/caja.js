@@ -10,6 +10,9 @@ var _cajaFiltroPago  = 'pendientes';
 var _motoFiltroDesde = '';
 var _motoFiltroHasta = '';
 var _motoFiltroPago  = 'pendientes';
+/* Por cobrar / Por pagar / Ambos (''): UNO para Tiendas y Motorizados,
+   así se mantiene al pasar de una pestaña a la otra */
+var _cajaSentido = '';
 
 function _fechaDisplayCaja(f) {
   if (!f) return '—';
@@ -269,6 +272,43 @@ window.filtroPagoTiendas = function(estado) {
   renderTiendasCaja();
 };
 
+/* ── Por cobrar / Por pagar / Ambos (11/12) ──
+   Se combina con Pendientes / Pagados / Todos, el período y el buscador.
+   El servidor manda el sentido de cada fila y de cada día (el signo del
+   saldo que se ve: > 0 nos debe, verde · < 0 le debemos, ámbar) y, con
+   el filtro, los indicadores y los montos de los botones amarillo / azul
+   ya filtrados: acá solo se elige y se cuenta. La tienda / el moto (su
+   propia Caja) no lo tiene. */
+var _TEXTO_SENTIDO = { cobrar: 'Por cobrar', pagar: 'Por pagar' };
+function _sentidoActivoCaja() { return _miCaja ? '' : _cajaSentido; }
+function _paramSentidoCaja() { var s = _sentidoActivoCaja(); return s ? '&sentido=' + s : ''; }
+
+/* Los botones, con cuántas filas de la lista (con el buscador) hay en cada uno */
+function _pintarSentidoCaja(lado, filas) {
+  var cont = document.getElementById('caja-sentido-' + _sufijoCaja(lado));
+  if (!cont) return;
+  var n = { cobrar: 0, pagar: 0 };
+  filas.forEach(function(x) { if (n[x.sentido] !== undefined) n[x.sentido]++; });
+  var html = ['cobrar', 'pagar', ''].map(function(s) {
+    return '<button type="button" class="' + (s ? 'caja-sentido-' + s : '') + (_cajaSentido === s ? ' active' : '') + '" ' +
+      'aria-pressed="' + (_cajaSentido === s) + '" onclick="filtroSentidoCaja(\'' + s + '\')">' +
+      (s ? _TEXTO_SENTIDO[s] + ' <span class="caja-sentido-n">(' + n[s] + ')</span>' : 'Ambos') + '</button>';
+  }).join('');
+  if (cont.innerHTML !== html) cont.innerHTML = html;
+}
+
+/* La fila que ya no es del filtro (sigue por tener el detalle abierto) */
+function _claseFueraSentidoCaja(x) { return _cajaSentido && x.sentido !== _cajaSentido ? ' caja-fila-salio' : ''; }
+
+window.filtroSentidoCaja = function(s) {
+  _cajaSentido = s === 'cobrar' || s === 'pagar' ? s : '';
+  _cajaFirmaTiendas = ''; _motoFirma = '';
+  /* los dos lados: al pasar al otro ya está elegido */
+  if (_cajaResumenTiendas) pintarTiendasCaja();
+  if (_motoResumen) pintarMotosCaja();
+  _recargarListaCaja();   /* los indicadores y los montos de los botones, del servidor */
+};
+
 /* ════════════════════════════════════════════
    TAB TIENDAS
    El cálculo (delivery, retenido, saldo) lo hace el servidor con el
@@ -288,6 +328,7 @@ function _solesCaja(v) { return 'S/ ' + Math.abs(parseFloat(v) || 0).toFixed(2);
 
 function _paramsCajaTiendas() {
   var p = ['estado=' + _cajaFiltroPago];
+  if (_cajaSentido) p.push('sentido=' + _cajaSentido);
   if (_cajaFiltroDesde) p.push('desde=' + _cajaFiltroDesde);
   if (_cajaFiltroHasta) p.push('hasta=' + _cajaFiltroHasta);
   return '?' + p.join('&');
@@ -382,6 +423,15 @@ function _recargarListaLado(lado) {
 
 /* La pestaña Pendientes / Pagados / Todos de cada lado (Caja → Tiendas,
    → Motorizados y la Caja de la tienda / del moto) */
+/* La nota de los indicadores (dice si están filtrados) */
+function _notaKpisCaja(quienes) {
+  var moto = quienes === 'motos';
+  return 'Los indicadores miran lo pendiente del período (días sin marcar pagado)' +
+    (_cajaSentido === 'cobrar' ? (moto ? ', solo de los motorizados que nos deben.' : ', solo de las tiendas que nos deben.')
+      : _cajaSentido === 'pagar' ? (moto ? ', solo de los motorizados a los que les debemos.' : ', solo de las tiendas a las que les debemos.')
+      : '.');
+}
+
 function _pestanaDiasCaja(lado) { return lado === 'moto' ? _motoFiltroPago : _cajaFiltroPago; }
 /* ¿El día va en esa pestaña? (en_pendientes / en_pagados los decide el
    servidor, claseDia: Pendientes = NO, EN REVISIÓN y AJUSTE; Pagados = SÍ
@@ -621,15 +671,17 @@ function _detalleDiasHTML(lado, id, nombre) {
   };
   /* La tienda / el moto: lo que le debe a Velox (el servidor ya los suma así) */
   var duenio = _esDuenioCaja();
+  var sentido = _sentidoActivoCaja();
+  var cuales = sentido ? 'días ' + _TEXTO_SENTIDO[sentido].toLowerCase() : 'días seleccionados';
   var botones = '<div class="caja-tienda-botones">' +
       '<button type="button" class="btn caja-btn-amarillo" ' + (pg.dias ? '' : 'disabled ') +
         'onclick="pagarRangoCaja(' + pre + ',false,this)">' +
         (duenio ? 'Pagar · días seleccionados (' + _solesCaja(pg.monto) + ')'
-                : 'Marcar pagado · días seleccionados (' + _escCaja(cfg.sentidoCorto(pg.monto)) + ')') + '</button>' +
+                : 'Marcar pagado · ' + cuales + ' (' + _escCaja(cfg.sentidoCorto(pg.monto)) + ')') + '</button>' +
       '<button type="button" class="btn caja-btn-azul" ' + (dt.dias ? '' : 'disabled ') +
         'onclick="pagarRangoCaja(' + pre + ',true,this)">' +
         (duenio ? 'Pagar · todo lo que le debo a Velox (' + _solesCaja(dt.monto) + ')'
-                : 'Marcar pagado · ' + cfg.deuda + ' (' + _escCaja(cfg.sentidoCorto(dt.monto)) + ')') + '</button>' +
+                : 'Marcar pagado · ' + (sentido ? 'todos los ' + cuales : cfg.deuda) + ' (' + _escCaja(cfg.sentidoCorto(dt.monto)) + ')') + '</button>' +
     '</div>' +
     (nota(dt) || nota(pg) ? '<div class="caja-dia-enproceso" style="margin:-4px 0 8px;max-width:none">' + (nota(dt) || nota(pg)) + '</div>' : '');
 
@@ -639,10 +691,11 @@ function _detalleDiasHTML(lado, id, nombre) {
      el detalle está abierto; se va al cerrarlo o al cambiar de pestaña o
      de período (cambia la clave y se olvidan). */
   var pestana = _pestanaDiasCaja(lado);
-  var claveFijos = pestana + '|' + per.modo + '|' + (per.desde || '') + '|' + (per.hasta || '');
+  var claveFijos = pestana + '|' + sentido + '|' + per.modo + '|' + (per.desde || '') + '|' + (per.hasta || '');
   if (st.fijosClave !== claveFijos) { st.fijos = {}; st.fijosClave = claveFijos; st.pagina = 1; }
   var dias = (j.dias || []).filter(function(d) {
-    var entra = _diaEnPestanaCaja(d, pestana);
+    /* y Por cobrar / Por pagar: los días en que nos debe / le debemos */
+    var entra = _diaEnPestanaCaja(d, pestana) && (!sentido || d.sentido === sentido);
     if (entra) st.fijos[d.fecha] = true;
     return entra || st.fijos[d.fecha];
   });
@@ -657,7 +710,7 @@ function _detalleDiasHTML(lado, id, nombre) {
     var claseEstado = d.estado === 'revision' || (d.revision && d.revision.tipo === 'ajuste') ? ' caja-fila-revision'
       : _numCaja(d.ajuste) ? ' caja-fila-ajuste' : '';
     /* ya no es de esta pestaña (se pagó o se aprobó recién): queda, más tenue */
-    if (!_diaEnPestanaCaja(d, pestana)) claseEstado += ' caja-fila-salio';
+    if (!_diaEnPestanaCaja(d, pestana) || (sentido && d.sentido !== sentido)) claseEstado += ' caja-fila-salio';
     return '<tr class="cd-fila cd-' + nCols + claseEstado + (abierto ? ' caja-fila-abierta' : '') + '">' +
         '<td class="cd-dia" style="white-space:nowrap"><strong>' + _fechaDisplayCaja(d.fecha) + '</strong></td>' +
         '<td class="cd-ped" data-l="Pedidos">' + d.pedidos + '</td>' +
@@ -675,6 +728,8 @@ function _detalleDiasHTML(lado, id, nombre) {
   if (!filas) {
     filas = '<tr><td colspan="' + (5 + nCols) + '" style="text-align:center;padding:16px;color:var(--color-text-tertiary)">' +
       (!(j.dias || []).length ? 'Sin órdenes en la Caja en este período'
+        : sentido ? 'No hay días ' + (pestana === 'pendientes' ? 'pendientes ' : pestana === 'pagados' ? 'pagados ' : '') +
+            (sentido === 'cobrar' ? 'en que nos deba' : 'en que le debamos') + ' en este período'
         : pestana === 'pendientes' ? 'No hay días pendientes en este período ✓'
         : 'No hay días pagados en este período') + '</td></tr>';
   }
@@ -756,6 +811,7 @@ window.pintarTiendasCaja = function() {
   var elNeta = document.getElementById('kpi-neta');
   if (elNeta) elNeta.className = 'metric-val ' + (k.posicion_neta > 0 ? 'green' : k.posicion_neta < 0 ? 'amber' : '');
   set('kpi-aldia',    k.al_dia);
+  set('kpi-nota-tiendas', _notaKpisCaja('tiendas'));
   set('kpi-consaldo', k.con_saldo);
 
   var inpBuscar = document.getElementById('caja-buscar-tienda');
@@ -763,6 +819,9 @@ window.pintarTiendasCaja = function() {
   var tiendas = _filasConAbiertosCaja('tienda', _cajaResumenTiendas.tiendas).filter(function(t) {
     return !buscar || String(t.tienda).toLowerCase().indexOf(buscar) !== -1;
   });
+  _pintarSentidoCaja('tienda', tiendas);
+  /* una con el detalle abierto se queda (más tenue) aunque ya no sea de este filtro */
+  tiendas = tiendas.filter(function(t) { return !_cajaSentido || t.sentido === _cajaSentido || _cajaDetallesTienda[t.id]; });
 
   var html = tiendas.map(function(t) {
     var abierta = !!_cajaDetallesTienda[t.id];
@@ -778,7 +837,7 @@ window.pintarTiendasCaja = function() {
       : t.dias_pendientes > 0
         ? '<span class="caja-tenue" style="font-size:12px">Ver el detalle</span>'
         : '<span class="caja-tenue" style="font-size:12px">Liquidado</span>';
-    var fila = '<tr class="' + (abierta ? 'caja-fila-abierta' : '') + '">' +
+    var fila = '<tr class="' + (abierta ? 'caja-fila-abierta' : '') + _claseFueraSentidoCaja(t) + '">' +
       '<td><strong>' + _escCaja(t.tienda) + '</strong><br><span class="caja-ciclo">' + _escCaja(t.ciclo_pago || '—') + '</span></td>' +
       '<td>' + t.pedidos + '</td>' +
       '<td style="font-weight:500">' + _solesCaja(t.delivery) + '</td>' +
@@ -795,7 +854,8 @@ window.pintarTiendasCaja = function() {
   }).join('');
 
   if (!html) {
-    var msg = buscar ? 'Ninguna tienda coincide con la búsqueda'
+    var msg = buscar ? 'Ninguna tienda coincide con la búsqueda' + (_cajaSentido ? ' (' + _TEXTO_SENTIDO[_cajaSentido].toLowerCase() + ')' : '')
+            : _cajaSentido ? (_cajaSentido === 'cobrar' ? 'Ninguna tienda nos debe' : 'No le debemos a ninguna tienda') + ' en esta pestaña y período'
             : _cajaFiltroPago === 'pagados' ? 'No hay pagos registrados en el período'
             : _cajaFiltroPago === 'pendientes' ? 'No hay pendientes — todo al día ✓'
             : 'Sin pedidos cobrables en el período';
@@ -818,7 +878,7 @@ async function _cargarDetalleDiasCaja(lado, id) {
         : '?hasta=' + hoyLima();
   var nuevo = { per: per, pagina: st.pagina, abiertos: {}, data: st.data, error: false };
   try {
-    var r = await fetch(API + '/caja/' + cfg.api + '/' + id + '/por-dia' + q);
+    var r = await fetch(API + '/caja/' + cfg.api + '/' + id + '/por-dia' + q + _paramSentidoCaja());
     if (!r.ok) throw new Error('HTTP ' + r.status);
     nuevo.data = await r.json();
     var fechas = Object.keys(st.abiertos).filter(function(f) {
@@ -1031,10 +1091,11 @@ async function _iniciarPagoCaja(lado, id, rango, btn) {
   var cfg = _LADOS_DIAS_UI[lado];
   var nombre = cfg.nombre(id);
   if (btn) btn.disabled = true;
-  var j;
+  /* filtro (Por cobrar / Por pagar): no "sentido", que más abajo es el texto */
+  var j, filtro = _sentidoActivoCaja();
   try {
     var q = rango ? '?desde=' + rango.desde + '&hasta=' + rango.hasta : '?todos=1';
-    var r = await fetch(API + '/caja/' + cfg.api + '/' + id + '/por-dia' + q);
+    var r = await fetch(API + '/caja/' + cfg.api + '/' + id + '/por-dia' + q + _paramSentidoCaja());
     if (!r.ok) throw new Error('HTTP ' + r.status);
     j = await r.json();
   } catch (err) {
@@ -1051,17 +1112,25 @@ async function _iniciarPagoCaja(lado, id, rango, btn) {
         ? 'Lo pendiente tiene órdenes en proceso (' + _diasEnProcesoTexto(pg.dias_en_proceso) + '): se paga cuando se cierren.'
         : (pg.dias_en_revision || []).length ? 'Lo pendiente tiene un pago en revisión: se resuelve cuando la oficina lo revise.'
         : _esDuenioCaja() ? 'No le debés nada a Velox en ese período.'
+        : filtro ? 'No hay días ' + _TEXTO_SENTIDO[filtro].toLowerCase() + ' para pagar en ese período.'
         : 'No hay nada pendiente para pagar.', 4000);
     }
     return;
   }
   var texto = rango ? _rangoTextoCaja(rango.desde, rango.hasta)
                     : (_esDuenioCaja() ? 'todo lo que le debés (' : 'toda la deuda (') + _rangoTextoCaja(pg.desde, pg.hasta) + ')';
+  /* Con Por cobrar / Por pagar se paga solo una parte: los días exactos */
+  if (filtro) {
+    texto = (rango ? texto + ', solo ' : 'solo ') + 'los días en que ' +
+      (filtro === 'cobrar' ? (lado === 'moto' ? 'el moto' : 'la tienda') + ' nos debe' : 'le debemos') +
+      ' (' + _rangoTextoCaja(pg.desde, pg.hasta) + ')';
+  }
   var sentido = _esDuenioCaja() ? 'le pagás a Velox ' + _solesCaja(pg.monto) : cfg.sentidoCorto(pg.monto);
   _abrirPasoFotoPago(lado, id, nombre,
     texto.charAt(0).toUpperCase() + texto.slice(1) + ' · ' + pg.dias + ' día' + (pg.dias === 1 ? '' : 's') + ' · ' +
     sentido.charAt(0).toUpperCase() + sentido.slice(1));
   _pagoFotos.rango = rango;
+  _pagoFotos.sentido = filtro;
   _pagoFotos.texto = texto;
   _pagoFotos.pg = pg;
 }
@@ -1194,6 +1263,7 @@ window.continuarPagoTienda = function() {
       var body = { fotos: nFotos, password: password, monto: pg.monto };
       body[cfg.campoId] = actual.id;
       if (actual.rango) { body.desde = actual.rango.desde; body.hasta = actual.rango.hasta; }
+      if (actual.sentido && !ajuste) body.sentido = actual.sentido;
       if (ajuste) body.fecha = ajuste.fecha;
       var resp = await fetch(API + '/caja/' + cfg.api + (ajuste ? '/ajuste/pagar' : '/pagar'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -1451,6 +1521,7 @@ window.filtroPagoMotos = function(estado) {
 
 function _paramsCajaMotos() {
   var p = ['estado=' + _motoFiltroPago];
+  if (_cajaSentido) p.push('sentido=' + _cajaSentido);
   if (_motoFiltroDesde) p.push('desde=' + _motoFiltroDesde);
   if (_motoFiltroHasta) p.push('hasta=' + _motoFiltroHasta);
   return '?' + p.join('&');
@@ -1479,6 +1550,7 @@ window.pintarMotosCaja = function() {
   var elNeta = document.getElementById('kpi-moto-neta');
   if (elNeta) elNeta.className = 'metric-val ' + (k.posicion_neta > 0 ? 'green' : k.posicion_neta < 0 ? 'amber' : '');
   set('kpi-moto-aldia',   k.al_dia);
+  set('kpi-nota-motos', _notaKpisCaja('motos'));
   set('kpi-moto-consaldo', k.con_saldo);
 
   var inpBuscar = document.getElementById('caja-buscar-moto');
@@ -1486,6 +1558,8 @@ window.pintarMotosCaja = function() {
   var motos = _filasConAbiertosCaja('moto', _motoResumen.motorizados).filter(function(m) {
     return !buscar || String(m.motorizado).toLowerCase().indexOf(buscar) !== -1;
   });
+  _pintarSentidoCaja('moto', motos);
+  motos = motos.filter(function(m) { return !_cajaSentido || m.sentido === _cajaSentido || _motoDetalles[m.id]; });
   motos.sort(function(a, b) { return String(a.motorizado).localeCompare(String(b.motorizado)); });
 
   var html = motos.map(function(m) {
@@ -1503,7 +1577,7 @@ window.pintarMotosCaja = function() {
       : m.dias_pendientes > 0
         ? '<span class="caja-tenue" style="font-size:12px">Ver el detalle</span>'
         : '<span class="caja-tenue" style="font-size:12px">Liquidado</span>';
-    var fila = '<tr class="' + (abierta ? 'caja-fila-abierta' : '') + '">' +
+    var fila = '<tr class="' + (abierta ? 'caja-fila-abierta' : '') + _claseFueraSentidoCaja(m) + '">' +
       '<td><strong>' + _escCaja(m.motorizado) + '</strong>' +
         (m.medios_por_definir ? '<div class="caja-medio-falta" style="font-size:11px;margin-top:3px">' + m.medios_por_definir + ' medio' + (m.medios_por_definir === 1 ? '' : 's') + ' por definir</div>' : '') + '</td>' +
       '<td>' + m.pedidos + '</td>' +
@@ -1522,7 +1596,8 @@ window.pintarMotosCaja = function() {
   }).join('');
 
   if (!html) {
-    var msg = buscar ? 'Ningún motorizado coincide con la búsqueda'
+    var msg = buscar ? 'Ningún motorizado coincide con la búsqueda' + (_cajaSentido ? ' (' + _TEXTO_SENTIDO[_cajaSentido].toLowerCase() + ')' : '')
+            : _cajaSentido ? (_cajaSentido === 'cobrar' ? 'Ningún motorizado nos debe' : 'No le debemos a ningún motorizado') + ' en esta pestaña y período'
             : _motoFiltroPago === 'pagados' ? 'No hay pagos registrados en el período'
             : _motoFiltroPago === 'pendientes' ? 'No hay pendientes — todo al día ✓'
             : 'Sin pedidos cobrables en el período';

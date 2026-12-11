@@ -47,7 +47,7 @@
     <div class="metric"><div class="metric-label">Tiendas al día</div><div class="metric-val green" id="kpi-aldia">—</div></div>
     <div class="metric"><div class="metric-label">Tiendas con saldo</div><div class="metric-val amber" id="kpi-consaldo">—</div></div>
   </div>
-  <div class="caja-kpi-nota" style="margin:-8px 0 16px">Los indicadores miran lo pendiente del período (días sin marcar pagado).</div>
+  <div class="caja-kpi-nota" id="kpi-nota-tiendas" style="margin:-8px 0 16px">Los indicadores miran lo pendiente del período (días sin marcar pagado).</div>
 
   <div class="card">
     <div class="card-head caja-toolbar">
@@ -56,6 +56,7 @@
         <button id="btn-pago-pagados" onclick="filtroPagoTiendas('pagados')">Pagados</button>
         <button id="btn-pago-todos" onclick="filtroPagoTiendas('todos')">Todos</button>
       </div>
+      <div class="caja-segmento caja-sentido" id="caja-sentido-tiendas" role="group" aria-label="Por cobrar o por pagar"></div>
       <div class="caja-buscar">
         <i class="ti ti-search"></i>
         <input type="search" id="caja-buscar-tienda" name="caja-buscar-tienda" placeholder="Buscar tienda…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="pintarTiendasCaja()" />
@@ -163,7 +164,7 @@
     <div class="metric"><div class="metric-label">Motos al día</div><div class="metric-val green" id="kpi-moto-aldia">—</div></div>
     <div class="metric"><div class="metric-label">Motos con saldo</div><div class="metric-val amber" id="kpi-moto-consaldo">—</div></div>
   </div>
-  <div class="caja-kpi-nota" style="margin:-8px 0 16px">Los indicadores miran lo pendiente del período (días sin marcar pagado).</div>
+  <div class="caja-kpi-nota" id="kpi-nota-motos" style="margin:-8px 0 16px">Los indicadores miran lo pendiente del período (días sin marcar pagado).</div>
 
   <div class="card">
     <div class="card-head caja-toolbar">
@@ -172,6 +173,7 @@
         <button id="btn-moto-pagados" onclick="filtroPagoMotos('pagados')">Pagados</button>
         <button id="btn-moto-todos" onclick="filtroPagoMotos('todos')">Todos</button>
       </div>
+      <div class="caja-segmento caja-sentido" id="caja-sentido-motos" role="group" aria-label="Por cobrar o por pagar"></div>
       <div class="caja-buscar">
         <i class="ti ti-search"></i>
         <input type="search" id="caja-buscar-moto" name="caja-buscar-moto" placeholder="Buscar motorizado…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="pintarMotosCaja()" />
@@ -289,6 +291,10 @@
 .caja-segmento button { padding:6px 14px; font-size:12px; border:none; background:transparent; color:var(--color-text-secondary); cursor:pointer; }
 .caja-segmento button + button { border-left:0.5px solid var(--color-border-secondary); }
 .caja-segmento button.active { background:var(--color-blue); color:#fff; font-weight:500; }
+/* Por cobrar (verde) / Por pagar (ámbar) / Ambos: el color del saldo que filtran */
+.caja-sentido button.caja-sentido-cobrar.active { background:var(--color-green); }
+.caja-sentido button.caja-sentido-pagar.active { background:var(--color-amber); }
+.caja-sentido-n { font-weight:400; opacity:0.85; }
 .caja-buscar { display:flex; align-items:center; gap:6px; padding:5px 10px; border:0.5px solid var(--color-border-secondary); border-radius:8px; min-width:200px; color:var(--color-text-tertiary); }
 .caja-buscar input { border:none; outline:none; background:transparent; font-size:13px; color:var(--color-text-primary); width:100%; }
 .caja-ciclo { display:inline-block; margin-top:3px; padding:1px 8px; border-radius:10px; font-size:10px; font-weight:500; text-transform:capitalize; background:var(--color-bg-secondary); color:var(--color-text-secondary); }

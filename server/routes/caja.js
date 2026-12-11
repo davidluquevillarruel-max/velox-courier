@@ -228,8 +228,14 @@ function leerFiltros(q) {
   const desde = FECHA_RE.test(q.desde || '') ? q.desde : '';
   const hasta = FECHA_RE.test(q.hasta || '') ? q.hasta : '';
   const estado = ['pendientes', 'pagados', 'todos'].includes(q.estado) ? q.estado : 'pendientes';
-  return { desde, hasta, estado };
+  return { desde, hasta, estado, sentido: leerSentido(q.sentido) };
 }
+
+/* Filtro "Por cobrar / Por pagar / Ambos" de Caja → Tiendas / →
+   Motorizados (11/12): 'cobrar' = nos deben (saldo > 0, verde), 'pagar'
+   = les debemos (saldo < 0, ámbar), '' = ambos */
+function leerSentido(v) { return v === 'cobrar' || v === 'pagar' ? v : ''; }
+function sentidoDe(centimos) { return centimos > 0 ? 'cobrar' : centimos < 0 ? 'pagar' : ''; }
 
 /* GET /api/caja/tiendas?desde=&hasta=&estado=pendientes|pagados|todos
    Resumen por tienda del período + KPIs. Los KPIs miran siempre lo
@@ -292,7 +298,7 @@ router.get('/dias', async (req, res) => {
 router.get('/tiendas', async (req, res) => {
   try {
     const pool = await getPool();
-    const { desde, hasta, estado } = leerFiltros(req.query);
+    const { desde, hasta, estado, sentido } = leerFiltros(req.query);
     const ordenes = await ordenesCaja(pool, { desde, hasta });
     const diasPagados = await diasPagadosTienda(pool, { desde, hasta });
     /* La pestaña de cada día (Pendientes / Pagados, 9/12): la misma regla
@@ -364,8 +370,10 @@ router.get('/tiendas', async (req, res) => {
       }
     }
 
+    /* Con "Por cobrar" / "Por pagar", los indicadores miran solo esas tiendas */
     let porCobrar = 0, porDevolver = 0, alDia = 0, conSaldo = 0;
     for (const t of porTienda.values()) {
+      if (sentido && sentidoDe(t.saldo_pendiente) !== sentido) continue;
       if (t.saldo_pendiente > 0)      { porCobrar   += t.saldo_pendiente; conSaldo++; }
       else if (t.saldo_pendiente < 0) { porDevolver -= t.saldo_pendiente; conSaldo++; }
       else alDia++;
@@ -380,6 +388,9 @@ router.get('/tiendas', async (req, res) => {
       dias_pagables: t.dias_pagables.size,
       dias_difieren: t.dias_difieren,
       estado: t.dias_pendientes.size ? 'pendiente' : 'pagado',
+      /* Por cobrar / Por pagar: el signo del saldo que muestra la fila (el
+         de la pestaña); la pantalla filtra y cuenta con esto */
+      sentido: sentidoDe(t.saldo),
       ultimo_pago: t.ultimo_pago,
     }));
 
@@ -387,7 +398,7 @@ router.get('/tiendas', async (req, res) => {
       kpis: {
         por_cobrar: aSoles(porCobrar), por_devolver: aSoles(porDevolver),
         posicion_neta: aSoles(porCobrar - porDevolver),
-        al_dia: alDia, con_saldo: conSaldo,
+        al_dia: alDia, con_saldo: conSaldo, sentido,
       },
       tiendas,
     });
@@ -595,8 +606,10 @@ const SIN_CLASE = { en_pendientes: false, en_pagados: true, sin_saldo: false, pa
    (para pagarlo): el monto de la ventana y el que se guarda salen de la
    MISMA cuenta.
    opts.revision = Set de fechas con un pago del día en revisión.
-   opts.soloPositivos = la tienda / el moto: solo los días en que le
-   deben a Velox (lo que Velox les debe lo paga un gestor). */
+   opts.sentido = 'cobrar': solo los días en que le deben a Velox (la
+   tienda / el moto siempre: lo que Velox les debe lo paga un gestor; y el
+   filtro "Por cobrar") · 'pagar': solo los días en que Velox les debe
+   ("Por pagar") · '': todos. */
 function pagableDias(cfg, pendientes, enProceso, opts = {}) {
   const revision = opts.revision || new Set();
   const excluidos = new Map();     /* fecha → [órdenes en proceso] */
@@ -620,7 +633,8 @@ function pagableDias(cfg, pendientes, enProceso, opts = {}) {
        guarda; la Caja lo muestra como "SÍ · sin saldo" */
     if (!lista.some(o => cfg.saldo(o) !== 0)) continue;
     const saldoDia = lista.reduce((a, o) => a + cfg.saldo(o), 0);
-    if (opts.soloPositivos && saldoDia <= 0) continue;
+    if (opts.sentido === 'cobrar' && saldoDia <= 0) continue;
+    if (opts.sentido === 'pagar' && saldoDia >= 0) continue;
     const d = cfg.nuevoDia();
     for (const o of lista) { cfg.acumular(d, o); ids.push(o.id); }
     porDia.set(fecha, d);
@@ -651,6 +665,10 @@ async function fechasEnRevision(pool, lado, id) {
   return new Set(r.recordset.map(x => x.fecha));
 }
 
+/* El sentido de un pago: la tienda / el moto solo lo que le debe a Velox;
+   un gestor, el filtro "Por cobrar / Por pagar" (o todo) */
+function sentidoPago(req, v) { return esDuenio(req) ? 'cobrar' : leerSentido(v); }
+
 /* La parte común de "Marcar pagado" (tiendas y motos): contraseña,
    pendientes, días en proceso o en revisión y el monto que vio quien
    confirma. Si algo no va, responde y devuelve null; si no, lo pagable.
@@ -669,15 +687,17 @@ async function prepararPagoDias(req, res, pool, cfg, id, { desde, hasta }) {
       : `${cfg.nombre.charAt(0).toUpperCase() + cfg.nombre.slice(1)} no tiene días pendientes en el período.` });
     return null;
   }
+  const sentido = sentidoPago(req, req.body.sentido);
   const pg = pagableDias(cfg, pendientes, await diasEnProceso(pool, cfg, id, { desde, hasta }), {
-    revision: await fechasEnRevision(pool, cfg.lado, id),
-    soloPositivos: esDuenio(req),
+    revision: await fechasEnRevision(pool, cfg.lado, id), sentido,
   });
   if (!pg.porDia.size) {
     const r = resumenPagable(pg);
     let error = 'Los días pendientes tienen órdenes en proceso: se pagan cuando se cierren.';
     if (!r.dias_en_proceso.length && !r.dias_en_revision.length && !esDuenio(req)) {
-      error = 'No hay nada para pagar en el período: los días que quedan no tienen saldo.';
+      error = sentido
+        ? `No hay días ${sentido === 'cobrar' ? 'por cobrar' : 'por pagar'} para pagar en el período.`
+        : 'No hay nada para pagar en el período: los días que quedan no tienen saldo.';
     } else if (!r.dias_en_proceso.length && r.dias_en_revision.length) {
       error = 'Los días pendientes tienen un pago en revisión: se resuelven cuando lo aprueben o lo rechacen.';
     } else if (!r.dias_en_proceso.length && esDuenio(req)) {
@@ -789,6 +809,7 @@ function rutaPorDia(cfg) {
       if (!id) return res.status(400).json({ error: 'Id no válido' });
       const pool = await getPool();
       const todos = req.query.todos === '1';
+      const sentido = sentidoPago(req, req.query.sentido);
       let desde = '', hasta = '';
       if (!todos) {
         hasta = FECHA_RE.test(req.query.hasta || '') ? req.query.hasta : '';
@@ -874,15 +895,19 @@ function rutaPorDia(cfg) {
              debemos. 0 si no hay o si el día está en revisión. */
           ajuste: aSoles(e.ajuste || 0),
           ajustes_pagados: e.ajustes_aprobados || 0,
+          /* Por cobrar / Por pagar: en Pendientes, lo que falta (con el
+             ajuste); si no, lo pagado (el día o sus órdenes) */
+          sentido: sentidoDe(clase.en_pendientes ? d.pendiente + (e.ajuste || 0)
+            : liq ? liq.saldo : d.pagado_por_orden),
         };
         cols.forEach(c => { fila[c] = aSoles(d[c]); });
         return fila;
       });
 
       const pendientes = todas.filter(o => !cfg.pagada(o));
-      const opts = { revision, soloPositivos: esDuenio(req) };
+      const opts = { revision, sentido };
       res.json({
-        desde, hasta, todos,
+        desde, hasta, todos, sentido,
         dias,
         pagable: resumenPagable(pagableDias(cfg, pendientes.filter(o => enRango(o.fecha)), enProcesoTodo, opts)),
         deuda: resumenPagable(pagableDias(cfg, pendientes, enProcesoTodo, opts)),
@@ -1994,7 +2019,7 @@ function saldoVivoMotoPorDia(ordenes) {
 router.get('/motorizados', async (req, res) => {
   try {
     const pool = await getPool();
-    const { desde, hasta, estado } = leerFiltros(req.query);
+    const { desde, hasta, estado, sentido } = leerFiltros(req.query);
     const ordenes = await ordenesDeMotos(pool, { desde, hasta });
     const pagados = await diasPagadosMoto(pool, { desde, hasta });
     const abiertos = await diasAbiertosMoto(pool, { desde, hasta });
@@ -2067,8 +2092,10 @@ router.get('/motorizados', async (req, res) => {
       }
     }
 
+    /* Con "Por cobrar" / "Por pagar", los indicadores miran solo esos motos */
     let porCobrar = 0, porPagar = 0, alDia = 0, conSaldo = 0;
     for (const t of porMoto.values()) {
+      if (sentido && sentidoDe(t.saldo_pendiente) !== sentido) continue;
       if (t.saldo_pendiente > 0)      { porCobrar += t.saldo_pendiente; conSaldo++; }
       else if (t.saldo_pendiente < 0) { porPagar  -= t.saldo_pendiente; conSaldo++; }
       else alDia++;
@@ -2078,7 +2105,7 @@ router.get('/motorizados', async (req, res) => {
       kpis: {
         por_cobrar: aSoles(porCobrar), por_pagar: aSoles(porPagar),
         posicion_neta: aSoles(porCobrar - porPagar),
-        al_dia: alDia, con_saldo: conSaldo,
+        al_dia: alDia, con_saldo: conSaldo, sentido,
       },
       motorizados: [...porMoto.values()].filter(t => t.visible).map(t => ({
         id: t.id, motorizado: t.motorizado, pedidos: t.pedidos,
@@ -2091,6 +2118,7 @@ router.get('/motorizados', async (req, res) => {
         medios_por_definir: t.medios_por_definir,
         estado: t.dias_pendientes.size ? 'pendiente' : 'pagado',
         ultimo_pago: t.ultimo_pago,
+        sentido: sentidoDe(t.saldo),
       })),
     });
   } catch (err) {

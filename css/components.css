@@ -2010,3 +2010,20 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
   color: var(--color-text-tertiary);
   margin: -6px 0 14px;
 }
+
+/* ── Filtros de la tabla de órdenes de un detalle (11/12) ──
+   Gestión / Motorizado y Clientes / Tiendas (filtroOrdenesDetalleHTML,
+   js/filters.js): Tienda o Motorizado, Distrito, Destinatario y Limpiar */
+.fod-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 12px; }
+.fod-campo { position: relative; display: flex; align-items: center; flex: 1 1 180px; min-width: 0; max-width: 260px; }
+.fod-campo .search-icon { position: absolute; left: 10px; color: var(--color-text-tertiary); font-size: 15px; pointer-events: none; }
+.fod-campo .search-box { width: 100%; min-width: 0; box-sizing: border-box; }
+.fod-limpiar { flex-shrink: 0; }
+.fod-cuenta { flex-basis: 100%; font-size: 12px; color: var(--color-text-secondary); }
+.fod-cuenta:empty { display: none; }
+.fod-ninguna { color: var(--color-red-text); }
+.fod-barra.fod-activa .fod-cuenta strong { color: var(--color-blue); }
+@media (max-width: 768px) {
+  .fod-campo { flex-basis: 100%; max-width: none; }
+  .fod-limpiar { margin-left: auto; }
+}

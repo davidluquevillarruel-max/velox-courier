@@ -476,6 +476,7 @@ function _gmMotoDet() {
 /* Abre el detalle desde la lista: un día → sus pestañas; un período →
    ese período agrupado (así cuadra con la fila); Ver todos → hoy */
 window.abrirDetalleGestionMoto = function(idMoto) {
+  if (typeof _FOD !== 'undefined') delete _FOD.gm;   /* los filtros de la tabla arrancan vacíos */
   var dia = _gmDiaUnico();
   if (!_gmDesde) _gmDet = { id: idMoto, modo: 'dias', base: _gmHoyLima(0) };
   else if (dia)  _gmDet = { id: idMoto, modo: 'dias', base: dia };
@@ -684,10 +685,17 @@ async function _gmPintarOrdenes(desde, hasta, idCont) {
   cont.innerHTML = ordenes.length
     ? '<div class="card"><div class="card-head"><span class="card-title">Órdenes</span>' +
         '<span style="font-size:12px;color:var(--color-text-secondary)">' + ordenes.length + ' registros</span></div>' +
+        /* Tienda, Distrito y Destinatario: filtran solo la tabla (los
+           cuadros de arriba siguen con el total del día / período) */
+        '<div style="padding:0 16px">' + filtroOrdenesDetalleHTML('gm', ['tienda', 'distrito', 'dest']) + '</div>' +
         /* El moto, sin Actualizar ni Reasignar: sus órdenes las trabaja
            en "Mis entregas de hoy" */
         '<div style="padding:0 16px 16px">' + _renderTablaOrdenesDetalle(ordenes, { sinAcciones: esMoto, sinDelivery: esMoto }) + '</div></div>'
     : '<div style="padding:24px;text-align:center;color:var(--color-text-tertiary)">Sin órdenes.</div>';
+  if (!ordenes.length) return;
+  /* Se mantiene al cambiar de día / período y al repintar (mismo moto) */
+  var filas = function() { return cont.querySelectorAll('#tabla-ordenes-moto-detalle > tbody > tr'); };
+  iniciarFiltroOrdenesDetalle('gm', { campos: ['tienda', 'distrito', 'dest'], duenio: estado.id, filas: filas, todas: filas });
 }
 
 window.cambiarDiaGestionMoto = function(idx) {

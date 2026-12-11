@@ -477,6 +477,7 @@ window.limpiarFiltroDetalle = function() {
 /* Reinicia el filtro de período del detalle — se llama al entrar desde la lista,
    así no queda pegado el filtro de la tienda que se vio antes */
 window._resetFiltroDetalleTienda = function() {
+  if (typeof _FOD !== 'undefined') delete _FOD.cli;   /* y los filtros de la tabla */
   _filtroDesdeDetalle = '';
   _filtroHastaDetalle = '';
   _tipoFiltroDetalle  = '';
@@ -521,7 +522,9 @@ function _filaOrdenDetalle(o, mostrarFecha) {
   /* data-visor-grupo: todas las fotos de la orden en un juego de flechas.
      Los íconos (iconosFotosOrdenColumna, js/motorizados.js): producto en
      el Código, la del estado en Estado y la del pago en Cobrado */
-  return '<tr data-visor-grupo>' +
+  /* data-fod-*: los filtros de la tabla del detalle (filtroOrdenesDetalleHTML, js/filters.js) */
+  return '<tr data-visor-grupo data-fod-moto="' + escHTML(o.motorizado || '') + '" data-fod-distrito="' + escHTML(o.distrito || '') + '" ' +
+      'data-fod-dest="' + escHTML(o.dest_nombre || '') + '">' +
     (mostrarFecha ? '<td style="font-size:12px;color:var(--color-text-secondary)">' + _fechaDisplayCli(_diaCli(o)) + '</td>' : '') +
     '<td style="white-space:nowrap"><strong>#'+o.codigo+'</strong>'+iconosFotosOrdenColumna(o, 'codigo')+'</td>' +
     '<td>'+(o.dest_nombre||'—')+'</td>' +
@@ -587,6 +590,8 @@ window.cambiarDiaTienda = function(idx) {
   document.querySelectorAll('.tabla-dia-tienda').forEach(function(t){ t.classList.remove('active'); });
   document.querySelectorAll('.dia-tab-tienda')[idx].classList.add('active');
   document.querySelectorAll('.tabla-dia-tienda')[idx].classList.add('active');
+  /* la cuenta y las opciones de los filtros son del día elegido */
+  if (typeof aplicarFiltroOrdenesDetalle === 'function') aplicarFiltroOrdenesDetalle('cli');
 };
 
 window.renderDetalleTienda = async function(tiendaId) {
@@ -730,7 +735,9 @@ window.renderDetalleTienda = async function(tiendaId) {
         '<div class="card"><div class="card-head">' +
           '<span class="card-title">Órdenes — ' + descPeriodo + '</span>' +
           '<span style="font-size:12px;color:var(--color-text-secondary)">' + ordsPeriodo.length + ' registros</span>' +
-        '</div><div class="table-wrap"><table><thead><tr>' +
+        '</div>' +
+        '<div style="padding:0 16px">' + filtroOrdenesDetalleHTML('cli', ['moto', 'distrito', 'dest']) + '</div>' +
+        '<div class="table-wrap"><table class="fod-tabla"><thead><tr>' +
           '<th>Fecha</th><th>Código</th><th>Destinatario</th><th>Distrito</th><th>Motorizado</th>' +
           '<th>Estado</th><th>Delivery</th><th>Cobrado</th><th>Saldo</th>' +
         '</tr></thead><tbody>' +
@@ -741,6 +748,9 @@ window.renderDetalleTienda = async function(tiendaId) {
     /* ── Tabs por día, limitadas a los últimos 7 días con órdenes ── */
     var fechasMostrar = fechas.slice(0, 7);
 
+    /* Motorizado, Distrito y Destinatario: una sola barra para todas las
+       pestañas (se mantiene al cambiar de día); filtran solo las tablas */
+    html += filtroOrdenesDetalleHTML('cli', ['moto', 'distrito', 'dest']);
     html += '<div class="dias-tabs">';
     fechasMostrar.forEach(function(fecha, i) {
       html += '<div class="dia-tab-tienda dia-tab' + (i===0?' active':'') + '" data-dia="' + fecha + '" onclick="cambiarDiaTienda(' + i + ')">' + _fechaDisplayCli(fecha) + '</div>';
@@ -760,7 +770,7 @@ window.renderDetalleTienda = async function(tiendaId) {
         '<div class="card"><div class="card-head">' +
           '<span class="card-title">Órdenes del ' + _fechaDisplayCli(fecha) + '</span>' +
           '<span style="font-size:12px;color:var(--color-text-secondary)">' + ordsDia.length + ' registros</span>' +
-        '</div><div class="table-wrap"><table><thead><tr>' +
+        '</div><div class="table-wrap"><table class="fod-tabla"><thead><tr>' +
           '<th>Código</th><th>Destinatario</th><th>Distrito</th><th>Motorizado</th>' +
           '<th>Estado</th><th>Delivery</th><th>Cobrado</th><th>Saldo</th>' +
         '</tr></thead><tbody>' +
@@ -771,6 +781,17 @@ window.renderDetalleTienda = async function(tiendaId) {
   }
 
   container.innerHTML = html;
+  if (container.querySelector('.fod-tabla')) {
+    iniciarFiltroOrdenesDetalle('cli', {
+      campos: ['moto', 'distrito', 'dest'], duenio: tiendaId,
+      /* la cuenta y las opciones: el día activo (o la tabla del período) */
+      filas: function() {
+        var t = container.querySelector('.tabla-dia-tienda.active .fod-tabla') || container.querySelector('.fod-tabla');
+        return t ? t.querySelectorAll('tbody > tr') : [];
+      },
+      todas: function() { return container.querySelectorAll('.fod-tabla > tbody > tr'); },
+    });
+  }
 };
 
 window.exportarTiendas = function() {

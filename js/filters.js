@@ -143,3 +143,124 @@ function filtrarTablaDevolucionTienda() {
     idMoto: 'f-filtro-motorizado-devolucion-tienda',
   });
 }
+
+/* ============================================================
+   Filtros de la tabla de órdenes de un DETALLE (11/12)
+   Gestión / Motorizado (Tienda, Distrito, Destinatario) y Clientes /
+   Tiendas (Motorizado, Distrito, Destinatario). Filtran SOLO las filas
+   de la tabla: los cuadros y el resumen siguen con el total del día /
+   período (así coinciden con la Caja y el reporte).
+   · Cada fila trae su dato en data-fod-<campo> (ver
+     _renderTablaOrdenesDetalle y _filaOrdenDetalle).
+   · Tienda / Motorizado / Distrito: combobox buscable (combobox.js) con
+     lo que aparece en las órdenes mostradas. Destinatario: texto, sin
+     importar mayúsculas ni acentos.
+   · El estado vive acá (no en el HTML): se mantiene al cambiar de
+     pestaña de día y al repintar. Se limpia al abrir otro dueño.
+   ============================================================ */
+var _FOD = {};   /* clave → { duenio, valores: { campo: texto }, cfg } */
+var _FOD_TITULOS = { tienda: 'Tienda', moto: 'Motorizado', distrito: 'Distrito', dest: 'Destinatario' };
+
+function _fodNorm(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+/* La barra: campos = ['tienda', 'distrito', 'dest'] (en ese orden) */
+function filtroOrdenesDetalleHTML(clave, campos) {
+  return '<div class="fod-barra" id="fod-' + clave + '">' +
+      campos.map(function(c) {
+        var id = 'fod-' + clave + '-' + c;
+        return '<div class="fod-campo">' +
+          (c === 'dest'
+            ? '<i class="ti ti-search search-icon"></i><input type="search" id="' + id + '" class="search-box" placeholder="Buscar destinatario…" aria-label="Destinatario" ' +
+                'autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="aplicarFiltroOrdenesDetalle(\'' + clave + '\')" />'
+            : '<i class="ti ti-filter search-icon"></i><input type="text" id="' + id + '" class="search-box" placeholder="' + _FOD_TITULOS[c] + '…" aria-label="' + _FOD_TITULOS[c] + '" />') +
+        '</div>';
+      }).join('') +
+      '<button type="button" class="btn btn-sm fod-limpiar" onclick="limpiarFiltroOrdenesDetalle(\'' + clave + '\')"><i class="ti ti-x"></i> Limpiar</button>' +
+      '<div class="fod-cuenta" id="fod-' + clave + '-cuenta" aria-live="polite"></div>' +
+    '</div>';
+}
+
+/* Después de pintar la barra y la tabla.
+   cfg = { campos, duenio (id de la tienda / el moto: si cambia, se
+   limpia), filas: function() → las <tr> que se cuentan y de donde salen
+   las opciones (las visibles: el día activo), todas: function() → las
+   <tr> que se filtran (todas las pestañas, así se mantiene al cambiar) } */
+function iniciarFiltroOrdenesDetalle(clave, cfg) {
+  var st = _FOD[clave];
+  if (!st || st.duenio !== String(cfg.duenio)) {
+    st = _FOD[clave] = { duenio: String(cfg.duenio), valores: {} };
+  }
+  st.cfg = cfg;
+  st.combos = {};
+  cfg.campos.forEach(function(c) {
+    var id = 'fod-' + clave + '-' + c;
+    if (c === 'dest') {
+      var inp = document.getElementById(id);
+      if (inp) inp.value = st.valores[c] || '';
+      return;
+    }
+    var combo = initComboBuscable(id, function() { return _fodOpciones(clave, c); }, function(v) {
+      st.valores[c] = v || '';
+      aplicarFiltroOrdenesDetalle(clave);
+    });
+    if (combo) { combo.setValor(st.valores[c] || ''); st.combos[c] = combo; }
+  });
+  aplicarFiltroOrdenesDetalle(clave);
+}
+
+/* Las opciones: los valores distintos de las filas mostradas (más el
+   elegido, aunque ese día no esté) */
+function _fodOpciones(clave, campo) {
+  var st = _FOD[clave];
+  if (!st) return [];
+  var vistos = {};
+  Array.prototype.forEach.call(st.cfg.filas(), function(tr) {
+    var v = tr.getAttribute('data-fod-' + campo);
+    if (v) vistos[v] = true;
+  });
+  if (st.valores[campo]) vistos[st.valores[campo]] = true;
+  return Object.keys(vistos).sort(function(a, b) { return a.localeCompare(b, 'es'); })
+    .map(function(v) { return { value: v, label: escHTML(v) }; });
+}
+
+window.aplicarFiltroOrdenesDetalle = function(clave) {
+  var st = _FOD[clave];
+  if (!st || !st.cfg) return;
+  var inpDest = document.getElementById('fod-' + clave + '-dest');
+  if (inpDest) st.valores.dest = inpDest.value;
+  var v = st.valores;
+  var dest = _fodNorm(v.dest);
+  var pasa = function(tr) {
+    return st.cfg.campos.every(function(c) {
+      if (c === 'dest') return !dest || _fodNorm(tr.getAttribute('data-fod-dest')).indexOf(dest) !== -1;
+      return !v[c] || tr.getAttribute('data-fod-' + c) === v[c];
+    });
+  };
+  Array.prototype.forEach.call(st.cfg.todas(), function(tr) { tr.style.display = pasa(tr) ? '' : 'none'; });
+  var filas = st.cfg.filas(), total = filas.length, n = 0;
+  Array.prototype.forEach.call(filas, function(tr) { if (pasa(tr)) n++; });
+  var hay = st.cfg.campos.some(function(c) { return c === 'dest' ? !!dest : !!v[c]; });
+  var cuenta = document.getElementById('fod-' + clave + '-cuenta');
+  if (cuenta) {
+    cuenta.innerHTML = hay
+      ? 'Mostrando <strong>' + n + '</strong> de ' + total + (total === 1 ? ' orden' : ' órdenes') +
+        (n ? '' : ' · <span class="fod-ninguna">ninguna coincide</span>')
+      : '';
+  }
+  var barra = document.getElementById('fod-' + clave);
+  if (barra) barra.classList.toggle('fod-activa', hay);
+};
+
+window.limpiarFiltroOrdenesDetalle = function(clave) {
+  var st = _FOD[clave];
+  if (!st) return;
+  st.valores = {};
+  (st.cfg ? st.cfg.campos : []).forEach(function(c) {
+    if (st.combos && st.combos[c]) st.combos[c].limpiar();   /* el combobox guarda su valor válido */
+    var inp = document.getElementById('fod-' + clave + '-' + c);
+    if (inp) inp.value = '';
+  });
+  aplicarFiltroOrdenesDetalle(clave);
+};

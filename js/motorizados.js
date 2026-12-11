@@ -341,7 +341,9 @@ function _renderTablaOrdenesDetalle(ordenes, opciones) {
         : '<span style="color:var(--color-amber-text);font-weight:600">+S/ ' + parseFloat(o.monto_adicional||0).toFixed(2) + '</span>';
 
       /* data-visor-grupo: todas las fotos de la orden en un juego de flechas */
-      return '<tr data-visor-grupo style="border-bottom:1px solid var(--color-border-tertiary)">' +
+      /* data-fod-*: los filtros de la tabla del detalle (filtroOrdenesDetalleHTML, js/filters.js) */
+      return '<tr data-visor-grupo data-fod-tienda="' + escHTML(o.tienda || '') + '" data-fod-distrito="' + escHTML(o.distrito || '') + '" ' +
+          'data-fod-dest="' + escHTML(o.dest_nombre || '') + '" style="border-bottom:1px solid var(--color-border-tertiary)">' +
         '<td style="padding:8px 12px;white-space:nowrap"><strong>#' + o.codigo + '</strong>' + iconosFotosOrdenColumna(o, 'codigo') + _iconoEvidenciaPendiente(o) + '</td>' +
         '<td style="padding:8px 12px">' + o.tienda + '</td>' +
         '<td style="padding:8px 12px">' + (o.dest_nombre||'—') + '</td>' +

@@ -10,11 +10,26 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 11 de diciembre de 2026 (deploy hasta `1483154` hecho: no hay deploys pendientes).
+Última actualización: 11 de diciembre de 2026 (deploy hasta `1483154` hecho; **pendiente de deploy: filtros de la tabla de órdenes del detalle**, abajo).
 
 - **Último commit en producción: `1483154`** (deploy del 11/12/2026 del filtro "Por cobrar / Por pagar / Ambos"
   de la Caja, sin migración, `pm2 restart` OK; confirmado por el usuario). Su detalle ya está en `HISTORIAL.md`.
-- **No hay deploys pendientes** ni commits sin subir.
+- **PENDIENTE DE DEPLOY (solo frontend, sin migración, NO necesita `pm2 restart`; con `git pull` alcanza, y que
+  recarguen la página): filtros de la tabla "Órdenes" del detalle** (11/12/2026).
+  - **Gestión / Motorizado → detalle de un moto** (también la Gestión del propio moto): Tienda y Distrito (combobox
+    buscable con lo que aparece en las órdenes mostradas) y Destinatario (texto, sin mayúsculas ni acentos), "Limpiar"
+    y "Mostrando X de Y órdenes". **Filtran solo las filas**: los cuadros y el resumen siguen con el total del día /
+    período (coinciden con la Caja y el reporte). Se mantienen al cambiar de pestaña de día, de período y al repintar
+    (`refrescarGestionMotos`); se vacían al abrir otro moto.
+  - **Clientes / Tiendas → detalle** (y "Mi cuenta" de la tienda): lo mismo con Motorizado, Distrito y Destinatario;
+    una sola barra arriba de las pestañas de día (o arriba de la tabla del período).
+  - Un solo componente en `js/filters.js`: `filtroOrdenesDetalleHTML(clave, campos)` +
+    `iniciarFiltroOrdenesDetalle(clave, cfg)`, estado en `_FOD[clave]` (`gm` / `cli`); cada fila lleva
+    `data-fod-tienda|moto|distrito|dest` (`_renderTablaOrdenesDetalle` en `js/motorizados.js`, `_filaOrdenDetalle`
+    en `js/clientes.js`). CSS `.fod-*` al final de `css/components.css` (a ≤768 px un campo por renglón).
+  - Probado con clics en PC y a 375 px (admin, moto y detalle de tienda, sin deslizar de costado); batería completa
+    0 fallas y cuadre CUADRA 818.50.
+  - Después del deploy: pasar este bloque a `HISTORIAL.md`.
 
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 11/12/2026, D-009 a
   D-047, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle

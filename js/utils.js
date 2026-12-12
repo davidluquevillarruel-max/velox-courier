@@ -312,3 +312,44 @@ function iniciarRefrescoAutomatico(elementoGuardia, callback, intervalMs) {
   }, intervalMs);
   return id;
 }
+
+/* ════════════════════════════════════════════
+   ORIGEN de la orden (12/12): dónde se recogió el paquete. Solo
+   informativo. La misma lista que ORIGENES del servidor
+   (server/routes/ordenes.js); GAMARRA por defecto.
+   · origenBotonesHTML(nombre, valor, bloqueado): los 3 botones (radios
+     con name = nombre), para Nueva orden, la ráfaga y Actualizar orden.
+   · origenElegido(nombre): el elegido ('GAMARRA' si no hay ninguno).
+   · origenEtiquetaHTML(origen): la etiqueta de color para las listas.
+════════════════════════════════════════════ */
+var _ORIGENES = ['GAMARRA', 'LIMA', 'OFICINA'];
+var _ORIGEN_POR_DEFECTO = 'GAMARRA';
+var _ORIGEN_AYUDA = {
+  GAMARRA: 'Se recogió en Gamarra',
+  LIMA:    'Se recogió en otro lugar de Lima (no Gamarra)',
+  OFICINA: 'La tienda lo dejó en la oficina',
+};
+
+function origenBotonesHTML(nombre, valor, bloqueado) {
+  var actual = _ORIGENES.indexOf(valor) >= 0 ? valor : _ORIGEN_POR_DEFECTO;
+  return '<div class="origen-sel" role="radiogroup" aria-label="Origen">' +
+    _ORIGENES.map(function(o) {
+      return '<label class="origen-op origen-' + o.toLowerCase() + '" title="' + _ORIGEN_AYUDA[o] + '">' +
+        '<input type="radio" name="' + nombre + '" value="' + o + '"' + (o === actual ? ' checked' : '') +
+          (bloqueado ? ' disabled' : '') + ' />' +
+        '<span>' + o + '</span></label>';
+    }).join('') +
+  '</div>';
+}
+
+function origenElegido(nombre) {
+  var el = document.querySelector('input[name="' + nombre + '"]:checked');
+  return el ? el.value : _ORIGEN_POR_DEFECTO;
+}
+
+function origenEtiquetaHTML(origen) {
+  if (!origen) return '';
+  var o = String(origen).toUpperCase();
+  return '<span class="origen-tag origen-' + o.toLowerCase().replace(/[^a-z]/g, '') + '" title="' +
+    (_ORIGEN_AYUDA[o] || 'Origen') + '">' + escHTML(o) + '</span>';
+}

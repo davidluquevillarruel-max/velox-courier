@@ -249,6 +249,9 @@ async function _colaCrearOrdenRafaga(item) {
       /* Las fotos que quedaron del flujo viejo no traen tienda: el
          servidor usa la tienda comodín */
       tienda:     item.rafaga.tienda || '',
+      /* Origen elegido al empezar la ráfaga; las fotos viejas de la
+         cola no lo traen: el servidor pone GAMARRA */
+      origen:     item.rafaga.origen || '',
     }),
   }, _COLA_TIMEOUT_JSON);
   if (!r.ok) throw await _colaErrorHttp(r, 'No se pudo crear la orden de la foto');
@@ -420,15 +423,17 @@ function nuevoIdSubidaFoto() {
  *   la foto ('YYYY-MM-DD' y 'HH:MM', hora local del teléfono).
  * @param {string} tienda - Nombre de la tienda elegida al empezar la
  *   ráfaga: todas las órdenes de esa ráfaga se crean con ella.
+ * @param {string} [origen] - GAMARRA / LIMA / OFICINA, elegido con la tienda.
  * @returns {Promise<{idSubida: string, persistente: boolean}>}
  */
-async function encolarFotoRafaga(blob, momento, tienda) {
+async function encolarFotoRafaga(blob, momento, tienda, origen) {
   var item = await _colaNuevoItem(null, 'foto_producto', blob, '');
   item.rafaga = {
     idCreacion: _colaNuevoId(),
     fecha:      momento && momento.fecha,
     hora:       momento && momento.hora,
     tienda:     tienda || '',
+    origen:     origen || '',
   };
   return _colaAgregar(item);
 }

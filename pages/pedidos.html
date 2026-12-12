@@ -169,6 +169,15 @@
         <option value="Anulado">Anulado</option>
       </select>
 
+      <!-- Filtro de origen (dónde se recogió) -->
+      <select id="f-filtro-origen-pedidos" class="filter-select" onchange="filtrarTablaPedidos()"
+              style="min-width:150px" aria-label="Origen">
+        <option value="">Todos los orígenes</option>
+        <option value="GAMARRA">GAMARRA</option>
+        <option value="LIMA">LIMA</option>
+        <option value="OFICINA">OFICINA</option>
+      </select>
+
       <!-- Filtro: solo las que no tienen motorizado (sin anuladas). Chip:
            tocar lo prende y lo apaga; la cuenta respeta los otros filtros -->
       <button type="button" id="f-filtro-sin-asignar" class="chip-tienda" aria-pressed="false"
@@ -250,6 +259,13 @@
               style="background:none;border:none;cursor:pointer;font-size:20px;color:var(--color-text-secondary);line-height:1">
         <i class="ti ti-x"></i>
       </button>
+    </div>
+
+    <!-- Origen: dónde se recogió el paquete (GAMARRA por defecto; los
+         botones los arma origenBotonesHTML, js/utils.js) -->
+    <div style="margin-bottom:16px">
+      <label style="font-size:12px;color:var(--color-text-secondary);display:block;margin-bottom:4px;font-weight:500">Origen <span style="color:var(--color-text-tertiary);font-weight:400">(dónde se recogió)</span></label>
+      <div id="f-orden-origen-wrap"></div>
     </div>
 
     <!-- ── FOTO DEL PRODUCTO ──
@@ -471,7 +487,14 @@
       </button>
     </div>
     <div style="font-size:12px;color:var(--color-text-secondary);margin-bottom:16px">
-      Todas las fotos de esta ráfaga (tomadas o subidas de la galería) se crean con la tienda que elijas. Para otra tienda, terminá y volvé a tocar ⚡.
+      Todas las fotos de esta ráfaga (tomadas o subidas de la galería) se crean con la tienda y el origen que elijas. Para otros, terminá y volvé a tocar ⚡.
+    </div>
+
+    <!-- Origen: dónde se recogió el paquete (GAMARRA por defecto; los
+         botones los arma origenBotonesHTML, js/utils.js) -->
+    <div style="margin-bottom:16px">
+      <label style="font-size:12px;color:var(--color-text-secondary);display:block;margin-bottom:4px;font-weight:500">Origen <span style="color:var(--color-text-tertiary);font-weight:400">(dónde se recogió)</span></label>
+      <div id="f-rafaga-origen-wrap"></div>
     </div>
 
     <div>

@@ -62,6 +62,9 @@ router.get('/', async (req, res) => {
                  o.dest_nombre AS destinatario, o.dest_telefono AS telefono, o.dest_telefono_2 AS telefono_2,
                  d.nombre AS distrito,
                  t.id AS id_tienda, t.nombre AS tienda,
+                 /* Dónde se recogió (GAMARRA / LIMA / OFICINA): la pestaña
+                    "En almacén" agrupa por esto */
+                 og.nombre AS origen,
                  /* Con el moto: el asignado, o el que tiene que traerlo ("por_recibir") */
                  CASE WHEN o.custodia = 'moto' THEN COALESCE(o.id_motorizado, o.id_motorizado_devuelve) END AS id_motorizado,
                  CASE WHEN o.custodia = 'moto' THEN m.nombre END AS motorizado,
@@ -88,6 +91,7 @@ router.get('/', async (req, res) => {
           FROM ordenes o
           JOIN tiendas t ON t.id = o.id_tienda
           LEFT JOIN distritos d ON d.id = o.id_distrito
+          LEFT JOIN origenes og ON og.id = o.id_origen
           LEFT JOIN motorizados m ON m.id = COALESCE(o.id_motorizado, o.id_motorizado_devuelve)
           OUTER APPLY (SELECT TOP 1 ${SQL_FECHA_HORA('mv.creado_en')} AS creado_en, ISNULL(u.nombre, mv.usuario_nombre) AS usuario
                        FROM almacen_movimientos mv LEFT JOIN usuarios u ON u.id = mv.id_usuario

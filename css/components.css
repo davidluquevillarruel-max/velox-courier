@@ -2027,3 +2027,43 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
   .fod-campo { flex-basis: 100%; max-width: none; }
   .fod-limpiar { margin-left: auto; }
 }
+
+/* ── Origen de la orden (12/12): GAMARRA / LIMA / OFICINA ──
+   origenBotonesHTML y origenEtiquetaHTML (js/utils.js) */
+.origen-sel { display: flex; gap: 6px; flex-wrap: wrap; }
+.origen-op { flex: 1 1 0; min-width: 0; position: relative; cursor: pointer; }
+.origen-op input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.origen-op span {
+  display: block; text-align: center; padding: 8px 6px; border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-secondary); background: var(--color-bg-primary);
+  font-size: 12px; font-weight: 600; color: var(--color-text-secondary); white-space: nowrap;
+}
+.origen-op input:focus-visible + span { box-shadow: 0 0 0 3px var(--color-blue-bg); }
+.origen-op input:checked + span { color: #fff; border-color: transparent; }
+.origen-gamarra input:checked + span { background: var(--color-blue); }
+.origen-lima input:checked + span    { background: var(--color-green); }
+.origen-oficina input:checked + span { background: var(--color-amber); }
+.origen-op input:disabled + span { cursor: default; opacity: 0.75; }
+.origen-tag {
+  display: inline-block; padding: 1px 7px; border-radius: 8px; font-size: 10px; font-weight: 700;
+  letter-spacing: 0.02em; white-space: nowrap; vertical-align: middle;
+}
+.origen-tag.origen-gamarra { background: var(--color-blue-bg);  color: var(--color-blue-text); }
+.origen-tag.origen-lima    { background: var(--color-green-bg); color: var(--color-green-text); }
+.origen-tag.origen-oficina { background: var(--color-amber-bg); color: var(--color-amber-text); }
+
+/* Almacén → "En almacén": totales por origen arriba de los tres grupos */
+.alm-origen-totales { display: flex; flex-wrap: wrap; gap: 8px; }
+.alm-origen-total {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 13px;
+  border: 1px solid var(--color-border-tertiary); border-radius: var(--radius-md);
+  background: var(--color-bg-secondary); color: var(--color-text-primary); font-family: inherit; cursor: pointer;
+}
+.alm-origen-total-suma { cursor: default; background: transparent; }
+.alm-grupo-origen { scroll-margin-top: 70px; }
+/* "En almacén" tiene tres selectores (tienda, motivo, días): en el celular,
+   de a dos por renglón y "Limpiar" al lado del último */
+@media (max-width: 768px) {
+  .filters.alm-filtros.alm-filtros-2col { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .filters.alm-filtros.alm-filtros-2col > .btn { justify-self: start; }
+}

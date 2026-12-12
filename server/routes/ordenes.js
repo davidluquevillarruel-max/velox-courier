@@ -68,6 +68,20 @@ const MEDIOS_PAGO_CON_EVIDENCIA = ['pago-tienda', 'pago-empresa'];
    velox_agregar_distrito_sin_definir.sql) */
 const DISTRITO_SIN_DEFINIR = 'SIN DEFINIR';
 
+/* ORIGEN de la orden: dónde se recogió el paquete (velox_agregar_origen.sql).
+   Solo informativo (no toca envío ni plata). GAMARRA por defecto; LIMA =
+   cualquier otro lugar de Lima; OFICINA = la tienda lo deja en la oficina.
+   El navegador repite la lista en _ORIGENES (js/pedidos.js). */
+const ORIGENES = ['GAMARRA', 'LIMA', 'OFICINA'];
+const ORIGEN_POR_DEFECTO = 'GAMARRA';
+/* El nombre válido que mandó el navegador; '' si no mandó nada; null si
+   mandó uno que no es de la lista */
+function origenPedido(valor) {
+  if (valor == null || String(valor).trim() === '') return '';
+  const v = String(valor).trim().toUpperCase();
+  return ORIGENES.includes(v) ? v : null;
+}
+
 /* ────────────────────────────────────────────────────────────
    FOTO EN RÁFAGA (ver velox_agregar_rafaga.sql)
    Cada foto crea una orden sin datos, con la tienda y el distrito
@@ -682,15 +696,18 @@ router.post('/', requireRol(...GESTORES), async (req, res) => {
        después desde "Actualizar orden" */
     const nombreDistrito = (o.distrito && String(o.distrito).trim()) || DISTRITO_SIN_DEFINIR;
 
+    const origen = origenPedido(o.origen);
+    if (origen === null) return res.status(400).json({ error: `Origen no válido: elegí ${ORIGENES.join(', ')}.` });
+
     const lookups = await pool.request()
       .input('tienda',   sql.NVarChar, o.tienda)
-      .input('origen',   sql.NVarChar, o.origen || 'GAMARRA')
+      .input('origen',   sql.NVarChar, origen || ORIGEN_POR_DEFECTO)
       .input('distrito', sql.NVarChar, nombreDistrito)
       .query(`
         SELECT
           (SELECT id     FROM tiendas   WHERE nombre = @tienda)   AS id_tienda,
           (SELECT activa FROM tiendas   WHERE nombre = @tienda)   AS tienda_activa,
-          (SELECT id     FROM origenes  WHERE nombre = @origen)   AS id_origen,
+          (SELECT id     FROM origenes  WHERE nombre = @origen AND activo = 1) AS id_origen,
           (SELECT id     FROM distritos WHERE nombre = @distrito) AS id_distrito
       `);
 
@@ -702,7 +719,7 @@ router.post('/', requireRol(...GESTORES), async (req, res) => {
     /* Una tienda inactiva sigue en el catálogo (historial) pero no
        recibe órdenes nuevas */
     if (!tienda_activa) return res.status(400).json({ error: `La tienda ${o.tienda} está inactiva: reactívala en "Tiendas" para crearle órdenes.` });
-    if (!id_origen)   return res.status(400).json({ error: `Origen no encontrado: ${o.origen}` });
+    if (!id_origen)   return res.status(400).json({ error: `Falta el origen ${origen || ORIGEN_POR_DEFECTO} en la base: corré velox_agregar_origen.sql.` });
     if (!id_distrito) {
       return res.status(400).json({
         error: nombreDistrito === DISTRITO_SIN_DEFINIR
@@ -829,17 +846,22 @@ router.post('/rafaga', requireRol(...GESTORES), async (req, res) => {
     if (yaExiste) return res.json({ id: yaExiste.id, codigo: yaExiste.codigo, existente: true });
 
     const tiendaPedida = typeof req.body.tienda === 'string' ? req.body.tienda.trim() : '';
+    /* Origen elegido antes de la cámara; uno no válido no frena la cola
+       (la foto ya se tomó): queda GAMARRA, como la tienda con el comodín */
+    let origenRafaga = origenPedido(req.body.origen);
+    if (origenRafaga === null) console.warn(`POST /ordenes/rafaga: origen no válido "${req.body.origen}", se usa ${ORIGEN_POR_DEFECTO}`);
+    origenRafaga = origenRafaga || ORIGEN_POR_DEFECTO;
 
     const lookups = await pool.request()
       .input('tienda',   sql.NVarChar, TIENDA_SIN_DEFINIR)
       .input('pedida',   sql.NVarChar, tiendaPedida)
-      .input('origen',   sql.NVarChar, 'GAMARRA')
+      .input('origen',   sql.NVarChar, origenRafaga)
       .input('distrito', sql.NVarChar, DISTRITO_SIN_DEFINIR)
       .query(`
         SELECT
           (SELECT id FROM tiendas   WHERE nombre = @tienda)   AS id_comodin,
           (SELECT id FROM tiendas   WHERE nombre = @pedida AND activa = 1 AND nombre <> @tienda) AS id_pedida,
-          (SELECT id FROM origenes  WHERE nombre = @origen)   AS id_origen,
+          (SELECT id FROM origenes  WHERE nombre = @origen AND activo = 1) AS id_origen,
           (SELECT id FROM distritos WHERE nombre = @distrito) AS id_distrito
       `);
     const { id_comodin, id_pedida, id_origen, id_distrito } = lookups.recordset[0];
@@ -849,7 +871,7 @@ router.post('/rafaga', requireRol(...GESTORES), async (req, res) => {
       console.warn(`POST /ordenes/rafaga: tienda no válida "${tiendaPedida}", se usa el comodín`);
     }
     if (!id_distrito) return res.status(500).json({ error: 'Falta el distrito "SIN DEFINIR" en la base: corré velox_agregar_distrito_sin_definir.sql.' });
-    if (!id_origen)   return res.status(500).json({ error: 'Origen no encontrado: GAMARRA' });
+    if (!id_origen)   return res.status(500).json({ error: `Falta el origen ${origenRafaga} en la base: corré velox_agregar_origen.sql.` });
 
     try {
       const nueva = await insertarConCodigoNuevo(pool, (codigo) => enTransaccion(pool, async (tx) => {
@@ -1380,6 +1402,20 @@ router.patch('/:id/completo', soloAdminSiAnulada, async (req, res) => {
     const { id_tienda, tienda_activa, id_distrito, id_tienda_actual } = lookups.recordset[0];
     if (!id_tienda)   return res.status(400).json({ error: `Tienda no encontrada: ${o.tienda}` });
     if (!id_distrito) return res.status(400).json({ error: `Distrito no encontrado: ${o.distrito}` });
+
+    /* Origen: lo cambia la oficina; el moto lo ve pero no lo cambia (lo
+       que mande se ignora). Sin origen en el body, queda el que tenía. */
+    let idOrigenNuevo = null;
+    if (!esMotorizado) {
+      const origen = origenPedido(o.origen);
+      if (origen === null) return res.status(400).json({ error: `Origen no válido: elegí ${ORIGENES.join(', ')}.` });
+      if (origen) {
+        const og = await pool.request().input('n', sql.NVarChar, origen)
+          .query(`SELECT id FROM origenes WHERE nombre = @n AND activo = 1`);
+        if (!og.recordset[0]) return res.status(400).json({ error: `Falta el origen ${origen} en la base: corré velox_agregar_origen.sql.` });
+        idOrigenNuevo = og.recordset[0].id;
+      }
+    }
     /* Pasar la orden a una tienda inactiva no; conservar la que ya
        tenía sí (una orden vieja de una tienda que después se
        desactivó tiene que poder seguir editándose) */
@@ -1437,6 +1473,7 @@ router.patch('/:id/completo', soloAdminSiAnulada, async (req, res) => {
       .input('id',           sql.BigInt,        req.params.id)
       .input('id_tienda',    sql.Int,           id_tienda)
       .input('id_distrito',  sql.Int,           id_distrito)
+      .input('id_origen',    sql.Int,           idOrigenNuevo)
       .input('dest_nombre',  sql.NVarChar,      o.dest || '')
       .input('dest_tel',     sql.NVarChar,      o.telefDest || '')
       .input('dest_tel2',    sql.NVarChar,      o.telefDest2 || '')
@@ -1497,6 +1534,7 @@ router.patch('/:id/completo', soloAdminSiAnulada, async (req, res) => {
         UPDATE ordenes
         SET id_tienda           = @id_tienda,
             id_distrito         = @id_distrito,
+            id_origen           = ISNULL(@id_origen, id_origen),
             dest_nombre         = @dest_nombre,
             dest_telefono       = @dest_tel,
             dest_telefono_2     = @dest_tel2,

@@ -836,6 +836,12 @@ function _renderModalActualizarOrden(orden, tiendas, distritos, motorizados) {
         '<span style="font-size:15px;font-weight:500">Actualizar orden #' + orden.codigo + '</span>' +
         '<button onclick="cerrarActualizarEstadoOrden()" style="background:none;border:none;cursor:pointer;font-size:18px;color:var(--color-text-secondary)"><i class="ti ti-x"></i></button>' +
       '</div>' +
+      /* Origen (dónde se recogió): lo cambia la oficina; el moto lo ve
+         bloqueado (el servidor igual ignora lo que mande) */
+      '<div style="margin-bottom:14px">' +
+        '<label style="font-size:12px;color:var(--color-text-secondary);display:block;margin-bottom:4px">Origen <span style="color:var(--color-text-tertiary)">(dónde se recogió)</span></label>' +
+        origenBotonesHTML('f-orden-origen-update', orden.origen, _esSesionMotorizado()) +
+      '</div>' +
       seccionFotoProducto +
       seccionFotosOrden +
       '<div style="display:flex;flex-direction:column;gap:14px">' +
@@ -1745,6 +1751,7 @@ window.guardarActualizarEstadoOrden = async function() {
 
     await _patchOrdenConVersion(API + '/ordenes/' + _ordenActualizarId + '/completo', {
       tienda: tienda, dest: dest, distrito: distrito, direccion: direccion,
+      origen: _esSesionMotorizado() ? undefined : origenElegido('f-orden-origen-update'),
       telefDest: telefono, telefDest2: telefono2,
       delivery: delivery, montoAdicional: adicional, montoCobrado: cobrado, montoProducto: producto,
       pagoMotoBase: pagoMoto, pagoMotoAdic: pagoMotoAd,

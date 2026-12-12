@@ -6,6 +6,9 @@
      · Salidas por fecha: lo que vuelve a salir, agrupado por el día de
        su nueva salida; "Liberar" lo pasa a Asignación.
      · Salieron con motorizado: quién se llevó qué y cuándo.
+     · En almacén: lo que Velox tiene físicamente AHORA (custodia
+       "almacen"), en tres grupos por origen (GAMARRA / LIMA / OFICINA).
+       Su total es el cuadro "En almacén".
      · Para la tienda: lo recibido que vuelve a la tienda (cancelados y
        condiciones especiales): "Devuelto a la tienda".
      · Sin ingreso: las que la oficina dejó con el moto.
@@ -28,7 +31,7 @@
     <div class="metric-label">Por liberar</div><div class="metric-val" id="kpi-alm-liberar">—</div>
     <div class="alm-kpi-nota" id="kpi-alm-liberar-nota"></div>
   </div>
-  <div class="metric" role="button" tabindex="0" onclick="filtroRapidoAlmacen('almacen')" title="Ver los paquetes que están en el almacén">
+  <div class="metric" role="button" tabindex="0" onclick="cambiarTabAlmacen('en-almacen')" title="Ver los paquetes que están en el almacén">
     <div class="metric-label">En almacén</div><div class="metric-val" id="kpi-alm-almacen">—</div>
     <div class="alm-kpi-nota" id="kpi-alm-almacen-nota"></div>
   </div>
@@ -44,6 +47,9 @@
   </button>
   <button type="button" class="alm-tab" role="tab" data-tab="salidas" onclick="cambiarTabAlmacen('salidas')">
     <i class="ti ti-calendar-event" aria-hidden="true"></i> Salidas por fecha <span class="alm-tab-n" id="alm-n-salidas"></span>
+  </button>
+  <button type="button" class="alm-tab" role="tab" data-tab="en-almacen" onclick="cambiarTabAlmacen('en-almacen')">
+    <i class="ti ti-building-warehouse" aria-hidden="true"></i> En almacén <span class="alm-tab-n" id="alm-n-en-almacen"></span>
   </button>
   <button type="button" class="alm-tab" role="tab" data-tab="salieron" onclick="cambiarTabAlmacen('salieron')">
     <i class="ti ti-motorbike" aria-hidden="true"></i> Salieron con motorizado <span class="alm-tab-n" id="alm-n-salieron"></span>
@@ -103,6 +109,37 @@
     <button type="button" class="btn btn-sm" aria-label="Limpiar los filtros" title="Limpiar los filtros" onclick="limpiarFiltrosAlmacen('salidas')"><i class="ti ti-filter-off" aria-hidden="true"></i><span class="btn-limpiar-txt"> Limpiar</span></button>
   </div>
   <div id="alm-salidas" style="padding:4px 16px 12px"></div>
+</div>
+
+<!-- ── En almacén: lo que Velox tiene físicamente ahora ── -->
+<div class="card alm-panel" data-panel="en-almacen">
+  <div class="card-head">
+    <span class="card-title">En almacén</span>
+    <span class="alm-ayuda">Lo que Velox tiene ahora: recibido, esperando su salida, para la tienda y lo que todavía no salió. No incluye lo que tienen los motorizados ni lo "Por recibir".</span>
+  </div>
+  <div class="filters alm-filtros alm-filtros-2col">
+    <div class="search-wrap">
+      <i class="ti ti-search search-icon"></i>
+      <input id="f-alm-q-en-almacen" class="search-box" autocomplete="off" oninput="filtrarAlmacen('en-almacen')"
+             placeholder="Buscar código, cliente, destinatario, distrito, teléfono..." />
+    </div>
+    <select id="f-alm-tienda-en-almacen" class="search-box alm-filtro-sel" onchange="filtrarAlmacen('en-almacen')" aria-label="Tienda">
+      <option value="">Todas las tiendas</option>
+    </select>
+    <select id="f-alm-motivo-en-almacen" class="search-box alm-filtro-sel" onchange="filtrarAlmacen('en-almacen')" aria-label="Motivo">
+      <option value="">Todos los motivos</option>
+    </select>
+    <select id="f-alm-dias-en-almacen" class="search-box alm-filtro-sel" onchange="filtrarAlmacen('en-almacen')" aria-label="Días en almacén">
+      <option value="">Cualquier antigüedad</option>
+      <option value="hoy">Entró hoy</option>
+      <option value="1-3">De 1 a 3 días</option>
+      <option value="mas">Más de 3 días</option>
+      <option value="sin">Sin dato</option>
+    </select>
+    <button type="button" class="btn btn-sm" aria-label="Limpiar los filtros" title="Limpiar los filtros" onclick="limpiarFiltrosAlmacen('en-almacen')"><i class="ti ti-filter-off" aria-hidden="true"></i><span class="btn-limpiar-txt"> Limpiar</span></button>
+  </div>
+  <div id="alm-en-almacen-totales" class="alm-origen-totales" style="padding:4px 16px 0"></div>
+  <div id="alm-en-almacen" style="padding:4px 16px 12px"></div>
 </div>
 
 <!-- ── Salieron con motorizado ── -->

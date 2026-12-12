@@ -10,7 +10,7 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 11 de diciembre de 2026 (deploy hasta `1483154` hecho; **pendiente de deploy: filtros de la tabla de órdenes del detalle**, abajo).
+Última actualización: 12 de diciembre de 2026 (deploy hasta `1483154` hecho; **pendientes de deploy: filtros de la tabla de órdenes del detalle y ORIGEN + "En almacén" (CON migración)**, abajo).
 
 - **Último commit en producción: `1483154`** (deploy del 11/12/2026 del filtro "Por cobrar / Por pagar / Ambos"
   de la Caja, sin migración, `pm2 restart` OK; confirmado por el usuario). Su detalle ya está en `HISTORIAL.md`.
@@ -30,6 +30,32 @@ Velox Courier — internal management system for a courier/delivery company in L
   - Probado con clics en PC y a 375 px (admin, moto y detalle de tienda, sin deslizar de costado); batería completa
     0 fallas y cuadre CUADRA 818.50.
   - Después del deploy: pasar este bloque a `HISTORIAL.md`.
+- **PENDIENTE DE DEPLOY (CON MIGRACIÓN `velox_agregar_origen.sql` antes del `git pull`, y SÍ necesita
+  `pm2 restart velox`): ORIGEN de la orden + pestaña "En almacén"** (12/12/2026).
+  - **Origen** = dónde se recogió el paquete, solo informativo (no toca envío, dirección ni plata): **GAMARRA** (por
+    defecto), **LIMA** (cualquier otro lugar de Lima) y **OFICINA** (la tienda lo deja en la oficina). Usa la tabla
+    `origenes` y la columna `ordenes.id_origen` que YA existían (todas las órdenes estaban en GAMARRA). La migración
+    renombra CHORRILLOS → OFICINA (mismo id), deja los tres activos y muestra cuántas órdenes tiene cada uno; NO cambia
+    el origen de ninguna orden.
+  - Servidor (`routes/ordenes.js`): `ORIGENES` / `ORIGEN_POR_DEFECTO` / `origenPedido()`. `POST /ordenes` acepta
+    `origen` (400 si no es de la lista), `POST /rafaga` también (uno no válido → GAMARRA, no frena la cola),
+    `PATCH /:id/completo` lo cambia solo si lo manda un gestor (el moto lo ve bloqueado y se ignora). `GET /almacen`
+    trae `origen` por paquete.
+  - Navegador: `origenBotonesHTML` / `origenElegido` / `origenEtiquetaHTML` y `_ORIGENES` en `js/utils.js` (CSS
+    `.origen-*` en `css/components.css`). Tres botones arriba en Nueva orden, en el selector de la ráfaga (viaja en la
+    cola: `encolarFotoRafaga(blob, momento, tienda, origen)`) y en Actualizar orden. Todos los pedidos: etiqueta de color
+    debajo de la tienda (sin columna nueva) y filtro "Todos los orígenes" (`data-origen`, `cfg.idOrigen` en
+    `filtrarTablaOrdenes`). El importador de Excel ya ponía GAMARRA sin columna ORIGEN (sin cambios).
+  - **Almacén → pestaña "En almacén"**: lo que Velox tiene físicamente ahora = paquetes con custodia `almacen`
+    (`_almEnAlmacen` en `js/almacen.js`): recibidos esperando su salida, liberados sin moto todavía, para la tienda,
+    nuevos sin asignar, "No salió". NO: con el moto, "Por recibir", devueltos a la tienda. Tres grupos (GAMARRA / LIMA /
+    OFICINA) con su total arriba (tocarlo lleva al grupo), fotos, buscador y filtros de tienda, motivo
+    (`_almMotivoEnAlmacen`) y días en almacén. **El cuadro "En almacén" usa la misma función: siempre coinciden.**
+    Tocar el cuadro abre esta pestaña.
+  - Probado: suite `prueba_c40_api.js` (22 casos) + batería completa 0 fallas, cuadre CUADRA 818.50; clics en PC y a
+    375 px (Nueva orden, ráfaga, Actualizar orden, filtro de Todos los pedidos, "En almacén" como almacenero).
+  - Deploy: copiar `velox_agregar_origen.sql` al servidor y correrlo con `sa`, después `git pull` y
+    `pm2 restart velox`. Después del deploy: pasar este bloque a `HISTORIAL.md`.
 
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 11/12/2026, D-009 a
   D-047, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle
@@ -110,6 +136,10 @@ Velox Courier — internal management system for a courier/delivery company in L
   el monto de la semana sale de `calcularOrdenCaja` (`caja-facturas.js`), nunca del navegador.
 - **Pestañas de la Caja (Pendientes / Pagados) y "sin saldo": una sola regla, `claseDia`** (`caja-revision.js`),
   para el detalle por días y para las listas; no recalcularla en el navegador.
+- **Origen de la orden: solo GAMARRA / LIMA / OFICINA** (`ORIGENES` en `routes/ordenes.js` y `_ORIGENES` en
+  `js/utils.js`, las dos listas iguales); solo informativo, nunca entra en la plata. Uno nuevo = fila en `origenes`
+  (migración) + las dos listas + su color en `.origen-*`.
+- **"En almacén" = custodia `almacen`** (`_almEnAlmacen`): la pestaña y el cuadro usan la misma función.
 - **Recorte por rol** (`server/middleware/recortar-por-rol.js`, `CAMPOS_PROHIBIDOS`): un campo nuevo con plata de la
   tienda o del moto se suma a esa lista.
 - **Listas blancas por rol:** almacenero en `RUTAS_ALMACENERO` (`requireAuth`; `filtroPorRol` trata a un rol
@@ -207,7 +237,13 @@ Roles: `admin`, `operador`, `visor`, `tienda`, `motorizado`. `GESTORES = ['admin
 
 ## Migraciones pendientes de aplicar en producción
 
-**Ninguna.** (`velox_agregar_no_salio.sql` se aplicó en producción el 10/12/2026; `velox_agregar_facturas.sql`,
+- **`velox_agregar_origen.sql`** (12/12/2026, ORIGEN de la orden): renombra el origen CHORRILLOS → OFICINA (mismo id;
+  si alguna orden lo tenía, queda en OFICINA y el resumen dice cuántas), deja GAMARRA, LIMA y OFICINA activos y lista
+  cuántas órdenes tiene cada origen. No agrega columnas ni cambia órdenes. Con verificación (si no quedan los tres
+  activos, deshace todo); se puede correr dos veces. Correrla ANTES del `git pull` (el servidor nuevo solo acepta esos
+  tres nombres).
+
+(Antes: `velox_agregar_no_salio.sql` se aplicó en producción el 10/12/2026; `velox_agregar_facturas.sql`,
 el 10/12/2026; las tres de D-039 / D-040 / D-041, el 9/12/2026.)
 
 **Las migraciones ya aplicadas en producción** (del 16/10 al 10/12/2026, con su fecha y el commit del

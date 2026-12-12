@@ -21,6 +21,7 @@
  * @param {string} [cfg.idTienda]     - combobox de tienda
  * @param {string} [cfg.idMoto]       - combobox de motorizado
  * @param {string} [cfg.idEstado]     - select de estado
+ * @param {string} [cfg.idOrigen]     - select de origen (mira data-origen)
  * @param {string} [cfg.idCondicion]  - checkbox "con condición especial"
  * @param {string} [cfg.idPendiente]  - checkbox "pendientes de devolución"
  * @param {string} [cfg.idSubestado]  - select de sub-estado
@@ -38,6 +39,7 @@ function filtrarTablaOrdenes(cfg) {
   var tienda     = cfg.idTienda    ? val(cfg.idTienda).trim() : '';
   var motorizado = cfg.idMoto      ? val(cfg.idMoto).trim()   : '';
   var estado     = cfg.idEstado    ? val(cfg.idEstado) : '';
+  var origen     = cfg.idOrigen    ? val(cfg.idOrigen) : '';
   var subestado  = cfg.idSubestado ? val(cfg.idSubestado) : '';
   var soloCondicion  = cfg.idCondicion ? chk(cfg.idCondicion) : false;
   var soloPendientes = cfg.idPendiente ? chk(cfg.idPendiente) : false;
@@ -69,6 +71,7 @@ function filtrarTablaOrdenes(cfg) {
       checks.push(!motorizado || dato('data-motorizado', cols.motorizado) === motorizado);
     if (cols.estado != null)
       checks.push(!estado || celdas[cols.estado].textContent.trim() === estado);
+    if (origen) checks.push(row.getAttribute('data-origen') === origen);
     if (cols.condicion != null)
       checks.push(!soloCondicion || celdas[cols.condicion].textContent.trim() !== '—');
     if (cols.devuelto != null)
@@ -111,6 +114,7 @@ function filtrarTablaPedidos() {
     idTienda: 'f-filtro-tienda-pedidos',
     idMoto: 'f-filtro-motorizado-pedidos',
     idEstado: 'f-filtro-estado-pedidos',
+    idOrigen: 'f-filtro-origen-pedidos',
     idCondicion: 'f-filtro-condicion-especial',
     idPendiente: 'f-filtro-pendiente-devolucion',
     idSubestado: 'f-filtro-subestado-pedidos',

@@ -33,7 +33,7 @@ var _almFirma = null;
 var _almSoloViejos = false;
 var _almTab = 'recibir';
 var _almRefresco = null;
-var _ALM_TABS = ['recibir', 'salidas', 'salieron', 'tienda', 'sin-ingreso', 'inventario'];
+var _ALM_TABS = ['recibir', 'salidas', 'en-almacen', 'salieron', 'tienda', 'sin-ingreso', 'inventario'];
 var _ALM_MAX_FOTOS_DEVOLUCION = 5;   /* igual que MAX_FOTOS_DEVOLUCION del servidor */
 /* Foto de "Recibido" que no se pudo confirmar (sin señal): el reintento
    no obliga a sacarla de nuevo. Solo la de la última orden que falló. */
@@ -94,6 +94,15 @@ function _almParaTienda() {
   return _almDatos.paquetes.filter(function(p) {
     return p.custodia === 'almacen' && !p.etapa && (p.estado === 'cancelado' || p.condicion_especial);
   });
+}
+/* "En almacén" (12/12): lo que Velox tiene físicamente AHORA = custodia
+   "almacen" (la decide el servidor, server/almacen.js): recibido y
+   esperando su salida (por liberar), liberado sin moto todavía, para la
+   tienda, nuevo sin asignar, "No salió". NO: con el moto, "Por recibir"
+   (custodia moto hasta "Recibido"), devuelto a la tienda, entregado.
+   Es la MISMA cuenta que el cuadro "En almacén" (_almPintarKpis). */
+function _almEnAlmacen() {
+  return _almDatos.paquetes.filter(function(p) { return p.custodia === 'almacen'; });
 }
 function _almSinIngreso() {
   return _almDatos.paquetes.filter(function(p) { return p.custodia === 'moto' && p.motivo === 'sin_ingreso'; });
@@ -195,7 +204,8 @@ function _almPasaFiltros(tab, p) {
 
 function _almHayFiltro(tab) {
   return !!(_almValor(_almIdBuscar(tab)).trim() || _almValor('f-alm-moto-' + tab) ||
-            _almValor('f-alm-tienda-' + tab) || _almValor('f-alm-fecha-' + tab));
+            _almValor('f-alm-tienda-' + tab) || _almValor('f-alm-fecha-' + tab) ||
+            _almValor('f-alm-motivo-' + tab) || _almValor('f-alm-dias-' + tab));
 }
 
 /* Contador de la pestaña: "(n)" o, con filtros, "(n de total)" */
@@ -234,6 +244,7 @@ var _ALM_PINTAR_TAB = {
   recibir:       function() { _almPintarRecibir(); },
   salidas:       function() { _almPintarSalidas(); },
   salieron:      function() { _almPintarSalieron(); },
+  'en-almacen':  function() { _almPintarEnAlmacen(); },
   tienda:        function() { _almPintarTienda(); },
   'sin-ingreso': function() { _almPintarSinIngreso(); },
   inventario:    function() { pintarAlmacen(); },
@@ -244,7 +255,8 @@ window.filtrarAlmacen = function(tab) {
 };
 
 window.limpiarFiltrosAlmacen = function(tab) {
-  [_almIdBuscar(tab), 'f-alm-moto-' + tab, 'f-alm-tienda-' + tab, 'f-alm-fecha-' + tab].forEach(function(id) {
+  [_almIdBuscar(tab), 'f-alm-moto-' + tab, 'f-alm-tienda-' + tab, 'f-alm-fecha-' + tab,
+   'f-alm-motivo-' + tab, 'f-alm-dias-' + tab].forEach(function(id) {
     var el = document.getElementById(id);
     if (el) el.value = '';
   });
@@ -304,6 +316,7 @@ function _almPintarTodo() {
   _almPintarKpis();
   _almPintarRecibir();
   _almPintarSalidas();
+  _almPintarEnAlmacen();
   _almPintarSinIngreso();
   _almPintarTienda();
   pintarAlmacen();
@@ -355,7 +368,7 @@ function _almPintarKpis() {
   set('kpi-alm-recibir-nota', atrasadas ? '<span class="alm-alerta-roja">' + atrasadas + (atrasadas === 1 ? ' atrasada' : ' atrasadas') + '</span>' : '');
   set('kpi-alm-liberar', liberar.length);
   set('kpi-alm-liberar-nota', liberarHoy ? liberarHoy + ' salen hoy' : '');
-  set('kpi-alm-almacen', paqs.filter(function(p) { return p.custodia === 'almacen'; }).length);
+  set('kpi-alm-almacen', _almEnAlmacen().length);   /* = el total de la pestaña "En almacén" */
   set('kpi-alm-almacen-nota', liberar.length ? 'incluye ' + liberar.length + ' por liberar' : '');
   set('kpi-alm-moto', conMoto);
   set('kpi-alm-moto-nota', sinIng.length ? sinIng.length + ' sin ingreso' : '');
@@ -375,6 +388,13 @@ function _almOpcionesFiltros() {
   _almMotosSelect('sin-ingreso', _almSinIngreso());
   _almMotosSelect('inventario', paqs);
   _almLlenarSelect('f-alm-tienda-tienda', _almUnicos(_almParaTienda(), 'tienda'), function(v) { return v; }, 'Todas las tiendas');
+  /* "En almacén": tiendas y motivos de lo que hay hoy en el almacén */
+  var enAlm = _almEnAlmacen();
+  _almLlenarSelect('f-alm-tienda-en-almacen', _almUnicos(enAlm, 'tienda'), function(v) { return v; }, 'Todas las tiendas');
+  var motivosAlm = [];
+  enAlm.forEach(function(p) { var k = _almMotivoEnAlmacen(p); if (motivosAlm.indexOf(k) < 0) motivosAlm.push(k); });
+  motivosAlm.sort(function(a, b) { return _almTextoMotivoEnAlmacen(a).localeCompare(_almTextoMotivoEnAlmacen(b)); });
+  _almLlenarSelect('f-alm-motivo-en-almacen', motivosAlm, _almTextoMotivoEnAlmacen, 'Todos los motivos');
   var motivos = [], tiendas = [];
   paqs.forEach(function(p) {
     if (p.motivo && motivos.indexOf(p.motivo) < 0) motivos.push(p.motivo);
@@ -870,6 +890,104 @@ function _almPintarTienda() {
     '</div>';
   }).join('') : _almVacio('tienda', 'No hay nada para devolver a la tienda.');
 }
+
+/* ════════════════════════════════════════════
+   EN ALMACÉN (12/12) — lo que Velox tiene físicamente ahora
+   (_almEnAlmacen), en tres grupos por ORIGEN (dónde se recogió:
+   GAMARRA / LIMA / OFICINA), cada uno con su total arriba. Filtros:
+   buscador, tienda, motivo (_almMotivoEnAlmacen) y días en almacén.
+════════════════════════════════════════════ */
+var _ALM_MOTIVO_EN_ALMACEN = {
+  por_liberar: 'Recibido · espera su salida',
+  liberada:    'Liberado · espera motorizado',
+  para_tienda: 'Para la tienda',
+  sin_asignar: 'Nuevo · sin asignar',
+};
+/* Por qué está en el almacén, mirando la etapa (no solo el motivo del libro) */
+function _almMotivoEnAlmacen(p) {
+  if (p.etapa === 'por_liberar') return 'por_liberar';
+  if (p.custodia === 'almacen' && !p.etapa && (p.estado === 'cancelado' || p.condicion_especial)) return 'para_tienda';   /* = _almParaTienda */
+  if (p.estado === 'en-proceso' && ['reprogramado', 'devuelto', 'ausente', 'no_entregado'].indexOf(p.motivo) >= 0) return 'liberada';
+  return p.motivo || 'sin_asignar';
+}
+function _almTextoMotivoEnAlmacen(k) { return _ALM_MOTIVO_EN_ALMACEN[k] || _almMotivo(k); }
+/* Rango de "Días en almacén" (desde que entró a esta custodia) */
+function _almRangoDias(p) {
+  if (p.dias == null) return 'sin';
+  if (p.dias <= 0) return 'hoy';
+  return p.dias <= _almDatos.dias_alerta ? '1-3' : 'mas';
+}
+
+function _almPintarEnAlmacen() {
+  var cont = document.getElementById('alm-en-almacen');
+  var tot = document.getElementById('alm-en-almacen-totales');
+  if (!cont) return;
+  var todas = _almEnAlmacen();
+  var motivo = _almValor('f-alm-motivo-en-almacen');
+  var dias = _almValor('f-alm-dias-en-almacen');
+  var lista = todas.filter(function(p) {
+    if (motivo && _almMotivoEnAlmacen(p) !== motivo) return false;
+    if (dias && _almRangoDias(p) !== dias) return false;
+    return _almPasaFiltros('en-almacen', p);
+  }).sort(function(a, b) {
+    /* Lo más viejo primero; los "sin dato" al final */
+    if (!a.desde !== !b.desde) return a.desde ? -1 : 1;
+    return String(a.desde || '').localeCompare(String(b.desde || '')) || a.id - b.id;
+  });
+  _almContador('en-almacen', lista.length, todas.length);
+
+  /* Grupos: los tres de siempre (aunque estén en 0) y, si apareciera otro
+     origen en la base, al final */
+  var grupos = (typeof _ORIGENES !== 'undefined' ? _ORIGENES : ['GAMARRA', 'LIMA', 'OFICINA']).slice();
+  todas.forEach(function(p) { var o = p.origen || 'SIN ORIGEN'; if (grupos.indexOf(o) < 0) grupos.push(o); });
+  var deGrupo = function(arr, g) { return arr.filter(function(p) { return (p.origen || 'SIN ORIGEN') === g; }); };
+  var hayFiltro = _almHayFiltro('en-almacen');
+
+  if (tot) {
+    tot.innerHTML = grupos.map(function(g) {
+      var n = deGrupo(lista, g).length, total = deGrupo(todas, g).length;
+      return '<button type="button" class="alm-origen-total" onclick="irGrupoEnAlmacen(\'' + _almEsc(g) + '\')" ' +
+        'title="Ir al grupo ' + _almEsc(g) + '">' + origenEtiquetaHTML(g) +
+        ' <strong>' + (hayFiltro && n !== total ? n + ' de ' + total : total) + '</strong></button>';
+    }).join('') +
+    '<span class="alm-origen-total alm-origen-total-suma">Total <strong>' +
+      (hayFiltro && lista.length !== todas.length ? lista.length + ' de ' + todas.length : todas.length) + '</strong></span>';
+  }
+
+  if (!todas.length) { cont.innerHTML = _almVacio('en-almacen', 'No hay paquetes en el almacén.'); return; }
+  if (!lista.length) { cont.innerHTML = _almVacio('en-almacen', 'No hay paquetes en el almacén.'); return; }
+
+  cont.innerHTML = grupos.map(function(g) {
+    var delGrupo = deGrupo(lista, g);
+    if (!delGrupo.length && hayFiltro) return '';
+    return '<div class="alm-dia alm-grupo-origen" id="alm-grupo-' + _almEsc(g.toLowerCase().replace(/[^a-z]/g, '')) + '">' +
+      '<div class="alm-dia-cab"><span>' + origenEtiquetaHTML(g) + '</span>' +
+        '<strong>' + delGrupo.length + (delGrupo.length === 1 ? ' paquete' : ' paquetes') + '</strong></div>' +
+      (delGrupo.length ? delGrupo.map(function(p) {
+        var k = _almMotivoEnAlmacen(p);
+        var clase = k === 'por_liberar' ? ' alm-motivo-violeta' : k === 'para_tienda' ? ' alm-motivo-ambar' : '';
+        return '<div class="alm-linea alm-linea-tarea' + (_almEsViejo(p) ? ' alm-linea-ambar' : '') + '">' +
+          _almFotosHTML(p) +
+          '<div class="alm-linea-datos">' + _almTituloLinea(p) +
+            '<div class="alm-sub">' + _almEsc(p.tienda) + (p.distrito ? ' · ' + _almEsc(p.distrito) : '') + '</div>' +
+            '<div class="alm-linea-info"><span class="alm-motivo' + clase + '">' + _almEsc(_almTextoMotivoEnAlmacen(k)) + '</span>' +
+              (p.dias === 0 ? ' · entró hoy' : ' · en almacén: ' + _almDias(p)) +
+              (k === 'por_liberar' && p.fecha_salida ? ' · sale ' + _almEsc(_almDia(p.fecha_salida)) : '') + '</div>' +
+          '</div>' +
+          '<div class="alm-linea-accion"><button type="button" class="btn btn-sm" onclick="abrirHistorialPaquete(' + Number(p.id_paquete) + ')">' +
+            '<i class="ti ti-history"></i> Historial</button></div>' +
+        '</div>';
+      }).join('') : '<div class="alm-sub" style="padding:4px 10px 6px">Nada en el almacén de ' + _almEsc(g) + '.</div>') +
+    '</div>';
+  }).join('');
+}
+
+/* Tocar un total de arriba lleva a su grupo */
+window.irGrupoEnAlmacen = function(g) {
+  var el = document.getElementById('alm-grupo-' + String(g).toLowerCase().replace(/[^a-z]/g, ''));
+  /* Sin "smooth": con 30+ paquetes el salto es largo y se cortaba en el celular */
+  if (el) el.scrollIntoView({ block: 'start' });
+};
 
 /* ════════════════════════════════════════════
    SIN INGRESO — reprogramación especial (botón amarillo)

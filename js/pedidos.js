@@ -220,10 +220,13 @@ function _filaOrdenPedido(o, opciones) {
   var sinAsignar = !o.motorizado && !o.no_salio && o.estado !== 'anulado';
   /* data-tienda / data-motorizado: el nombre exacto para los filtros
      (js/filters.js); la celda puede traer más texto ("Por completar") */
+  /* data-origen: el filtro de origen; la etiqueta va debajo de la tienda
+     (sin columna nueva: no se corren los índices de los filtros) */
   return '<tr data-id="' + o.id + '"' + (sinAsignar ? ' data-sin-asignar="1"' : '') +
-    ' data-tienda="' + escHTML(o.tienda || '') + '" data-motorizado="' + escHTML(nombreMotoOrden(o)) + '">' +
+    ' data-tienda="' + escHTML(o.tienda || '') + '" data-motorizado="' + escHTML(nombreMotoOrden(o)) + '"' +
+    ' data-origen="' + escHTML(o.origen || '') + '">' +
     '<td><strong>#' + o.codigo + '</strong>' + _iconoFotoProducto(o.foto_producto_url, o.codigo) + _iconoEvidenciaPendiente(o) + '</td>' +
-    '<td>' + tiendaHTML + '</td>' +
+    '<td>' + tiendaHTML + (o.origen ? '<div style="margin-top:3px">' + origenEtiquetaHTML(o.origen) + '</div>' : '') + '</td>' +
     '<td>' + (o.dest_nombre || '—') + '</td>' +
     '<td>' + (typeof _botonWhatsApp === 'function' ? _botonWhatsApp(o.dest_telefono, o.dest_nombre, o.dest_telefono_2) : (o.dest_telefono || '—')) + '</td>' +
     '<td>' + o.distrito + '</td>' +
@@ -448,6 +451,10 @@ window.abrirModalOrden = function(modoRapido) {
   if (fPrepagadoMetodo) { fPrepagadoMetodo.value = ''; fPrepagadoMetodo.disabled = true; }
   var fCompPrepago = document.getElementById('comp-prepago-nueva-wrap');
   if (fCompPrepago) fCompPrepago.innerHTML = comprobantePrepagoHTML('comp-prepago-nueva', [], false);
+
+  /* Origen: arranca en GAMARRA en cada orden nueva */
+  var fOrigen = document.getElementById('f-orden-origen-wrap');
+  if (fOrigen) fOrigen.innerHTML = origenBotonesHTML('f-orden-origen', _ORIGEN_POR_DEFECTO);
 
   var errEl = document.getElementById('orden-modal-error');
   if (errEl) errEl.style.display = 'none';
@@ -815,6 +822,7 @@ function _limpiarFotoProducto() {
    abre sola al tocar "Terminar".
 ════════════════════════════════════════════ */
 var _rafagaTienda       = '';   /* tienda elegida para esta ráfaga */
+var _rafagaOrigen       = '';   /* origen elegido para esta ráfaga (GAMARRA / LIMA / OFICINA) */
 var _comboTiendaRafaga  = null;
 var _rafagaStream       = null;
 var _rafagaWakeLock     = null;
@@ -874,7 +882,7 @@ function _overlayRafaga() {
 
 function _pintarContadorRafaga() {
   var elTienda = document.getElementById('rafaga-tienda-camara');
-  if (elTienda) elTienda.textContent = 'Tienda: ' + _rafagaTienda;
+  if (elTienda) elTienda.textContent = 'Tienda: ' + _rafagaTienda + ' · ' + (_rafagaOrigen || _ORIGEN_POR_DEFECTO);
   var el = document.getElementById('rafaga-contador');
   if (!el) return;
   var creadas = Object.keys(_rafagaIds).filter(function(id) { return _rafagaCreadas[id]; }).length;
@@ -922,6 +930,9 @@ window.abrirCamaraRafaga = function() {
   /* Arranca vacío, para elegirla a conciencia en cada ráfaga (el visor
      queda abierto aun sin cámara en vivo, así que se elige una vez) */
   _comboTiendaRafaga.limpiar();
+  /* El origen arranca en GAMARRA en cada ráfaga */
+  var fOrigen = document.getElementById('f-rafaga-origen-wrap');
+  if (fOrigen) fOrigen.innerHTML = origenBotonesHTML('f-rafaga-origen', _ORIGEN_POR_DEFECTO);
 
   var errEl = document.getElementById('rafaga-tienda-error');
   if (errEl) errEl.style.display = 'none';
@@ -942,6 +953,7 @@ window.confirmarTiendaRafaga = function() {
     return;
   }
   _rafagaTienda = tienda;
+  _rafagaOrigen = origenElegido('f-rafaga-origen');
   cerrarSelectorTiendaRafaga();
   _iniciarCamaraRafaga();
 };
@@ -991,8 +1003,8 @@ async function _iniciarCamaraRafaga() {
 /* Guarda una foto de la ráfaga en la cola. No espera a la red. La
    tienda y la sesión son las del momento de la foto (no las de ahora:
    una imagen de la galería puede terminar de prepararse más tarde). */
-async function _encolarFotoDeRafaga(blob, momento, tienda, sesion) {
-  var r = await encolarFotoRafaga(blob, momento, tienda);
+async function _encolarFotoDeRafaga(blob, momento, tienda, sesion, origen) {
+  var r = await encolarFotoRafaga(blob, momento, tienda, origen);
   if (sesion !== _rafagaSesion) return;
   _rafagaIds[r.idSubida] = true;
   if (!r.persistente && !_rafagaAvisoMemoria) {
@@ -1020,7 +1032,7 @@ window.capturarFotoRafaga = function() {
 
   /* Se cuenta ya, sin esperar al JPEG: así se puede seguir tocando */
   var momento = _momentoFoto();
-  var tienda = _rafagaTienda, sesion = _rafagaSesion;
+  var tienda = _rafagaTienda, sesion = _rafagaSesion, origen = _rafagaOrigen;
   _rafagaTomadas++;
   _pintarContadorRafaga();
   var destello = document.getElementById('rafaga-destello');
@@ -1033,7 +1045,7 @@ window.capturarFotoRafaga = function() {
     try {
       if (!blob) throw new Error('No se pudo capturar la foto');
       _mostrarMiniaturaRafaga(blob, sesion);
-      await _encolarFotoDeRafaga(blob, momento, tienda, sesion);
+      await _encolarFotoDeRafaga(blob, momento, tienda, sesion, origen);
     } catch (err) {
       if (sesion === _rafagaSesion) _rafagaTomadas--;
       if (typeof showNotif === 'function') showNotif((err && err.message) || 'No se pudo guardar la foto');
@@ -1150,7 +1162,7 @@ window.onFotoRafagaSeleccionada = async function(input) {
   input.value = ''; /* permite volver a elegir las mismas */
   if (!files.length) return;
 
-  var tienda = _rafagaTienda, sesion = _rafagaSesion;
+  var tienda = _rafagaTienda, sesion = _rafagaSesion, origen = _rafagaOrigen;
   _rafagaTomadas += files.length;
   _pintarContadorRafaga();
 
@@ -1159,7 +1171,7 @@ window.onFotoRafagaSeleccionada = async function(input) {
     try {
       var blob = await comprimirImagenJPEG(files[i], _FOTO_MAX_ANCHO, _FOTO_CALIDAD);
       _mostrarMiniaturaRafaga(blob, sesion);
-      await _encolarFotoDeRafaga(blob, _momentoFoto(), tienda, sesion);
+      await _encolarFotoDeRafaga(blob, _momentoFoto(), tienda, sesion, origen);
     } catch (err) {
       fallidas++;
       if (sesion === _rafagaSesion) _rafagaTomadas--;
@@ -1231,7 +1243,7 @@ window.guardarOrden = async function() {
       body: JSON.stringify({
         fecha:      fecha,
         tienda:     tienda,
-        origen:     'GAMARRA',
+        origen:     origenElegido('f-orden-origen'),
         dest:       dest,
         telefDest:  telef,
         direccion:  direccion,

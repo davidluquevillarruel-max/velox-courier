@@ -57,7 +57,7 @@ const RUTAS_ALMACENERO = [
   ['GET',   /^\/api\/almacen$/],
   ['GET',   /^\/api\/almacen\/salidas$/],
   ['GET',   /^\/api\/almacen\/paquetes\/\d+\/historial$/],
-  ['PATCH', /^\/api\/ordenes\/\d+\/(recibir|liberar|devolver-tienda|para-tienda|fecha-salida)$/],
+  ['PATCH', /^\/api\/ordenes\/\d+\/(recibir|liberar|devolver-tienda|para-tienda|fecha-salida|origen|reprogramar-salida)$/],
   ['GET',   /^\/api\/ordenes\/\d+\/para-tienda$/],
   ['POST',  /^\/api\/ordenes\/liberar-dia$/],
   ['POST',  /^\/api\/ordenes\/\d+\/(evidencia\/presigned|foto\/registrar|foto\/local)$/],

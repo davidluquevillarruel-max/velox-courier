@@ -885,11 +885,82 @@ function _almPintarTienda() {
         '<div class="alm-linea-info"><span class="alm-motivo">' + _almEsc(motivo) + '</span>' +
           (p.desde ? ' · en almacén desde ' + _almEsc(_almFecha(p.desde)) : '') + '</div>' +
       '</div>' +
-      '<div class="alm-linea-accion"><button type="button" class="btn btn-sm btn-primary" data-codigo="' + _almEsc(p.codigo) + '" ' +
+      '<div class="alm-linea-accion alm-acciones">' +
+        /* Solo CANCELADO sin condición especial: el cliente quiso reprogramar */
+        (p.estado === 'cancelado' && !p.condicion_especial
+          ? '<button type="button" class="btn btn-sm" onclick="reprogramarSalidaAlmacen(' + Number(p.id) + ', this)">' +
+              '<i class="ti ti-calendar-repeat" aria-hidden="true"></i> Reprogramar salida</button>'
+          : '') +
+        '<button type="button" class="btn btn-sm btn-primary" data-codigo="' + _almEsc(p.codigo) + '" ' +
         'onclick="confirmarDevolucionTienda(' + Number(p.id) + ', this)"><i class="ti ti-building-store"></i> Devuelto a la tienda</button></div>' +
     '</div>';
   }).join('') : _almVacio('tienda', 'No hay nada para devolver a la tienda.');
 }
+
+/* "Reprogramar salida" (14/12): una cancelada de "Para la tienda" que el
+   cliente quiso reprogramar. Vuelve a En proceso, ya recibida, y sale en
+   "Salidas por fecha" el día elegido (hoy a hoy + 30; lo revisa el
+   servidor). "No salió" se conserva hasta que se le asigne un moto. */
+window.reprogramarSalidaAlmacen = function(id, btn) {
+  var p = _almDatos.paquetes.find(function(x) { return String(x.id) === String(id); });
+  if (!p) return;
+  var hoy = hoyLima(0);
+  var dias = typeof _DIAS_NUEVA_SALIDA_ADELANTE === 'number' ? _DIAS_NUEVA_SALIDA_ADELANTE : 30;
+  abrirVentanaConfirmar({
+    titulo: 'Reprogramar salida', icono: 'ti-calendar-repeat', botonOrigen: btn,
+    infoHTML: '<strong>#' + _almEsc(p.codigo) + '</strong> · ' + _almEsc(p.tienda) + ' · Cancelado',
+    cuerpoHTML: '<label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--color-text-secondary)">' +
+        'Fecha de salida' +
+        '<input type="date" class="search-box alm-nueva-fecha" style="width:auto" value="' + hoy + '" min="' + hoy + '" max="' + hoyLima(dias) + '" />' +
+      '</label>' +
+      '<div style="font-size:13px;margin-top:10px">Sale de "Para la tienda", vuelve a <strong>En proceso</strong> y pasa a ' +
+        '"Salidas por fecha" ese día, ya recibida (se libera ese día).</div>' +
+      '<div style="font-size:12px;color:var(--color-text-tertiary);margin-top:6px">La plata no cambia: ni una cancelada ni una en proceso se cobran.</div>',
+    textoConfirmar: 'Reprogramar',
+    onConfirmar: async function(ventana) {
+      var inp = ventana.querySelector('.alm-nueva-fecha');
+      var fecha = inp ? inp.value : '';
+      if (!fecha) return { error: 'Elegí la fecha de salida.' };
+      var r = await fetch(API + '/ordenes/' + id + '/reprogramar-salida', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fecha: fecha }),
+      });
+      var d = await r.json().catch(function() { return {}; });
+      if (!r.ok) return { error: d.error || 'No se pudo reprogramar.' };
+      _almFirma = null;
+      _recargarAlmacen();
+      return { cerrar: true, aviso: '#' + d.codigo + ' reprogramada: sale el ' + fechaCortaDia(d.fecha) + ' (en "Salidas por fecha")' };
+    },
+  });
+};
+
+/* "Cambiar origen" (14/12) en "En almacén": muestra los otros dos orígenes.
+   Es el mismo dato de la orden (Todos los pedidos, Actualizar orden). */
+window.cambiarOrigenAlmacen = function(id, btn) {
+  var p = _almDatos.paquetes.find(function(x) { return String(x.id) === String(id); });
+  if (!p) return;
+  var otros = _ORIGENES.filter(function(o) { return o !== p.origen; });
+  abrirVentanaConfirmar({
+    titulo: 'Cambiar origen', icono: 'ti-map-pin', botonOrigen: btn,
+    infoHTML: '<strong>#' + _almEsc(p.codigo) + '</strong> · origen actual: ' + origenEtiquetaHTML(p.origen || '—'),
+    cuerpoHTML: '<div style="font-size:13px;color:var(--color-text-secondary);margin-bottom:8px">Nuevo origen (dónde se recogió):</div>' +
+      origenBotonesHTML('alm-origen-nuevo', null, false, otros) +
+      '<div style="font-size:12px;color:var(--color-text-tertiary);margin-top:10px">Pasa al grupo del nuevo origen. Solo informativo: la plata no cambia.</div>',
+    textoConfirmar: 'Cambiar origen',
+    onConfirmar: async function(ventana) {
+      var marcado = ventana.querySelector('input[name="alm-origen-nuevo"]:checked');
+      if (!marcado) return { error: 'Elegí el nuevo origen.' };
+      var r = await fetch(API + '/ordenes/' + id + '/origen', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ origen: marcado.value }),
+      });
+      var d = await r.json().catch(function() { return {}; });
+      if (!r.ok) return { error: d.error || 'No se pudo cambiar el origen.' };
+      _almFirma = null;
+      _recargarAlmacen();
+      return { cerrar: true, aviso: d.sinCambios ? 'El origen ya era ese: no cambió nada.'
+        : '#' + d.codigo + ': origen ' + (d.origenAntes || '—') + ' → ' + d.origen };
+    },
+  });
+};
 
 /* ════════════════════════════════════════════
    EN ALMACÉN (12/12) — lo que Velox tiene físicamente ahora
@@ -974,8 +1045,11 @@ function _almPintarEnAlmacen() {
               (p.dias === 0 ? ' · entró hoy' : ' · en almacén: ' + _almDias(p)) +
               (k === 'por_liberar' && p.fecha_salida ? ' · sale ' + _almEsc(_almDia(p.fecha_salida)) : '') + '</div>' +
           '</div>' +
-          '<div class="alm-linea-accion"><button type="button" class="btn btn-sm" onclick="abrirHistorialPaquete(' + Number(p.id_paquete) + ')">' +
-            '<i class="ti ti-history"></i> Historial</button></div>' +
+          '<div class="alm-linea-accion alm-acciones">' +
+            '<button type="button" class="btn btn-sm" onclick="cambiarOrigenAlmacen(' + Number(p.id) + ', this)">' +
+              '<i class="ti ti-map-pin" aria-hidden="true"></i> Cambiar origen</button>' +
+            '<button type="button" class="btn btn-sm" onclick="abrirHistorialPaquete(' + Number(p.id_paquete) + ')">' +
+              '<i class="ti ti-history"></i> Historial</button></div>' +
         '</div>';
       }).join('') : '<div class="alm-sub" style="padding:4px 10px 6px">Nada en el almacén de ' + _almEsc(g) + '.</div>') +
     '</div>';

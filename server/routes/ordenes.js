@@ -32,6 +32,7 @@ router.use(requireAuth);
 router.patch([
   '/:id/estado', '/:id/resolver', '/:id/completo', '/:id/asignar', '/:id/devolver',
   '/:id/devolver-tienda', '/:id/medio-pago', '/:id/sin-ingreso', '/:id/completar-datos', '/:id/para-tienda',
+  '/:id/reprogramar-salida',
 ], revisarCajaTrasOrden(getPool));
 
 /* Roles que pueden modificar datos operativos */
@@ -2382,6 +2383,107 @@ router.patch('/:id/fecha-salida', requireRol(...ROLES_ALMACEN), soloAdminSiAnula
   } catch (err) {
     console.error('PATCH /ordenes/:id/fecha-salida:', err.message);
     res.status(500).json({ error: 'Error al cambiar la fecha de salida' });
+  }
+});
+
+/* ── PATCH /api/ordenes/:id/origen {origen} — almacén ──────────────
+   Almacén → "En almacén" → "Cambiar origen" (14/12): el paquete se
+   recogió en otro lado del que se cargó. Es el MISMO dato de la orden
+   (ordenes.id_origen, el que se ve en Todos los pedidos y en Actualizar
+   orden). Solo un paquete que está en el almacén (custodia 'almacen'),
+   que es donde está el botón; un gestor puede cambiarlo además desde
+   Actualizar orden. Solo informativo: no toca la plata. El libro guarda
+   quién, cuándo y de cuál a cuál (tipo 'correccion', con nota). */
+router.patch('/:id/origen', requireRol(...ROLES_ALMACEN), soloAdminSiAnulada, async (req, res) => {
+  try {
+    const ordenId = req.params.id;
+    if (!/^\d+$/.test(String(ordenId))) return res.status(400).json({ error: 'Orden no válida' });
+    const origen = origenPedido(req.body.origen);
+    if (!origen) return res.status(400).json({ error: `Origen no válido: elegí ${ORIGENES.join(', ')}.` });
+    const pool = await getPool();
+    const resultado = await enTransaccion(pool, async (tx) => {
+      const r = await new sql.Request(tx).input('id', sql.BigInt, ordenId).input('nombre', sql.NVarChar(40), origen).query(`
+        SELECT o.codigo, o.custodia, o.id_origen, oa.nombre AS antes,
+               (SELECT id FROM origenes WHERE nombre = @nombre AND activo = 1) AS id_nuevo
+        FROM ordenes o LEFT JOIN origenes oa ON oa.id = o.id_origen
+        WHERE o.id = @id`);
+      const o = r.recordset[0];
+      if (!o || o.custodia !== 'almacen') return null;
+      if (!o.id_nuevo) throw Object.assign(new Error('sin origen'), { faltaOrigen: true });
+      if (o.id_origen === o.id_nuevo) return { ...o, sinCambios: true };
+      /* Si otro lo cambió a la vez (id_origen distinto del leído) → 409 */
+      const up = await new sql.Request(tx)
+        .input('id', sql.BigInt, ordenId).input('nuevo', sql.Int, o.id_nuevo).input('antes', sql.Int, o.id_origen)
+        .query(`UPDATE ordenes SET id_origen = @nuevo
+                WHERE id = @id AND id_origen = @antes AND custodia = 'almacen'`);
+      if (up.rowsAffected[0] === 0) return null;
+      await sincronizarCustodia(tx, [ordenId], {
+        idUsuario: req.usuario.id, tipo: 'correccion',
+        nota: `Cambio de origen: ${o.antes || '—'} → ${origen}`,
+      });
+      return o;
+    });
+    if (!resultado) {
+      return res.status(409).json({ error: 'Este paquete ya no está en el almacén o alguien cambió su origen: se actualizó la lista.' });
+    }
+    res.json({ ok: true, codigo: resultado.codigo, origenAntes: resultado.antes, origen, sinCambios: !!resultado.sinCambios });
+  } catch (err) {
+    if (err.faltaOrigen) return res.status(400).json({ error: 'Ese origen no está activo en la base.' });
+    console.error('PATCH /ordenes/:id/origen:', err.message);
+    res.status(500).json({ error: 'Error al cambiar el origen' });
+  }
+});
+
+/* ── PATCH /api/ordenes/:id/reprogramar-salida {fecha} — almacén ──────
+   Almacén → "Para la tienda" → "Reprogramar salida" (14/12): una orden
+   CANCELADA que esperaba volver a la tienda, pero el cliente quiso
+   reprogramar. Vuelve a En proceso, sin moto, con la fecha elegida (hoy
+   a hoy + 30, errorFechaSalida) y ya recibida: "por_liberar" ese día
+   (sale en "Salidas por fecha", se libera ese día y recién ahí va a
+   Asignación). Solo cancelado SIN condición especial (esas vuelven a la
+   tienda siempre), en el almacén, sin etapa y sin devolver a la tienda.
+   "No salió" (no_salio) se conserva: lo apaga la asignación de un moto
+   real, como siempre. La plata no cambia: ni cancelado ni en proceso
+   suman en la Caja. El libro guarda quién, cuándo y la fecha. */
+router.patch('/:id/reprogramar-salida', requireRol(...ROLES_ALMACEN), soloAdminSiAnulada, async (req, res) => {
+  try {
+    const ordenId = req.params.id;
+    if (!/^\d+$/.test(String(ordenId))) return res.status(400).json({ error: 'Orden no válida' });
+    const fecha = typeof req.body.fecha === 'string' ? req.body.fecha.trim() : '';
+    const error = errorFechaSalida(fecha);
+    if (error) return res.status(400).json({ error });
+    const pool = await getPool();
+    const avisoAntes = await tipoAvisoDeOrden(pool, ordenId);
+    const condicion = `estado = 'cancelado' AND condicion_especial IS NULL AND ISNULL(devuelto_tienda, 0) = 0
+                       AND custodia = 'almacen' AND almacen_etapa IS NULL`;
+    const resultado = await enTransaccion(pool, async (tx) => {
+      const up = await new sql.Request(tx)
+        .input('id', sql.BigInt, ordenId)
+        .input('fasig', sql.Date, fecha)
+        .input('ahora', sql.VarChar(19), ahoraEnLima())
+        .query(`
+          UPDATE ordenes
+          SET estado = 'en-proceso', id_motorizado = NULL, asignada_en = NULL, fecha_asignacion = @fasig,
+              almacen_etapa = '${ETAPA_POR_LIBERAR}', almacen_etapa_desde = CONVERT(datetime2(0), @ahora, 120),
+              id_motorizado_devuelve = NULL
+          WHERE id = @id AND ${condicion}`);
+      if (up.rowsAffected[0] === 0) return null;
+      await sincronizarCustodia(tx, [ordenId], {
+        idUsuario: req.usuario.id, tipo: 'correccion',
+        nota: `Reprogramada (estaba cancelada): sale el ${fechaDMY(fecha)}`,
+      });
+      const e = await new sql.Request(tx).input('id', sql.BigInt, ordenId)
+        .query(`SELECT codigo, no_salio FROM ordenes WHERE id = @id`);
+      return e.recordset[0];
+    });
+    if (!resultado) {
+      return res.status(409).json({ error: 'Esta orden ya no está cancelada esperando volver a la tienda: se actualizó la lista.' });
+    }
+    await registrarAvisoSiNace(pool, ordenId, avisoAntes);
+    res.json({ ok: true, codigo: resultado.codigo, fecha, noSalio: !!resultado.no_salio });
+  } catch (err) {
+    console.error('PATCH /ordenes/:id/reprogramar-salida:', err.message);
+    res.status(500).json({ error: 'Error al reprogramar la salida' });
   }
 });
 

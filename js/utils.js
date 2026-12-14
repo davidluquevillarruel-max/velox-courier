@@ -330,10 +330,13 @@ var _ORIGEN_AYUDA = {
   OFICINA: 'La tienda lo dejó en la oficina',
 };
 
-function origenBotonesHTML(nombre, valor, bloqueado) {
-  var actual = _ORIGENES.indexOf(valor) >= 0 ? valor : _ORIGEN_POR_DEFECTO;
+/* opciones (opcional): solo esos orígenes, sin ninguno marcado si valor no
+   está entre ellos (Almacén → "Cambiar origen" muestra los otros dos) */
+function origenBotonesHTML(nombre, valor, bloqueado, opciones) {
+  var lista = Array.isArray(opciones) ? opciones : _ORIGENES;
+  var actual = lista.indexOf(valor) >= 0 ? valor : (Array.isArray(opciones) ? null : _ORIGEN_POR_DEFECTO);
   return '<div class="origen-sel" role="radiogroup" aria-label="Origen">' +
-    _ORIGENES.map(function(o) {
+    lista.map(function(o) {
       return '<label class="origen-op origen-' + o.toLowerCase() + '" title="' + _ORIGEN_AYUDA[o] + '">' +
         '<input type="radio" name="' + nombre + '" value="' + o + '"' + (o === actual ? ' checked' : '') +
           (bloqueado ? ' disabled' : '') + ' />' +

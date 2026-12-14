@@ -7,6 +7,47 @@ que salen de acá están resumidas en `CLAUDE.md` ("Reglas del código"); el por
 
 ## Cambios (del más nuevo al más viejo)
 
+- **Deploy del 14/12/2026: EN PRODUCCIÓN hasta `bfebf83`** (confirmado por el usuario: "lo subí al sistema"; con
+  `velox_agregar_origen.sql` corrida con `sa` antes del `git pull`, y `pm2 restart`). Entran los dos bloques de abajo.
+- **EN PRODUCCIÓN desde el 14/12 (deploy hasta `bfebf83`): filtros de la tabla "Órdenes" del detalle** (11/12/2026).
+  - **Gestión / Motorizado → detalle de un moto** (también la Gestión del propio moto): Tienda y Distrito (combobox
+    buscable con lo que aparece en las órdenes mostradas) y Destinatario (texto, sin mayúsculas ni acentos), "Limpiar"
+    y "Mostrando X de Y órdenes". **Filtran solo las filas**: los cuadros y el resumen siguen con el total del día /
+    período (coinciden con la Caja y el reporte). Se mantienen al cambiar de pestaña de día, de período y al repintar
+    (`refrescarGestionMotos`); se vacían al abrir otro moto.
+  - **Clientes / Tiendas → detalle** (y "Mi cuenta" de la tienda): lo mismo con Motorizado, Distrito y Destinatario;
+    una sola barra arriba de las pestañas de día (o arriba de la tabla del período).
+  - Un solo componente en `js/filters.js`: `filtroOrdenesDetalleHTML(clave, campos)` +
+    `iniciarFiltroOrdenesDetalle(clave, cfg)`, estado en `_FOD[clave]` (`gm` / `cli`); cada fila lleva
+    `data-fod-tienda|moto|distrito|dest` (`_renderTablaOrdenesDetalle` en `js/motorizados.js`, `_filaOrdenDetalle`
+    en `js/clientes.js`). CSS `.fod-*` al final de `css/components.css` (a ≤768 px un campo por renglón).
+  - Probado con clics en PC y a 375 px (admin, moto y detalle de tienda, sin deslizar de costado); batería completa
+    0 fallas y cuadre CUADRA 818.50.
+- **EN PRODUCCIÓN desde el 14/12 (deploy hasta `bfebf83`, con `velox_agregar_origen.sql` y `pm2 restart`): ORIGEN de la orden + pestaña "En almacén"** (12/12/2026).
+  - **Origen** = dónde se recogió el paquete, solo informativo (no toca envío, dirección ni plata): **GAMARRA** (por
+    defecto), **LIMA** (cualquier otro lugar de Lima) y **OFICINA** (la tienda lo deja en la oficina). Usa la tabla
+    `origenes` y la columna `ordenes.id_origen` que YA existían (todas las órdenes estaban en GAMARRA). La migración
+    renombra CHORRILLOS → OFICINA (mismo id), deja los tres activos y muestra cuántas órdenes tiene cada uno; NO cambia
+    el origen de ninguna orden.
+  - Servidor (`routes/ordenes.js`): `ORIGENES` / `ORIGEN_POR_DEFECTO` / `origenPedido()`. `POST /ordenes` acepta
+    `origen` (400 si no es de la lista), `POST /rafaga` también (uno no válido → GAMARRA, no frena la cola),
+    `PATCH /:id/completo` lo cambia solo si lo manda un gestor (el moto lo ve bloqueado y se ignora). `GET /almacen`
+    trae `origen` por paquete.
+  - Navegador: `origenBotonesHTML` / `origenElegido` / `origenEtiquetaHTML` y `_ORIGENES` en `js/utils.js` (CSS
+    `.origen-*` en `css/components.css`). Tres botones arriba en Nueva orden, en el selector de la ráfaga (viaja en la
+    cola: `encolarFotoRafaga(blob, momento, tienda, origen)`) y en Actualizar orden. Todos los pedidos: etiqueta de color
+    debajo de la tienda (sin columna nueva) y filtro "Todos los orígenes" (`data-origen`, `cfg.idOrigen` en
+    `filtrarTablaOrdenes`). El importador de Excel ya ponía GAMARRA sin columna ORIGEN (sin cambios).
+  - **Almacén → pestaña "En almacén"**: lo que Velox tiene físicamente ahora = paquetes con custodia `almacen`
+    (`_almEnAlmacen` en `js/almacen.js`): recibidos esperando su salida, liberados sin moto todavía, para la tienda,
+    nuevos sin asignar, "No salió". NO: con el moto, "Por recibir", devueltos a la tienda. Tres grupos (GAMARRA / LIMA /
+    OFICINA) con su total arriba (tocarlo lleva al grupo), fotos, buscador y filtros de tienda, motivo
+    (`_almMotivoEnAlmacen`) y días en almacén. **El cuadro "En almacén" usa la misma función: siempre coinciden.**
+    Tocar el cuadro abre esta pestaña.
+  - Probado: suite `prueba_c40_api.js` (22 casos) + batería completa 0 fallas, cuadre CUADRA 818.50; clics en PC y a
+    375 px (Nueva orden, ráfaga, Actualizar orden, filtro de Todos los pedidos, "En almacén" como almacenero).
+  - Deploy: copiar `velox_agregar_origen.sql` al servidor y correrlo con `sa`, después `git pull` y
+    `pm2 restart velox`.
 - **Deploy del 11/12/2026 (segundo del día): EN PRODUCCIÓN hasta `1483154`** (confirmado por el usuario: sin
   migración, `pm2 restart` OK). Entra el bloque de abajo: el filtro "Por cobrar / Por pagar / Ambos" en Caja →
   Tiendas y → Motorizados.
@@ -3084,6 +3125,10 @@ que salen de acá están resumidas en `CLAUDE.md` ("Reglas del código"); el por
 
 
 ## Migraciones ya aplicadas en producción
+
+**14/12/2026, con `sa` y antes del `git pull` a `bfebf83`** (confirmado por el usuario): `velox_agregar_origen.sql`
+(ORIGEN de la orden: CHORRILLOS renombrado a OFICINA con el mismo id, GAMARRA / LIMA / OFICINA activos; no cambia
+el origen de ninguna orden).
 
 **10/12/2026 (tarde), con `sa` y antes del `git pull` a `a534d13`** (confirmado por el usuario: OK, 7532 órdenes,
 0 "no salió"; backup previo `velox_antes_no_salio.bak`): `velox_agregar_no_salio.sql` (D-047: `ordenes.no_salio`

@@ -2067,3 +2067,10 @@ tr.fila-inactiva td { color: var(--color-text-secondary); }
   .filters.alm-filtros.alm-filtros-2col { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .filters.alm-filtros.alm-filtros-2col > .btn { justify-self: start; }
 }
+/* Dos botones en una línea de tarea ("En almacén": Cambiar origen + Historial;
+   "Para la tienda": Reprogramar salida + Devuelto a la tienda). En el celular,
+   lado a lado debajo de los datos */
+.alm-linea-accion.alm-acciones { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 768px) {
+  .alm-linea-tarea .alm-acciones .btn { width: auto; flex: 1 1 0; }
+}

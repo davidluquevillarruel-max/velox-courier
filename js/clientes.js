@@ -176,9 +176,9 @@ window.renderClientes = async function() {
   var hayFiltro = !!(desde && hasta);
   var lbl = document.getElementById('lbl-fecha-clientes');
   if (lbl) {
-    lbl.textContent = !hayFiltro ? 'Mostrando: todos los días'
+    textoSiCambio(lbl, !hayFiltro ? 'Mostrando: todos los días'
       : desde === hasta ? 'Mostrando: ' + _fechaDisplayCli(desde)
-      : 'Mostrando: ' + _fechaDisplayCli(desde) + ' al ' + _fechaDisplayCli(hasta);
+      : 'Mostrando: ' + _fechaDisplayCli(desde) + ' al ' + _fechaDisplayCli(hasta));
   }
 
   var tbody = document.getElementById('tbody-clientes');
@@ -275,9 +275,9 @@ window.renderClientes = async function() {
         chips += '<button class="chip-tienda' + activo + '" onclick="filtrarPorTiendaClientes(\'' + f.nombre.replace(/'/g,"\\'") + '\')">' + f.nombre + '</button>';
       });
       chips += '</div>';
-      chipsContainer.innerHTML = chips;
+      pintarSiCambio(chipsContainer, chips);
     } else {
-      chipsContainer.innerHTML = '';
+      pintarSiCambio(chipsContainer, '');
       _filtroTiendaClientes = '';
     }
   }
@@ -288,8 +288,9 @@ window.renderClientes = async function() {
     filasVisibles = filas.filter(function(f){ return f.nombre === _filtroTiendaClientes; });
   }
 
-  tbody.innerHTML = filasVisibles.map(function(f){ return f.html; }).join('') ||
-    '<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--color-text-tertiary)">Sin tiendas registradas</td></tr>';
+  /* El refresco de cada 8 s no la repinta si nada cambió (pintarSiCambio) */
+  pintarSiCambio(tbody, filasVisibles.map(function(f){ return f.html; }).join('') ||
+    '<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--color-text-tertiary)">Sin tiendas registradas</td></tr>');
 
   /* KPIs — calcular desde resumenMap */
   var totCobrar=0, totDevolver=0, alDia=0, conSaldo=0;
@@ -300,7 +301,7 @@ window.renderClientes = async function() {
     if (sc < 0) totDevolver -= sc;
   });
   totCobrar /= 100; totDevolver /= 100;
-  var set = function(id,v){ var el=document.getElementById(id); if(el) el.textContent=v; };
+  var set = function(id,v){ textoSiCambio(document.getElementById(id), v); };
   set('kpi-cli-cobrar',   totCobrar>0   ? 'S/ '+totCobrar.toFixed(2)   : '—');
   set('kpi-cli-devolver', totDevolver>0 ? 'S/ '+totDevolver.toFixed(2) : '—');
   set('kpi-cli-aldia',    alDia);

@@ -284,9 +284,9 @@ async function _gmCargarLista() {
   var desde = _gmDesde, hasta = _gmHasta;
   var lbl = document.getElementById('lbl-fecha-gm');
   if (lbl) {
-    lbl.textContent = !desde ? 'Mostrando: todos los días'
+    textoSiCambio(lbl, !desde ? 'Mostrando: todos los días'
       : desde === hasta ? 'Mostrando: ' + _fechaDisplayM(desde)
-      : 'Mostrando: ' + _fechaDisplayM(desde) + ' al ' + _fechaDisplayM(hasta);
+      : 'Mostrando: ' + _fechaDisplayM(desde) + ' al ' + _fechaDisplayM(hasta));
   }
 
   var datos;
@@ -314,9 +314,9 @@ async function _gmCargarLista() {
       _gmLista.forEach(function(m) {
         h += '<button class="chip-tienda' + (_gmChip == m.id ? ' active' : '') + '" onclick="filtrarPorMotoGestion(' + Number(m.id) + ')">' + _gmEsc(m.nombre) + '</button>';
       });
-      chips.innerHTML = h + '</div>';
+      pintarSiCambio(chips, h + '</div>');   /* el refresco no los repinta si no cambiaron */
     } else {
-      chips.innerHTML = '';
+      pintarSiCambio(chips, '');
       _gmChip = '';
     }
   }

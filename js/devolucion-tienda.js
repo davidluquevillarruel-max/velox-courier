@@ -86,7 +86,7 @@ window._recargarTablaDevolucionTienda = async function(opciones) {
     var enAlmacen = ordenes.filter(_enAlmacen);
 
     var elTotal = document.getElementById('total-devolucion-tienda');
-    if (elTotal) elTotal.textContent = enAlmacen.length + (enAlmacen.length === 1 ? ' orden' : ' órdenes');
+    textoSiCambio(elTotal, enAlmacen.length + (enAlmacen.length === 1 ? ' orden' : ' órdenes'));
 
     if (enAlmacen.length === 0) {
       html =

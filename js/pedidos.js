@@ -315,7 +315,7 @@ window.renderPedidos = async function() {
     return o.estado === 'no-entregado' || o.estado === 'ausente';
   }).length;
 
-  var set = function(id,v){ var el=document.getElementById(id); if(el) el.textContent=v; };
+  var set = function(id,v){ textoSiCambio(document.getElementById(id), v); };
   set('kpi-total',      total);
   set('kpi-entregados', entregados);
   set('kpi-enruta',     enRuta);
@@ -327,8 +327,9 @@ window.renderPedidos = async function() {
   var tbody = document.getElementById('tbody-pedidos');
   if (!tbody) return;
 
+  var html;
   if (ordenes.length === 0) {
-    tbody.innerHTML =
+    html =
       '<tr><td colspan="15" style="padding:0;border:none">' +
         '<div class="empty-state">' +
           '<div class="empty-state-icon"><i class="ti ti-clipboard-list"></i></div>' +
@@ -337,11 +338,12 @@ window.renderPedidos = async function() {
         '</div>' +
       '</td></tr>';
   } else {
-    tbody.innerHTML = ordenes.map(_filaOrdenPedido).join('');
+    html = ordenes.map(_filaOrdenPedido).join('');
   }
 
-  /* Reaplicar los filtros de texto/tienda/motorizado/estado tras repintar */
-  if (typeof filtrarTablaPedidos === 'function') filtrarTablaPedidos();
+  /* Solo si algo cambió (el refresco de cada 8 s no la toca si no):
+     reaplicar los filtros de texto/tienda/motorizado/estado tras repintar */
+  if (pintarSiCambio(tbody, html) && typeof filtrarTablaPedidos === 'function') filtrarTablaPedidos();
 };
 
 /* ════════════════════════════════════════════

@@ -174,7 +174,7 @@ function _pintarBotonPendientes(total) {
   btn.title = total === 0
     ? 'No hay órdenes por completar'
     : total + (total === 1 ? ' orden por completar' : ' órdenes por completar');
-  if (lbl) lbl.textContent = total ? '(' + total + ')' : '';
+  textoSiCambio(lbl, total ? '(' + total + ')' : '');   /* el refresco no lo reescribe si es el mismo */
 }
 
 /* Lo llama initPedidos (js/pedidos.js) al entrar a la página */
@@ -368,7 +368,7 @@ function _quitarFilaPendiente(id) {
 function _pintarTotalesPendientes() {
   var total = Object.keys(_pendientesOrdenes).length;
   var lbl = document.getElementById('pendientes-modal-total');
-  if (lbl) lbl.textContent = total ? '(' + total + ')' : '';
+  textoSiCambio(lbl, total ? '(' + total + ')' : '');   /* el refresco no lo reescribe si es el mismo */
   _pintarBotonPendientes(total);
 
   var lista = document.getElementById('pendientes-lista');

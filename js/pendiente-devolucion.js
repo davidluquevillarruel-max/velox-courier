@@ -70,7 +70,7 @@ window._recargarTablaPendienteDevolucion = async function(opciones) {
     });
 
     var elTotal = document.getElementById('total-pendiente-devolucion');
-    if (elTotal) elTotal.textContent = filtradas.length + (filtradas.length === 1 ? ' orden' : ' órdenes');
+    textoSiCambio(elTotal, filtradas.length + (filtradas.length === 1 ? ' orden' : ' órdenes'));
 
     if (filtradas.length === 0) {
       html =

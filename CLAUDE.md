@@ -10,7 +10,7 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 14 de diciembre de 2026 (deploy hasta `bfebf83` hecho; **pendiente de deploy: "Cambiar origen" y "Reprogramar salida" en Almacén (sin migración, con `pm2 restart`)**, abajo).
+Última actualización: 14 de diciembre de 2026 (deploy hasta `bfebf83` hecho; **pendientes de deploy: "Cambiar origen" y "Reprogramar salida" en Almacén (sin migración, con `pm2 restart`) y el refresco sin repintar (solo frontend)**, abajo).
 
 - **Último commit en producción: `bfebf83`** (deploy del 14/12/2026: filtros de la tabla de órdenes del detalle y ORIGEN +
   "En almacén", con `velox_agregar_origen.sql`; confirmado por el usuario). Su detalle ya está en `HISTORIAL.md`.
@@ -33,6 +33,23 @@ Velox Courier — internal management system for a courier/delivery company in L
     375 px como almacenero (cambiar origen, historial, reprogramar para otro día y para hoy + liberar) y como admin
     (Todos los pedidos y Actualizar orden con el origen nuevo).
   - Deploy: `git pull` y `pm2 restart velox`. Después: pasar este bloque a `HISTORIAL.md`.
+- **PENDIENTE DE DEPLOY (solo frontend, sin migración; por sí solo NO necesita `pm2 restart`, pero va en el mismo
+  `git pull` que el bloque de arriba, que sí lo necesita): el refresco de cada 8 s no repinta lo que no cambió** (14/12/2026).
+  - **Problema:** Todos los pedidos y Clientes / Tiendas repintaban la tabla entera en cada vuelta aunque nada hubiera
+    cambiado (un botón se movía justo al tocarlo). También los chips de Gestión / Motorizado y de Clientes (con un
+    período elegido) y algunos textos (cuadros, "Mostrando…", el contador del botón "Pendiente").
+  - **Arreglo:** `pintarSiCambio(el, html)` y `textoSiCambio(el, texto)` en `js/utils.js`. Pinta solo si el html
+    cambió desde su último pintado; si otra parte del código reemplazó el contenido ("Cargando…"), vuelve a pintar
+    (compara también el primer nodo que dejó). En Todos los pedidos los filtros se reaplican solo si repintó. Lo usan
+    `js/pedidos.js`, `js/clientes.js`, `js/gestion-motos.js` (chips y "Mostrando"), `js/ordenes-pendientes.js`
+    (contadores) y los totales de `js/pendiente-devolucion.js` / `js/devolucion-tienda.js`. Almacén, la Caja,
+    Pendiente devolución, Devolución Tienda y Mis entregas ya comparaban con su propia firma (sin cambios).
+  - Probado con clics en PC y a 375 px: medido con un MutationObserver, 0 repintados en 18-20 s sin cambios (antes, uno
+    por vuelta); con el filtro "En proceso" y el scroll abajo, una orden creada desde otra sesión aparece sola (1
+    repintado) sin perder filtro ni scroll; "Actualizar orden" abierto con texto escrito sigue igual (foco incluido);
+    cambiar de período repinta; Clientes actualiza la fila de la tienda al llegar una orden. Batería completa 0 fallas,
+    cuadre CUADRA 818.50.
+  - Después del deploy: pasar este bloque a `HISTORIAL.md`.
 
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 14/12/2026, D-009 a
   D-047, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle
@@ -149,7 +166,7 @@ Velox Courier — internal management system for a courier/delivery company in L
 - **Reportes en R2:** la etiqueta HMAC y la ruta de cada tipo (`TIPOS_REPORTE`) no se cambian (cambiarían las URLs ya
   mandadas).
 - **Listas que se refrescan:** `iniciarRefrescoAutomatico` (8 s), repintar solo el `<tbody>` y no repintar si nada
-  cambió. Ventanas: `abrirVentanaConfirmar` (`js/utils.js`); imágenes: `atributosVisor` (`js/visor-imagen.js`).
+  cambió (`pintarSiCambio` / `textoSiCambio` en `js/utils.js`, o una firma propia). Ventanas: `abrirVentanaConfirmar` (`js/utils.js`); imágenes: `atributosVisor` (`js/visor-imagen.js`).
 - **Un cambio en `server/` necesita reiniciar el servidor** (en local también: el 2/12 el 3000 corría código viejo).
 - **Pruebas:** en el 3001, con usuarios y datos de prueba que se borran al terminar; PRUEBA CAJA (tienda y moto,
   `server/scripts/datos_prueba_cajas.sql`) queda inactiva; cada suite borra solo lo suyo. Cuadre:

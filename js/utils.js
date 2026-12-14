@@ -301,6 +301,36 @@ function comprimirImagenJPEG(file, maxAncho, calidad) {
    en el DOM (o sea, cuando se navegó a otra página — showPage
    reemplaza #main-content). No hace falta acordarse de pararlo.
    ============================================================ */
+/* ════════════════════════════════════════════
+   REFRESCO SIN REPINTAR LO QUE NO CAMBIÓ (14/12)
+   · pintarSiCambio(el, html): pone el html en el elemento SOLO si cambió
+     desde su último pintado. Si nada cambió, la tabla no se toca: no se
+     pierden el scroll, el foco, un botón a punto de tocarse ni los filtros
+     (que esconden filas, no las borran). Si otra parte del código reemplazó
+     el contenido ("Cargando…", un error), vuelve a pintar aunque el html sea
+     el mismo: se compara también el primer nodo que dejó este pintado.
+     Devuelve true si pintó (para reaplicar filtros solo entonces).
+   · textoSiCambio(el, texto): lo mismo para un texto (cuadros, contadores).
+   Lo usan Todos los pedidos, Clientes / Tiendas y los chips de Gestión /
+   Motorizado; Almacén, la Caja, Pendiente devolución, Devolución Tienda y
+   Mis entregas ya comparaban con su propia firma.
+════════════════════════════════════════════ */
+function pintarSiCambio(el, html) {
+  if (!el) return false;
+  if (el._pscHtml === html && el._pscPrimero === el.firstChild) return false;
+  el.innerHTML = html;
+  el._pscHtml = html;
+  el._pscPrimero = el.firstChild;
+  return true;
+}
+function textoSiCambio(el, texto) {
+  if (!el) return false;
+  var v = String(texto == null ? '' : texto);
+  if (el.textContent === v) return false;
+  el.textContent = v;
+  return true;
+}
+
 function iniciarRefrescoAutomatico(elementoGuardia, callback, intervalMs) {
   intervalMs = intervalMs || 8000;
   var id = setInterval(async function() {

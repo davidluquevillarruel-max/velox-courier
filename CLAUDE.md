@@ -10,48 +10,12 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 14 de diciembre de 2026 (deploy hasta `bfebf83` hecho; **pendientes de deploy: "Cambiar origen" y "Reprogramar salida" en Almacén (sin migración, con `pm2 restart`) y el refresco sin repintar (solo frontend)**, abajo).
+Última actualización: 15 de diciembre de 2026 (deploy hasta `027122d` hecho; **sin deploys pendientes**).
 
-- **Último commit en producción: `bfebf83`** (deploy del 14/12/2026: filtros de la tabla de órdenes del detalle y ORIGEN +
-  "En almacén", con `velox_agregar_origen.sql`; confirmado por el usuario). Su detalle ya está en `HISTORIAL.md`.
-- **PENDIENTE DE DEPLOY (solo servidor + frontend, SIN migración; SÍ necesita `pm2 restart velox` porque cambian
-  `server/routes/ordenes.js` y `server/middleware/auth.js`): "Cambiar origen" y "Reprogramar salida" en Almacén** (14/12/2026).
-  - **En almacén → "Cambiar origen"** (a la izquierda de "Historial"): muestra los otros dos orígenes
-    (`origenBotonesHTML(nombre, valor, bloqueado, opciones)`, sin ninguno marcado) y confirma con el foco en Cancelar.
-    `PATCH /api/ordenes/:id/origen {origen}` (admin, operador, almacenero): solo un paquete con custodia `almacen`
-    (si no, 409), el mismo `ordenes.id_origen` (se ve en Todos los pedidos y Actualizar orden); mismo origen →
-    `sinCambios` sin movimiento. El libro: `correccion` con nota "Cambio de origen: X → Y", quién y cuándo. No toca la plata.
-  - **Para la tienda → "Reprogramar salida"**: solo CANCELADO sin condición especial. Calendario de hoy a hoy + 30
-    (`errorFechaSalida`) y confirmación. `PATCH /api/ordenes/:id/reprogramar-salida {fecha}` (mismos roles): estado
-    `en-proceso`, sin moto, `fecha_asignacion` = la elegida y `almacen_etapa = 'por_liberar'` (ya recibida: sale en
-    "Salidas por fecha" y se libera ese día). Condición en el WHERE (cancelado, sin condición especial, custodia
-    `almacen`, sin etapa, no devuelto a la tienda) → si no, 409. Conserva `no_salio` (lo apaga la asignación de un
-    moto). El libro: `correccion` con nota "Reprogramada (estaba cancelada): sale el …". Avisos (`tipoAvisoDeOrden` +
-    `registrarAvisoSiNace`) y montada en `revisarCajaTrasOrden`. La plata no cambia: cancelado y en proceso no cobran.
-  - Las dos rutas, en `RUTAS_ALMACENERO`. CSS `.alm-acciones` (dos botones lado a lado, también en el celular).
-  - Probado: suite `prueba_c41_api.js` (41 casos) + batería completa 0 fallas, cuadre CUADRA 818.50; clics en PC y a
-    375 px como almacenero (cambiar origen, historial, reprogramar para otro día y para hoy + liberar) y como admin
-    (Todos los pedidos y Actualizar orden con el origen nuevo).
-  - Deploy: `git pull` y `pm2 restart velox`. Después: pasar este bloque a `HISTORIAL.md`.
-- **PENDIENTE DE DEPLOY (solo frontend, sin migración; por sí solo NO necesita `pm2 restart`, pero va en el mismo
-  `git pull` que el bloque de arriba, que sí lo necesita): el refresco de cada 8 s no repinta lo que no cambió** (14/12/2026).
-  - **Problema:** Todos los pedidos y Clientes / Tiendas repintaban la tabla entera en cada vuelta aunque nada hubiera
-    cambiado (un botón se movía justo al tocarlo). También los chips de Gestión / Motorizado y de Clientes (con un
-    período elegido) y algunos textos (cuadros, "Mostrando…", el contador del botón "Pendiente").
-  - **Arreglo:** `pintarSiCambio(el, html)` y `textoSiCambio(el, texto)` en `js/utils.js`. Pinta solo si el html
-    cambió desde su último pintado; si otra parte del código reemplazó el contenido ("Cargando…"), vuelve a pintar
-    (compara también el primer nodo que dejó). En Todos los pedidos los filtros se reaplican solo si repintó. Lo usan
-    `js/pedidos.js`, `js/clientes.js`, `js/gestion-motos.js` (chips y "Mostrando"), `js/ordenes-pendientes.js`
-    (contadores) y los totales de `js/pendiente-devolucion.js` / `js/devolucion-tienda.js`. Almacén, la Caja,
-    Pendiente devolución, Devolución Tienda y Mis entregas ya comparaban con su propia firma (sin cambios).
-  - Probado con clics en PC y a 375 px: medido con un MutationObserver, 0 repintados en 18-20 s sin cambios (antes, uno
-    por vuelta); con el filtro "En proceso" y el scroll abajo, una orden creada desde otra sesión aparece sola (1
-    repintado) sin perder filtro ni scroll; "Actualizar orden" abierto con texto escrito sigue igual (foco incluido);
-    cambiar de período repinta; Clientes actualiza la fila de la tienda al llegar una orden. Batería completa 0 fallas,
-    cuadre CUADRA 818.50.
-  - Después del deploy: pasar este bloque a `HISTORIAL.md`.
-
-- **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 14/12/2026, D-009 a
+- **Último commit en producción: `027122d`** (deploy del 15/12/2026: "Cambiar origen" y "Reprogramar salida" en Almacén y
+  el refresco que no repinta lo que no cambió; sin migración, con `pm2 restart`; confirmado por el usuario). Su detalle ya
+  está en `HISTORIAL.md`. **No hay nada pendiente de deploy.**
+- **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 15/12/2026, D-009 a
   D-047, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle
   de una función ya hecha. Al subir una parte nueva, su detalle pasa de acá a `HISTORIAL.md` (arriba de
   todo) y acá queda solo lo que está en curso o falta desplegar.

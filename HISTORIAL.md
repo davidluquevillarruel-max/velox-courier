@@ -7,6 +7,40 @@ que salen de acá están resumidas en `CLAUDE.md` ("Reglas del código"); el por
 
 ## Cambios (del más nuevo al más viejo)
 
+- **Deploy del 15/12/2026: EN PRODUCCIÓN hasta `027122d`** (confirmado por el usuario; sin migración, `git pull` y
+  `pm2 restart` OK). Entran los dos bloques de abajo.
+- **EN PRODUCCIÓN desde el 15/12 (deploy hasta `027122d`, sin migración, con `pm2 restart`): "Cambiar origen" y "Reprogramar salida" en Almacén** (14/12/2026).
+  - **En almacén → "Cambiar origen"** (a la izquierda de "Historial"): muestra los otros dos orígenes
+    (`origenBotonesHTML(nombre, valor, bloqueado, opciones)`, sin ninguno marcado) y confirma con el foco en Cancelar.
+    `PATCH /api/ordenes/:id/origen {origen}` (admin, operador, almacenero): solo un paquete con custodia `almacen`
+    (si no, 409), el mismo `ordenes.id_origen` (se ve en Todos los pedidos y Actualizar orden); mismo origen →
+    `sinCambios` sin movimiento. El libro: `correccion` con nota "Cambio de origen: X → Y", quién y cuándo. No toca la plata.
+  - **Para la tienda → "Reprogramar salida"**: solo CANCELADO sin condición especial. Calendario de hoy a hoy + 30
+    (`errorFechaSalida`) y confirmación. `PATCH /api/ordenes/:id/reprogramar-salida {fecha}` (mismos roles): estado
+    `en-proceso`, sin moto, `fecha_asignacion` = la elegida y `almacen_etapa = 'por_liberar'` (ya recibida: sale en
+    "Salidas por fecha" y se libera ese día). Condición en el WHERE (cancelado, sin condición especial, custodia
+    `almacen`, sin etapa, no devuelto a la tienda) → si no, 409. Conserva `no_salio` (lo apaga la asignación de un
+    moto). El libro: `correccion` con nota "Reprogramada (estaba cancelada): sale el …". Avisos (`tipoAvisoDeOrden` +
+    `registrarAvisoSiNace`) y montada en `revisarCajaTrasOrden`. La plata no cambia: cancelado y en proceso no cobran.
+  - Las dos rutas, en `RUTAS_ALMACENERO`. CSS `.alm-acciones` (dos botones lado a lado, también en el celular).
+  - Probado: suite `prueba_c41_api.js` (41 casos) + batería completa 0 fallas, cuadre CUADRA 818.50; clics en PC y a
+    375 px como almacenero (cambiar origen, historial, reprogramar para otro día y para hoy + liberar) y como admin
+    (Todos los pedidos y Actualizar orden con el origen nuevo).
+- **EN PRODUCCIÓN desde el 15/12 (deploy hasta `027122d`, solo frontend): el refresco de cada 8 s no repinta lo que no cambió** (14/12/2026).
+  - **Problema:** Todos los pedidos y Clientes / Tiendas repintaban la tabla entera en cada vuelta aunque nada hubiera
+    cambiado (un botón se movía justo al tocarlo). También los chips de Gestión / Motorizado y de Clientes (con un
+    período elegido) y algunos textos (cuadros, "Mostrando…", el contador del botón "Pendiente").
+  - **Arreglo:** `pintarSiCambio(el, html)` y `textoSiCambio(el, texto)` en `js/utils.js`. Pinta solo si el html
+    cambió desde su último pintado; si otra parte del código reemplazó el contenido ("Cargando…"), vuelve a pintar
+    (compara también el primer nodo que dejó). En Todos los pedidos los filtros se reaplican solo si repintó. Lo usan
+    `js/pedidos.js`, `js/clientes.js`, `js/gestion-motos.js` (chips y "Mostrando"), `js/ordenes-pendientes.js`
+    (contadores) y los totales de `js/pendiente-devolucion.js` / `js/devolucion-tienda.js`. Almacén, la Caja,
+    Pendiente devolución, Devolución Tienda y Mis entregas ya comparaban con su propia firma (sin cambios).
+  - Probado con clics en PC y a 375 px: medido con un MutationObserver, 0 repintados en 18-20 s sin cambios (antes, uno
+    por vuelta); con el filtro "En proceso" y el scroll abajo, una orden creada desde otra sesión aparece sola (1
+    repintado) sin perder filtro ni scroll; "Actualizar orden" abierto con texto escrito sigue igual (foco incluido);
+    cambiar de período repinta; Clientes actualiza la fila de la tienda al llegar una orden. Batería completa 0 fallas,
+    cuadre CUADRA 818.50.
 - **Deploy del 14/12/2026: EN PRODUCCIÓN hasta `bfebf83`** (confirmado por el usuario: "lo subí al sistema"; con
   `velox_agregar_origen.sql` corrida con `sa` antes del `git pull`, y `pm2 restart`). Entran los dos bloques de abajo.
 - **EN PRODUCCIÓN desde el 14/12 (deploy hasta `bfebf83`): filtros de la tabla "Órdenes" del detalle** (11/12/2026).

@@ -1707,11 +1707,15 @@ window.editarOrdenDesdeCaja = function(ordenId, diaPagado, fecha, tipo) {
    abrió el modal. Si Caja no está en pantalla, los guards de cada
    render (if (!tbody) return) hacen que esto no haga nada. */
 window._refrescarCajaActual = function() {
-  if (typeof renderTiendasCaja === 'function') renderTiendasCaja();
-  if (typeof renderMotosCaja   === 'function') renderMotosCaja();
-  if (typeof renderLiquidez    === 'function') renderLiquidez();
-  if (typeof _factVisible === 'function' && _factVisible()) renderFacturasCaja();
-  /* renderTiendasCaja y renderMotosCaja ya recargan los detalles abiertos */
+  var p = [];
+  if (typeof renderTiendasCaja === 'function') p.push(renderTiendasCaja());
+  if (typeof renderMotosCaja   === 'function') p.push(renderMotosCaja());
+  if (typeof renderLiquidez    === 'function') p.push(renderLiquidez());
+  if (typeof _factVisible === 'function' && _factVisible()) p.push(renderFacturasCaja());
+  /* renderTiendasCaja y renderMotosCaja ya recargan los detalles abiertos.
+     Devuelve la promesa: el refresco automático no arranca otra vuelta
+     mientras esta siga en curso (iniciarRefrescoAutomatico) */
+  return Promise.all(p);
 };
 /* ════════════════════════════════════════════
    PAGO ORDEN POR ORDEN (botón NO / SÍ del detalle)
@@ -2298,7 +2302,7 @@ function _initMiCaja() {
   _recargarDetalleDias(lado, id);
   _nombreMiCaja(lado, id);
   if (typeof iniciarRefrescoAutomatico === 'function') {
-    iniciarRefrescoAutomatico('mi-caja', function() { if (_miCaja) _recargarDetalleDias(_miCaja.lado, _miCaja.id); });
+    iniciarRefrescoAutomatico('mi-caja', function() { if (_miCaja) return _recargarDetalleDias(_miCaja.lado, _miCaja.id); });
   }
 }
 

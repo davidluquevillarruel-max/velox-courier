@@ -124,13 +124,10 @@ window.initAsignacion = async function() {
 function _sondearAsignacion() {
   if (_sondeoAsignacionId) clearInterval(_sondeoAsignacionId);
 
-  _sondeoAsignacionId = setInterval(async function() {
-    if (!document.getElementById('pool-libre')) {
-      /* Se navegó a otra página: esta ya no existe en el DOM */
-      clearInterval(_sondeoAsignacionId);
-      _sondeoAsignacionId = null;
-      return;
-    }
+  /* Con iniciarRefrescoAutomatico (js/utils.js): uno solo, una petición en
+     curso y en pausa con la pestaña oculta. Se para solo al salir de la
+     página (sin #pool-libre). */
+  _sondeoAsignacionId = iniciarRefrescoAutomatico('pool-libre', async function() {
     await _cargarDatosAsignacion();
     _renderPoolPendientes();
     _renderPoolAsignados();

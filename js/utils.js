@@ -331,17 +331,48 @@ function textoSiCambio(el, texto) {
   return true;
 }
 
+/* ════════════════════════════════════════════
+   REFRESCOS AUTOMÁTICOS (15/12, incidente de rendimiento del 14→15/12)
+   · UNO por pantalla: se guardan por su elemento guardia; si la pantalla
+     vuelve a arrancar el suyo (salir y volver a entrar antes de 8 s, o
+     re-iniciar la misma pantalla), el anterior se para. Antes quedaban los
+     dos vivos y cada uno pedía la lista.
+   · UNA petición en curso: si la vuelta anterior todavía no terminó (servidor
+     lento), esta se salta en vez de sumar otra petición encima.
+   · Pestaña oculta: no pide nada. Al volver a la pestaña, refresca al
+     instante y sigue con su intervalo.
+   El callback tiene que devolver la promesa de su carga (si no, la regla de
+   "una en curso" no puede esperarla).
+════════════════════════════════════════════ */
+var _refrescosActivos = {};   /* elementoGuardia → { id, callback, enCurso } */
+
 function iniciarRefrescoAutomatico(elementoGuardia, callback, intervalMs) {
   intervalMs = intervalMs || 8000;
-  var id = setInterval(async function() {
-    if (!document.getElementById(elementoGuardia)) {
-      clearInterval(id);
-      return;
-    }
-    try { await callback(); } catch (err) { console.error('Error en refresco automático:', err); }
-  }, intervalMs);
-  return id;
+  var previo = _refrescosActivos[elementoGuardia];
+  if (previo) clearInterval(previo.id);
+  var r = { id: null, callback: callback, enCurso: false };
+  r.id = setInterval(function() { _correrRefresco(elementoGuardia, r); }, intervalMs);
+  _refrescosActivos[elementoGuardia] = r;
+  return r.id;
 }
+
+async function _correrRefresco(guardia, r) {
+  if (_refrescosActivos[guardia] !== r) { clearInterval(r.id); return; }   /* lo reemplazó otro */
+  if (!document.getElementById(guardia)) {                                /* se fue de la pantalla */
+    clearInterval(r.id);
+    delete _refrescosActivos[guardia];
+    return;
+  }
+  if (document.hidden || r.enCurso) return;
+  r.enCurso = true;
+  try { await r.callback(); } catch (err) { console.error('Error en refresco automático:', err); }
+  finally { r.enCurso = false; }
+}
+
+document.addEventListener('visibilitychange', function() {
+  if (document.hidden) return;
+  Object.keys(_refrescosActivos).forEach(function(g) { _correrRefresco(g, _refrescosActivos[g]); });
+});
 
 /* ════════════════════════════════════════════
    ORIGEN de la orden (12/12): dónde se recogió el paquete. Solo

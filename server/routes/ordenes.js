@@ -121,7 +121,8 @@ const SQL_TIENE_FOTO_PRODUCTO = `EXISTS (SELECT 1 FROM ordenes_fotos fp
   WHERE fp.id_orden = o.id AND fp.tipo = 'foto_producto' AND fp.url <> '')`;
 /* ... y que el almacén no la esté esperando ni reteniendo (etapa
    por_recibir / por_liberar, ver server/almacen.js) */
-const SQL_ASIGNABLE = `(o.estado <> '${ESTADO_ANULADO}' AND o.almacen_etapa IS NULL AND (o.datos_pendientes = 0 OR (t.nombre <> '${TIENDA_SIN_DEFINIR}' AND ${SQL_TIENE_FOTO_PRODUCTO})))`;
+const sqlAsignable = (tieneFoto) => `(o.estado <> '${ESTADO_ANULADO}' AND o.almacen_etapa IS NULL AND (o.datos_pendientes = 0 OR (t.nombre <> '${TIENDA_SIN_DEFINIR}' AND ${tieneFoto})))`;
+const SQL_ASIGNABLE = sqlAsignable(SQL_TIENE_FOTO_PRODUCTO);
 
 /* Una orden con datos pendientes no se cierra (entregado, ausente,
    cancelado, reprogramado, no entregado...): delivery, pago al moto y
@@ -446,21 +447,25 @@ const SELECT_ORDEN = `
     m.nombre  AS motorizado,
     o.dest_nombre, o.dest_telefono, o.dest_telefono_2, o.dest_direccion,
     o.estado, o.condicion_especial AS condicionEspecial, o.devuelto, o.devuelto_tienda, o.no_salio, o.metodo_pago, o.medio_pago, o.pago_velox, o.pago_velox_metodo,
-    (SELECT TOP 1 url FROM ordenes_fotos WHERE id_orden = o.id AND tipo = 'evidencia_medio_pago' ORDER BY subido_en DESC) AS evidencia_url,
-    (SELECT TOP 1 url FROM ordenes_fotos WHERE id_orden = o.id AND tipo = 'foto_producto' ORDER BY subido_en DESC) AS foto_producto_url,
+    /* Las columnas de fotos salen de "fo" (OUTER APPLY de abajo): las
+       fotos de la orden se leen UNA vez, no una subconsulta por columna
+       (incidente del 14→15/12: el listado de un día eran ~455.000
+       lecturas, ver velox_agregar_indices_rendimiento.sql) */
+    fo.evidencia_url,
+    fo.foto_producto_url,
     /* Medio de pago que exige foto, pero la foto todavía no llegó
        (el motorizado guardó sin señal y sigue en la cola del celular) */
     CASE WHEN o.medio_pago IN ('pago-tienda', 'pago-empresa')
-          AND NOT EXISTS (SELECT 1 FROM ordenes_fotos WHERE id_orden = o.id AND tipo = 'evidencia_medio_pago')
+          AND ISNULL(fo.n_evidencia, 0) = 0
          THEN 1 ELSE 0 END AS evidencia_pendiente,
     /* Fotos de devolución ya registradas: con MAX_FOTOS_DEVOLUCION
        ya no se pide otra al confirmar (ver confirmarDevolucionOrden) */
-    (SELECT COUNT(*) FROM ordenes_fotos WHERE id_orden = o.id AND tipo = 'foto_devolucion') AS fotos_devolucion_total,
+    ISNULL(fo.n_devolucion, 0) AS fotos_devolucion_total,
     /* Orden de ráfaga a la que todavía le faltan datos ("Por completar") */
     o.datos_pendientes,
     /* Se puede asignar (Asignación): no pendiente, o pendiente con
-       tienda real y foto (ver SQL_ASIGNABLE) */
-    CAST(CASE WHEN ${SQL_ASIGNABLE} THEN 1 ELSE 0 END AS BIT) AS asignable,
+       tienda real y foto (la misma regla que SQL_ASIGNABLE) */
+    CAST(CASE WHEN ${sqlAsignable('fo.n_producto_con_url > 0')} THEN 1 ELSE 0 END AS BIT) AS asignable,
     o.delivery_base, o.monto_adicional, o.delivery_total,
     o.monto_cobrado, o.monto_producto,
     o.pago_moto_base, o.pago_moto_adicional, o.pago_moto_total,
@@ -478,6 +483,26 @@ const SELECT_ORDEN = `
   JOIN distritos  d   ON d.id   = o.id_distrito
   JOIN zonas      z   ON z.id   = d.id_zona
   LEFT JOIN motorizados m ON m.id = o.id_motorizado
+  /* Todas las fotos que usa el listado, agrupadas por orden (una fila por
+     orden con fotos). La última de cada tipo (rn = 1) = el "TOP 1 ...
+     ORDER BY subido_en DESC" de antes. Una orden sin fotos queda con fo.*
+     en NULL: por eso los contadores van con ISNULL(…, 0) arriba. Como
+     JOIN (y no una subconsulta por columna), SQL Server elige: para un
+     día busca las fotos de cada orden en el índice; para "Ver todos" lee
+     el índice una sola vez. */
+  LEFT JOIN (
+    SELECT f.id_orden,
+      MAX(CASE WHEN f.tipo = 'evidencia_medio_pago' AND f.rn = 1 THEN f.url END) AS evidencia_url,
+      MAX(CASE WHEN f.tipo = 'foto_producto'        AND f.rn = 1 THEN f.url END) AS foto_producto_url,
+      COUNT(CASE WHEN f.tipo = 'evidencia_medio_pago' THEN 1 END)                 AS n_evidencia,
+      COUNT(CASE WHEN f.tipo = 'foto_producto' AND f.url <> '' THEN 1 END)        AS n_producto_con_url,
+      COUNT(CASE WHEN f.tipo = 'foto_devolucion' THEN 1 END)                      AS n_devolucion
+    FROM (SELECT f0.id_orden, f0.tipo, f0.url,
+                 ROW_NUMBER() OVER (PARTITION BY f0.id_orden, f0.tipo ORDER BY f0.subido_en DESC) AS rn
+          FROM ordenes_fotos f0
+          WHERE f0.tipo IN ('evidencia_medio_pago', 'foto_producto', 'foto_devolucion')) f
+    GROUP BY f.id_orden
+  ) fo ON fo.id_orden = o.id
 `;
 
 /* ────────────────────────────────────────────────────────────

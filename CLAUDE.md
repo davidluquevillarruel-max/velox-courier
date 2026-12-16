@@ -10,32 +10,11 @@ Velox Courier — internal management system for a courier/delivery company in L
 
 ## Estado actual
 
-Última actualización: 15 de diciembre de 2026 (deploy hasta `027122d` hecho; **pendiente de deploy: arreglo del incidente de rendimiento del 14→15/12, CON migración `velox_agregar_indices_rendimiento.sql` y `pm2 restart`**, abajo).
+Última actualización: 15 de diciembre de 2026 (deploy hasta `65c8e23` hecho, con la migración de índices; sin deploys pendientes).
 
-- **Último commit en producción: `027122d`** (deploy del 15/12/2026: "Cambiar origen" y "Reprogramar salida" en Almacén y
-  el refresco que no repinta lo que no cambió; sin migración, con `pm2 restart`; confirmado por el usuario). Su detalle ya
-  está en `HISTORIAL.md`.
-- **PENDIENTE DE DEPLOY (con migración `velox_agregar_indices_rendimiento.sql` y SÍ `pm2 restart`, cambia `server/`):
-  incidente de rendimiento de la noche 14→15/12** (Query Store: el listado de Pedidos por fecha, ~455.000 lecturas por ejecución, ~95 % del CPU del droplet).
-  - **Causa:** `SELECT_ORDEN` (`server/routes/ordenes.js`) tenía 5 subconsultas por fila contra `ordenes_fotos`
-    (foto del producto, evidencia, evidencia pendiente, fotos de devolución, "asignable") y `ordenes_fotos` no tenía
-    índice por `id_orden`: cada una recorría la tabla entera (o armaba una copia temporal, "Worktable") por cada pedido.
-    En la Caja (`ordenesCaja`, `caja-motor.js`), el "último pago rechazado" (`SQL_PAGO_ORDEN_RECHAZO`) recorría
-    `caja_pagos_ordenes` por cada orden (el único índice por `id_orden` es filtrado y no le sirve). El filtro por
-    fecha ya usaba índice (`o.fecha_reparto = @fecha`, columna calculada persistida con `ix_ordenes_fecha_reparto`).
-  - **SQL:** las 5 subconsultas pasan a UN `LEFT JOIN` a las fotos agrupadas por orden (`fo`, con `ROW_NUMBER` para
-    "la última de cada tipo" y `ISNULL(…, 0)` en los contadores); `sqlAsignable(tieneFoto)` arma la misma regla que
-    `SQL_ASIGNABLE`. Vale para todas las variantes (fecha, sin parámetros, `@scopeMoto`, `@scopeTienda`, `/:id`).
-    JSON idéntico en 26 rutas (admin, moto, tienda; con y sin índice), comparado con script.
-  - **Migración `velox_agregar_indices_rendimiento.sql`** (gitignored, abajo): `ix_ordenes_fotos_orden_tipo` y
-    `ix_cpo_orden_lado_historial`. YA aplicada en la base local `velox_courier` (15/12).
-  - **Navegador:** `iniciarRefrescoAutomatico` (`js/utils.js`): uno por pantalla (`_refrescosActivos`, por elemento
-    guardia; salir y volver antes de 8 s dejaba dos vivos: medido 8 peticiones en 33 s en vez de 4), una petición en
-    curso (con el servidor lento no se apilan), en pausa con la pestaña oculta y refresco al volver. Asignación usa ahora
-    el mismo helper (antes tenía su propio `setInterval`); `_refrescarCajaActual` y "Mi caja" devuelven su promesa.
-  - Medición (base copia local `velox_perf` con 30.303 órdenes y 87.493 fotos, `STATISTICS IO, TIME`), ver la
-    respuesta del 15/12. Deploy: migración con `sa` (horario sin uso) → `git pull` → `pm2 restart velox`. Después: pasar
-    este bloque a `HISTORIAL.md` y la migración a "ya aplicadas".
+- **Último commit en producción: `65c8e23`** (segundo deploy del 15/12/2026: arreglo del incidente de rendimiento del
+  14→15/12, con `velox_agregar_indices_rendimiento.sql` aplicada con `sa` (2 índices) y `pm2 restart`; confirmado por el
+  usuario). Su detalle ya está en `HISTORIAL.md`. No hay deploys pendientes.
 - **Historial de cambios ya subidos / en producción: `HISTORIAL.md`** (del 16/10 al 15/12/2026, D-009 a
   D-047, con qué se hizo, cómo se probó y los pasos de cada deploy). Leerlo cuando haga falta el detalle
   de una función ya hecha. Al subir una parte nueva, su detalle pasa de acá a `HISTORIAL.md` (arriba de
@@ -220,15 +199,12 @@ Roles: `admin`, `operador`, `visor`, `tienda`, `motorizado`. `GESTORES = ['admin
 
 ## Migraciones pendientes de aplicar en producción
 
-- **`velox_agregar_indices_rendimiento.sql`** (15/12, incidente de rendimiento; solo agrega 2 índices, no toca datos; se
-  puede correr dos veces). Con `sa`, en un horario sin uso (Express no crea índices ONLINE: bloquea las escrituras de
-  `ordenes_fotos` / `caja_pagos_ordenes` unos segundos), ANTES del `git pull`. Revertir: `DROP INDEX
-  ix_ordenes_fotos_orden_tipo ON dbo.ordenes_fotos; DROP INDEX ix_cpo_orden_lado_historial ON dbo.caja_pagos_ordenes;`
+Ninguna.
 
-(Antes: `velox_agregar_origen.sql` se aplicó en producción el 14/12/2026; `velox_agregar_no_salio.sql` se aplicó en producción el 10/12/2026; `velox_agregar_facturas.sql`,
+(Antes: `velox_agregar_indices_rendimiento.sql` se aplicó en producción el 15/12/2026; `velox_agregar_origen.sql` se aplicó en producción el 14/12/2026; `velox_agregar_no_salio.sql` se aplicó en producción el 10/12/2026; `velox_agregar_facturas.sql`,
 el 10/12/2026; las tres de D-039 / D-040 / D-041, el 9/12/2026.)
 
-**Las migraciones ya aplicadas en producción** (del 16/10 al 14/12/2026, con su fecha y el commit del
+**Las migraciones ya aplicadas en producción** (del 16/10 al 15/12/2026, con su fecha y el commit del
 deploy) están en `HISTORIAL.md`, sección "Migraciones ya aplicadas en producción".
 
 Cuando haya una migración nueva, anotarla acá hasta que se aplique en el servidor. Como los

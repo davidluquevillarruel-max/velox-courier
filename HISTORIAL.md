@@ -7,6 +7,30 @@ que salen de acá están resumidas en `CLAUDE.md` ("Reglas del código"); el por
 
 ## Cambios (del más nuevo al más viejo)
 
+- **Deploy del 15/12/2026 (segundo): EN PRODUCCIÓN hasta `65c8e23`** (confirmado por el usuario;
+  `velox_agregar_indices_rendimiento.sql` corrida con `sa` antes del `git pull`, 2 índices creados, y `pm2 restart` OK).
+  Entra el bloque de abajo.
+- **EN PRODUCCIÓN desde el 15/12 (deploy hasta `65c8e23`, con `velox_agregar_indices_rendimiento.sql` y `pm2 restart`):
+  incidente de rendimiento de la noche 14→15/12** (Query Store: el listado de Pedidos por fecha, ~455.000 lecturas por ejecución, ~95 % del CPU del droplet).
+  - **Causa:** `SELECT_ORDEN` (`server/routes/ordenes.js`) tenía 5 subconsultas por fila contra `ordenes_fotos`
+    (foto del producto, evidencia, evidencia pendiente, fotos de devolución, "asignable") y `ordenes_fotos` no tenía
+    índice por `id_orden`: cada una recorría la tabla entera (o armaba una copia temporal, "Worktable") por cada pedido.
+    En la Caja (`ordenesCaja`, `caja-motor.js`), el "último pago rechazado" (`SQL_PAGO_ORDEN_RECHAZO`) recorría
+    `caja_pagos_ordenes` por cada orden (el único índice por `id_orden` es filtrado y no le sirve). El filtro por
+    fecha ya usaba índice (`o.fecha_reparto = @fecha`, columna calculada persistida con `ix_ordenes_fecha_reparto`).
+  - **SQL:** las 5 subconsultas pasan a UN `LEFT JOIN` a las fotos agrupadas por orden (`fo`, con `ROW_NUMBER` para
+    "la última de cada tipo" y `ISNULL(…, 0)` en los contadores); `sqlAsignable(tieneFoto)` arma la misma regla que
+    `SQL_ASIGNABLE`. Vale para todas las variantes (fecha, sin parámetros, `@scopeMoto`, `@scopeTienda`, `/:id`).
+    JSON idéntico en 26 rutas (admin, moto, tienda; con y sin índice), comparado con script.
+  - **Migración `velox_agregar_indices_rendimiento.sql`** (gitignored, abajo): `ix_ordenes_fotos_orden_tipo` y
+    `ix_cpo_orden_lado_historial`. Aplicada en local y en producción (15/12, 2 índices creados).
+  - **Navegador:** `iniciarRefrescoAutomatico` (`js/utils.js`): uno por pantalla (`_refrescosActivos`, por elemento
+    guardia; salir y volver antes de 8 s dejaba dos vivos: medido 8 peticiones en 33 s en vez de 4), una petición en
+    curso (con el servidor lento no se apilan), en pausa con la pestaña oculta y refresco al volver. Asignación usa ahora
+    el mismo helper (antes tenía su propio `setInterval`); `_refrescarCajaActual` y "Mi caja" devuelven su promesa.
+  - Medición (base copia local `velox_perf` con 30.303 órdenes y 87.493 fotos, `STATISTICS IO, TIME`), ver la
+    respuesta del 15/12. Revertir los índices: `DROP INDEX ix_ordenes_fotos_orden_tipo ON dbo.ordenes_fotos;
+    DROP INDEX ix_cpo_orden_lado_historial ON dbo.caja_pagos_ordenes;` (el SQL nuevo da el mismo resultado sin ellos).
 - **Deploy del 15/12/2026: EN PRODUCCIÓN hasta `027122d`** (confirmado por el usuario; sin migración, `git pull` y
   `pm2 restart` OK). Entran los dos bloques de abajo.
 - **EN PRODUCCIÓN desde el 15/12 (deploy hasta `027122d`, sin migración, con `pm2 restart`): "Cambiar origen" y "Reprogramar salida" en Almacén** (14/12/2026).
@@ -3159,6 +3183,10 @@ que salen de acá están resumidas en `CLAUDE.md` ("Reglas del código"); el por
 
 
 ## Migraciones ya aplicadas en producción
+
+**15/12/2026, con `sa` y antes del `git pull` a `65c8e23`** (confirmado por el usuario: 2 índices creados):
+`velox_agregar_indices_rendimiento.sql` (incidente de rendimiento del 14→15/12: `ix_ordenes_fotos_orden_tipo` en
+`ordenes_fotos` y `ix_cpo_orden_lado_historial` en `caja_pagos_ordenes`; no toca datos).
 
 **14/12/2026, con `sa` y antes del `git pull` a `bfebf83`** (confirmado por el usuario): `velox_agregar_origen.sql`
 (ORIGEN de la orden: CHORRILLOS renombrado a OFICINA con el mismo id, GAMARRA / LIMA / OFICINA activos; no cambia
